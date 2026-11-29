@@ -16,11 +16,13 @@ const (
 	WindUpTicks    = TPS * 3 / 10 // [5.2] 0.3 s aim telegraph before launch
 	RecoverTicks   = TPS / 2      // [5.3] 0.5 s stun after landing/respawn
 
-	InnerSpeed = 1.2 // [5.1] employee walk speed (72 px/s)
-	OuterSpeed = 1.5 // [5.2] outfield walk speed along the ㄇ path
-	BallSpeed  = 6.0 // [5.2] launched body speed (360 px/s)
+	// Speeds and sizes were scaled by ~0.85 with the 480→384 px court so
+	// the game plays the same at the chunkier resolution.
+	InnerSpeed = 1.0 // [5.1] employee walk speed (60 px/s)
+	OuterSpeed = 1.3 // [5.2] outfield walk speed along the ㄇ path
+	BallSpeed  = 5.0 // [5.2] launched body speed (300 px/s)
 
-	BodyRadius  = 8.0 // collision circle of a standing character
+	BodyRadius  = 7.0 // collision circle of a standing character
 	HitboxScale = 0.8 // [5.1] hit circle = 80% of the body
 	HitRadius   = BodyRadius * HitboxScale
 

@@ -35,9 +35,9 @@ func TestChooseTargetDistribution(t *testing.T) {
 	from := sim.Vec{X: 100, Y: 100}
 	s := stateOf(
 		outerAt(sim.SideLeft, 0),
-		inner(sim.Vec{X: 100, Y: 100}), // d=0   -> w=1
-		inner(sim.Vec{X: 220, Y: 100}), // d=120 -> w=0.5
-		inner(sim.Vec{X: 340, Y: 100}), // d=240 -> w=0.2
+		inner(sim.Vec{X: 100, Y: 100}),                   // d=0  -> w=1
+		inner(sim.Vec{X: 100 + TargetFalloff, Y: 100}),   // d=R  -> w=0.5
+		inner(sim.Vec{X: 100 + 2*TargetFalloff, Y: 100}), // d=2R -> w=0.2
 	)
 	rng := sim.NewRNG(42)
 	counts := map[sim.ActorID]int{}

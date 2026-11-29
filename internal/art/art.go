@@ -50,5 +50,6 @@ type Art struct {
 	Crown      *ebiten.Image // 16×16 overlay on the boss portrait
 	Collar     *ebiten.Image // 16×16 overlay on outfield employees' portraits
 	Court      *ebiten.Image // full 480×270 background drawn from sim.Court
-	Font       text.Face     // CJK-capable pixel font
+	Font       text.Face     // CJK-capable pixel font, ~12 px (HUD, menus)
+	FontSmall  text.Face     // CJK-capable pixel font, ~8 px (roster names, tags)
 }

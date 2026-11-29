@@ -32,6 +32,7 @@ func placeholder(chars []roster.Character) (*Art, error) {
 		Collar:     placeholderCollar(),
 		Court:      court(),
 		Font:       text.NewGoXFace(bitmapfont.Face),
+		FontSmall:  text.NewGoXFace(bitmapfont.Face),
 	}
 	for i, c := range chars {
 		a.Characters[i] = placeholderCharacter(c)

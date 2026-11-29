@@ -136,3 +136,20 @@ func (p *Player) Play(s Sound) {
 	pl.SetVolume(masterVolume)
 	pl.Play()
 }
+
+// Theme names a background music track [spec 11]. Tracks are sequenced and
+// synthesised in Go, ported from pokesurvivor's music engine.
+type Theme int
+
+const (
+	ThemeNone  Theme = iota // silence
+	ThemeMenu               // title / settings / results
+	ThemeMatch              // during a match
+	themeCount
+)
+
+// PlayMusic switches the looping background track, cross-fading from the
+// current one. Playing the theme that is already playing does nothing.
+//
+// TODO(agent-audio): implement with the ported sequencer.
+func (p *Player) PlayMusic(t Theme) {}
