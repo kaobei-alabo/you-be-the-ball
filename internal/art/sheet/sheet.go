@@ -1,0 +1,91 @@
+// Package sheet defines the on-disk sprite-sheet layout shared by the
+// pixelize tool (writer), internal/art (loader) and the tests. It has no
+// ebiten dependency so plain Go code can decode sheets with image/png.
+//
+// Character sheet: assets/sprites/<id>.png, 192×160 px, transparent bg.
+//
+//	row 0 (y=0):   idle down @x=0, up @24, left @48, right @72   (24×32 each)
+//	               carried @x=96 (24×32), ball @x=120 (32×24, head → right),
+//	               portrait @x=152 (16×16)
+//	rows 1–4:      walk frames, 3 per direction (down,up,left,right = rows
+//	               1..4), frame i @x=24*i, y=32*(1+dir)   (24×32 each).
+//	               Play 0,1,2,1 for a smooth cycle (frame 1 is the passing pose).
+//
+// Dog sheet: assets/sprites/<dog id>.png, 128×48 px: row 0 = 4 run frames,
+// row 1 = 4 carry frames, 32×24 each, facing right.
+//
+// Overlay sheet: assets/sprites/overlays.png, 32×16 px: crown @x=0,
+// collar @x=16 (16×16 each, drawn over a 16×16 portrait).
+package sheet
+
+import (
+	"fmt"
+	"image"
+)
+
+// Frame sizes; internal/art asserts these equal art.CharW etc.
+const (
+	CharW, CharH         = 24, 32
+	BallW, BallH         = 32, 24
+	DogW, DogH           = 32, 24
+	PortraitW, PortraitH = 16, 16
+	WalkFrames           = 3
+	DogFrames            = 4
+)
+
+// Sheet sizes.
+const (
+	CharSheetW, CharSheetH = 192, 160
+	DogSheetW, DogSheetH   = 128, 48
+	OverlaySheetW          = 32
+	OverlaySheetH          = 16
+)
+
+// DogIDs are the dog sheet file names (without .png): boss's dog, then banwan's.
+var DogIDs = [2]string{"dog1_boss", "dog2_banwan"}
+
+// OverlayFile is the crown/collar sheet's file name under sprites/.
+const OverlayFile = "overlays.png"
+
+func rect(x, y, w, h int) image.Rectangle { return image.Rect(x, y, x+w, y+h) }
+
+// Idle returns the idle frame for direction d (0 down, 1 up, 2 left, 3 right).
+func Idle(d int) image.Rectangle { return rect(CharW*d, 0, CharW, CharH) }
+
+// Carried is the carried-in-mouth pose.
+func Carried() image.Rectangle { return rect(CharW*4, 0, CharW, CharH) }
+
+// Ball is the flying pose.
+func Ball() image.Rectangle { return rect(CharW*5, 0, BallW, BallH) }
+
+// Portrait is the roster head.
+func Portrait() image.Rectangle { return rect(CharW*5+BallW, 0, PortraitW, PortraitH) }
+
+// Walk returns walk frame i for direction d.
+func Walk(d, i int) image.Rectangle { return rect(CharW*i, CharH*(1+d), CharW, CharH) }
+
+// DogRun returns run frame i.
+func DogRun(i int) image.Rectangle { return rect(DogW*i, 0, DogW, DogH) }
+
+// DogCarry returns carry frame i.
+func DogCarry(i int) image.Rectangle { return rect(DogW*i, DogH, DogW, DogH) }
+
+// Crown locates the crown overlay in overlays.png.
+func Crown() image.Rectangle { return rect(0, 0, PortraitW, PortraitH) }
+
+// Collar locates the collar overlay in overlays.png.
+func Collar() image.Rectangle { return rect(PortraitW, 0, PortraitW, PortraitH) }
+
+// CharFrames names every frame on a character sheet, for tests and previews.
+func CharFrames() map[string]image.Rectangle {
+	m := map[string]image.Rectangle{
+		"carried": Carried(), "ball": Ball(), "portrait": Portrait(),
+	}
+	for d := 0; d < 4; d++ {
+		m[fmt.Sprintf("idle%d", d)] = Idle(d)
+		for i := 0; i < WalkFrames; i++ {
+			m[fmt.Sprintf("walk%d_%d", d, i)] = Walk(d, i)
+		}
+	}
+	return m
+}

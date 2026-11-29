@@ -28,27 +28,38 @@ var (
 func placeholder(chars []roster.Character) (*Art, error) {
 	a := &Art{
 		Characters: make([]Character, len(chars)),
-		Crown:      box(PortraitW, PortraitH/4, colGold),
-		Collar:     box(PortraitW, 3, colCollar),
+		Crown:      placeholderCrown(),
+		Collar:     placeholderCollar(),
 		Court:      court(),
 		Font:       text.NewGoXFace(bitmapfont.Face),
 	}
 	for i, c := range chars {
-		body := person(c.Shirt)
-		walk := []*ebiten.Image{body, body}
-		a.Characters[i] = Character{
-			Idle:     [4]*ebiten.Image{body, body, body, body},
-			Walk:     [4][]*ebiten.Image{walk, walk, walk, walk},
-			Ball:     box(CharH, CharW/2, c.Shirt),
-			Carried:  body,
-			Portrait: box(PortraitW, PortraitH, c.Shirt),
-		}
+		a.Characters[i] = placeholderCharacter(c)
 	}
 	for i := range a.Dogs {
-		d := dog(dogTies[i])
-		a.Dogs[i] = Dog{Run: []*ebiten.Image{d, d, d, d}, Carry: []*ebiten.Image{d, d, d, d}}
+		a.Dogs[i] = placeholderDog(i)
 	}
 	return a, nil
+}
+
+func placeholderCrown() *ebiten.Image  { return box(PortraitW, PortraitH/4, colGold) }
+func placeholderCollar() *ebiten.Image { return box(PortraitW, 3, colCollar) }
+
+func placeholderCharacter(c roster.Character) Character {
+	body := person(c.Shirt)
+	walk := []*ebiten.Image{body, body}
+	return Character{
+		Idle:     [4]*ebiten.Image{body, body, body, body},
+		Walk:     [4][]*ebiten.Image{walk, walk, walk, walk},
+		Ball:     box(CharH, CharW/2, c.Shirt),
+		Carried:  body,
+		Portrait: box(PortraitW, PortraitH, c.Shirt),
+	}
+}
+
+func placeholderDog(i int) Dog {
+	d := dog(dogTies[i])
+	return Dog{Run: []*ebiten.Image{d, d, d, d}, Carry: []*ebiten.Image{d, d, d, d}}
 }
 
 func box(w, h int, c color.Color) *ebiten.Image {

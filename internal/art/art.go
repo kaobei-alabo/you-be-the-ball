@@ -1,14 +1,12 @@
 // Package art loads every image and font the renderer draws [spec 10].
 // The public types here are the contract between the asset pipeline and the
-// renderer; the placeholder loader keeps the game runnable until the real
-// pixel art exists.
+// renderer. Load (load.go) reads processed sprites from assets/sprites and
+// falls back to placeholder.go for anything missing.
 package art
 
 import (
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
-
-	"you-be-the-ball-cpn/internal/roster"
 )
 
 // Facing4 indexes 4-direction sprite sets. Diagonal movement uses the
@@ -53,12 +51,4 @@ type Art struct {
 	Collar     *ebiten.Image // 16×16 overlay on outfield employees' portraits
 	Court      *ebiten.Image // full 480×270 background drawn from sim.Court
 	Font       text.Face     // CJK-capable pixel font
-}
-
-// Load builds the art for chars.
-//
-// TODO(agent-assets): load processed sprites from assets/sprites and a
-// pixel font; replace the placeholders below. Keep the signature.
-func Load(chars []roster.Character) (*Art, error) {
-	return placeholder(chars)
 }
