@@ -40,8 +40,30 @@ const (
 func (r *Renderer) drawTitle(dst *ebiten.Image, f scene.Flow) {
 	cx := float64(sim.ScreenW) / 2
 	drawShadowed(dst, r.Art.Font, ui.GameTitle, cx, titleY, style(colGold).scaled(titleScale))
-	r.drawMenu(dst, []string{ui.MenuStart, ui.MenuSettings, ui.MenuQuit}, f.Cursor, menuY)
+	r.drawTitleMenu(dst, f.Cursor)
 	drawShadowed(dst, r.Art.Font, ui.MenuHint, cx, hintY, style(colDim).scaled(textBody))
+}
+
+// titleLANItem is the greyed 區域連線 entry [spec 18.1].
+const titleLANItem = 1
+
+// drawTitleMenu paints the title entries; 區域連線 stays grey with a
+// 「即將推出」 note even when the cursor rests on it.
+func (r *Renderer) drawTitleMenu(dst *ebiten.Image, cursor int) {
+	cx := float64(sim.ScreenW) / 2
+	items := []string{ui.MenuStart, ui.MenuLAN, ui.MenuSettings, ui.MenuQuit}
+	for i, item := range items {
+		y := menuY + float64(i)*menuPitch
+		col, label := colDim, item
+		if i == cursor {
+			col, label = colGold, cursorMark+item
+		}
+		if i == titleLANItem {
+			col = colDisabled
+			drawShadowed(dst, r.Art.Font, ui.ComingSoon, cx+textWidth(r.Art.Font, label)*menuScale/2+36, y+6, style(colDisabled))
+		}
+		drawShadowed(dst, r.Art.Font, label, cx, y, style(col).scaled(menuScale))
+	}
 }
 
 // drawRules paints one page of the rules and controls [spec 15.4]. The

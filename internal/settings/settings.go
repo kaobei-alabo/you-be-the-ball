@@ -9,6 +9,8 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+
+	"you-be-the-ball-cpn/internal/sim"
 )
 
 const (
@@ -17,6 +19,11 @@ const (
 	// DefaultMusic and DefaultSFX are the levels of a fresh install.
 	DefaultMusic = 7
 	DefaultSFX   = 8
+	// MinHeadCount and MaxHeadCount bound the saved lobby head count; the
+	// lobby narrows it further to the roster size.
+	MinHeadCount     = 2
+	MaxHeadCount     = sim.MaxActors - 1
+	DefaultHeadCount = 8
 
 	dirName  = "you-be-the-ball-cpn"
 	fileName = "settings.json"
@@ -25,17 +32,49 @@ const (
 )
 
 // Settings are the player's options. Levels are 0..MaxLevel.
+//
+// The lobby fields remember the last lobby choices [spec 18.4]; they are
+// only range-checked here, the lobby checks Char against the roster.
 type Settings struct {
 	Music int `json:"music"`
 	SFX   int `json:"sfx"`
+
+	Char         string  `json:"char"` // last character id; "" = random
+	HeadCount    int     `json:"head_count"`
+	BallSpeed    float64 `json:"ball_speed"`
+	BallSlowdown float64 `json:"ball_slowdown"`
 }
 
 // Default returns the settings of a fresh install.
-func Default() Settings { return Settings{Music: DefaultMusic, SFX: DefaultSFX} }
+func Default() Settings {
+	r := sim.DefaultRules()
+	return Settings{
+		Music: DefaultMusic, SFX: DefaultSFX,
+		HeadCount: DefaultHeadCount, BallSpeed: r.BallSpeed, BallSlowdown: r.BallSlowdown,
+	}
+}
 
 // Clamped returns s with both levels forced into 0..MaxLevel.
 func (s Settings) Clamped() Settings {
-	return Settings{Music: ClampLevel(s.Music), SFX: ClampLevel(s.SFX)}
+	s.Music, s.SFX = ClampLevel(s.Music), ClampLevel(s.SFX)
+	return s
+}
+
+// Rules is the saved difficulty as sim.Rules.
+func (s Settings) Rules() sim.Rules {
+	return sim.Rules{BallSpeed: s.BallSpeed, BallSlowdown: s.BallSlowdown}
+}
+
+// withValidLobby replaces lobby values that are out of range by defaults.
+func (s Settings) withValidLobby() Settings {
+	d := Default()
+	if s.HeadCount < MinHeadCount || s.HeadCount > MaxHeadCount {
+		s.HeadCount = d.HeadCount
+	}
+	if s.Rules().Validate() != nil {
+		s.BallSpeed, s.BallSlowdown = d.BallSpeed, d.BallSlowdown
+	}
+	return s
 }
 
 // ClampLevel forces a level into 0..MaxLevel.
@@ -70,12 +109,12 @@ func Load(path string) Settings {
 		log.Printf("settings: corrupt %s, using defaults: %v", path, err)
 		return Default()
 	}
-	return s.Clamped()
+	return s.Clamped().withValidLobby()
 }
 
 // Save writes s to path, creating its directory.
 func Save(path string, s Settings) error {
-	data, err := json.MarshalIndent(s.Clamped(), "", "  ")
+	data, err := json.MarshalIndent(s.Clamped().withValidLobby(), "", "  ")
 	if err != nil {
 		return fmt.Errorf("settings: encode: %w", err)
 	}

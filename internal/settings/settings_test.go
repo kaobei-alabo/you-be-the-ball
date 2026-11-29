@@ -8,9 +8,9 @@ import (
 
 func TestClamped(t *testing.T) {
 	tests := []struct{ in, want Settings }{
-		{Settings{5, 5}, Settings{5, 5}},
-		{Settings{-3, 99}, Settings{0, MaxLevel}},
-		{Settings{MaxLevel, 0}, Settings{MaxLevel, 0}},
+		{vol(5, 5), vol(5, 5)},
+		{vol(-3, 99), vol(0, MaxLevel)},
+		{vol(MaxLevel, 0), vol(MaxLevel, 0)},
 	}
 	for _, tt := range tests {
 		if got := tt.in.Clamped(); got != tt.want {
@@ -44,10 +44,10 @@ func TestLoad(t *testing.T) {
 		want    Settings
 	}{
 		{"missing", nil, Default()},
-		{"valid", ptr(`{"music":3,"sfx":10}`), Settings{3, 10}},
-		{"clamped", ptr(`{"music":-5,"sfx":40}`), Settings{0, MaxLevel}},
-		{"unknown fields ignored", ptr(`{"music":2,"sfx":4,"theme":"x"}`), Settings{2, 4}},
-		{"missing field keeps default", ptr(`{"music":1}`), Settings{1, DefaultSFX}},
+		{"valid", ptr(`{"music":3,"sfx":10}`), vol(3, 10)},
+		{"clamped", ptr(`{"music":-5,"sfx":40}`), vol(0, MaxLevel)},
+		{"unknown fields ignored", ptr(`{"music":2,"sfx":4,"theme":"x"}`), vol(2, 4)},
+		{"missing field keeps default", ptr(`{"music":1}`), vol(1, DefaultSFX)},
 		{"corrupt", ptr(`{not json`), Default()},
 		{"wrong type", ptr(`{"music":"loud"}`), Default()},
 		{"empty", ptr(``), Default()},
@@ -69,7 +69,7 @@ func TestLoad(t *testing.T) {
 
 func TestSaveLoadRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested", "dir", "settings.json")
-	want := Settings{Music: 2, SFX: 9}
+	want := vol(2, 9)
 	if err := Save(path, want); err != nil {
 		t.Fatal(err)
 	}

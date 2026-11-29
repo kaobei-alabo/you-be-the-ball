@@ -17,6 +17,7 @@ const (
 	SceneResults
 	SceneSettings // volume and rules menu [spec 15.4]; Cursor is the item
 	SceneRules    // rules and controls pages; Cursor is the page index
+	SceneLobby    // character-select room [spec 18]; Cursor is a Lobby* focus
 )
 
 // Keys are the just-pressed keys the flow reacts to.
@@ -41,22 +42,26 @@ type Cmd int
 
 const (
 	CmdNone         Cmd = iota
-	CmdNewMatch         // build a fresh match with a new seed
 	CmdQuit             // close the program
 	CmdSaveSettings     // persist Flow.Vol
+	CmdOpenLobby        // the lobby was opened from the title: rebuild it from the saved choices
+	CmdLobbyAdjust      // change the value under the lobby focus by Out.Dir (-1 / +1)
+	CmdLobbyStart       // the host pressed 開始遊戲; the owner calls Flow.StartMatch on success
 )
 
 // Out is what one Update asks the owner to do.
 type Out struct {
 	Cmd Cmd
 	Cue Cue
+	Dir int // CmdLobbyAdjust: -1 or +1
 }
 
 // Menu cursor positions per scene.
 const (
 	itemTitleStart    = 0
-	itemTitleSettings = 1
-	itemTitleQuit     = 2
+	itemTitleLAN      = 1 // 區域連線: greyed out, cannot be confirmed
+	itemTitleSettings = 2
+	itemTitleQuit     = 3
 	itemPauseResume   = 0
 	itemPauseTitle    = 1
 	itemResultAgain   = 0
@@ -87,7 +92,7 @@ func NewWith(s settings.Settings) Flow { return Flow{Scene: SceneTitle, Vol: s.C
 func MenuLen(s Scene) int {
 	switch s {
 	case SceneTitle:
-		return 3
+		return 4
 	case SceneSettings:
 		return settingsItems
 	case ScenePause, SceneResults:
@@ -111,6 +116,14 @@ func (f Flow) MatchOver() Flow {
 	return f.goTo(SceneResults)
 }
 
+// StartMatch moves the lobby to Play once the owner has built the match.
+func (f Flow) StartMatch() Flow {
+	if f.Scene != SceneLobby {
+		return f
+	}
+	return f.goTo(ScenePlay)
+}
+
 func (f Flow) goTo(s Scene) Flow { return Flow{Scene: s, Vol: f.Vol} }
 
 func (f Flow) goToAt(s Scene, cursor int) Flow { return Flow{Scene: s, Cursor: cursor, Vol: f.Vol} }
@@ -131,6 +144,8 @@ func (f Flow) Update(k Keys) (Flow, Out) {
 		return f.updateSettings(k)
 	case SceneRules:
 		return f.updateRules(k)
+	case SceneLobby:
+		return f.updateLobby(k)
 	}
 	if n := MenuLen(f.Scene); n > 0 {
 		switch {
@@ -220,10 +235,12 @@ func (f Flow) confirm() (Flow, Out) {
 		switch f.Cursor {
 		case itemTitleQuit:
 			return f, Out{Cmd: CmdQuit, Cue: CueOK}
+		case itemTitleLAN:
+			return f, Out{Cue: CueBack} // coming soon
 		case itemTitleSettings:
 			return f.goToAt(SceneSettings, ItemMusic), Out{Cue: CueOK}
 		}
-		return f.goTo(ScenePlay), Out{Cmd: CmdNewMatch, Cue: CueOK}
+		return f.goTo(SceneLobby), Out{Cmd: CmdOpenLobby, Cue: CueOK}
 	case ScenePause:
 		if f.Cursor == itemPauseTitle {
 			return f.goTo(SceneTitle), Out{Cue: CueBack}
@@ -233,7 +250,7 @@ func (f Flow) confirm() (Flow, Out) {
 		if f.Cursor == itemResultTitle {
 			return f.goTo(SceneTitle), Out{Cue: CueBack}
 		}
-		return f.goTo(ScenePlay), Out{Cmd: CmdNewMatch, Cue: CueOK}
+		return f.goTo(SceneLobby), Out{Cue: CueOK} // seats and rules are kept [spec 18.1]
 	}
 	return f, Out{}
 }

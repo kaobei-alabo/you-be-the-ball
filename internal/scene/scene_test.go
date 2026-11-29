@@ -16,8 +16,8 @@ func TestMenuMoveWraps(t *testing.T) {
 		wantCu Cue
 	}{
 		{"down", SceneTitle, 0, Keys{Down: true}, 1, CueMove},
-		{"down wraps", SceneTitle, 2, Keys{Down: true}, 0, CueMove},
-		{"up wraps", SceneTitle, 0, Keys{Up: true}, 2, CueMove},
+		{"down wraps", SceneTitle, 3, Keys{Down: true}, 0, CueMove},
+		{"up wraps", SceneTitle, 0, Keys{Up: true}, 3, CueMove},
 		{"up", SceneResults, 1, Keys{Up: true}, 0, CueMove},
 		{"no key", SceneTitle, 1, Keys{}, 1, CueNone},
 	}
@@ -40,9 +40,10 @@ func TestTransitions(t *testing.T) {
 		wantCmd   Cmd
 		wantCue   Cue
 	}{
-		{"title start", Flow{Scene: SceneTitle, Cursor: 0}, Keys{Confirm: true}, ScenePlay, CmdNewMatch, CueOK},
-		{"title settings", Flow{Scene: SceneTitle, Cursor: 1}, Keys{Confirm: true}, SceneSettings, CmdNone, CueOK},
-		{"title quit", Flow{Scene: SceneTitle, Cursor: 2}, Keys{Confirm: true}, SceneTitle, CmdQuit, CueOK},
+		{"title start", Flow{Scene: SceneTitle, Cursor: 0}, Keys{Confirm: true}, SceneLobby, CmdOpenLobby, CueOK},
+		{"title lan denied", Flow{Scene: SceneTitle, Cursor: 1}, Keys{Confirm: true}, SceneTitle, CmdNone, CueBack},
+		{"title settings", Flow{Scene: SceneTitle, Cursor: 2}, Keys{Confirm: true}, SceneSettings, CmdNone, CueOK},
+		{"title quit", Flow{Scene: SceneTitle, Cursor: 3}, Keys{Confirm: true}, SceneTitle, CmdQuit, CueOK},
 		{"settings back item", Flow{Scene: SceneSettings, Cursor: ItemSettingsBack}, Keys{Confirm: true}, SceneTitle, CmdSaveSettings, CueBack},
 		{"settings back esc", Flow{Scene: SceneSettings, Cursor: 2}, Keys{Esc: true}, SceneTitle, CmdSaveSettings, CueBack},
 		{"settings rules", Flow{Scene: SceneSettings, Cursor: ItemRules}, Keys{Confirm: true}, SceneRules, CmdNone, CueOK},
@@ -55,7 +56,7 @@ func TestTransitions(t *testing.T) {
 		{"pause resume", Flow{Scene: ScenePause, Cursor: 0}, Keys{Confirm: true}, ScenePlay, CmdNone, CueOK},
 		{"pause esc resumes", Flow{Scene: ScenePause, Cursor: 1}, Keys{Esc: true}, ScenePlay, CmdNone, CuePause},
 		{"pause to title", Flow{Scene: ScenePause, Cursor: 1}, Keys{Confirm: true}, SceneTitle, CmdNone, CueBack},
-		{"results again", Flow{Scene: SceneResults, Cursor: 0}, Keys{Confirm: true}, ScenePlay, CmdNewMatch, CueOK},
+		{"results again", Flow{Scene: SceneResults, Cursor: 0}, Keys{Confirm: true}, SceneLobby, CmdNone, CueOK},
 		{"results to title", Flow{Scene: SceneResults, Cursor: 1}, Keys{Confirm: true}, SceneTitle, CmdNone, CueBack},
 	}
 	for _, tt := range tests {
@@ -87,8 +88,8 @@ func TestOnlyPlayRunsSim(t *testing.T) {
 }
 
 func TestMenuItems(t *testing.T) {
-	if MenuLen(SceneTitle) != 3 {
-		t.Errorf("title menu has %d items, want 3 (start/settings/quit)", MenuLen(SceneTitle))
+	if MenuLen(SceneTitle) != 4 {
+		t.Errorf("title menu has %d items, want 4 (start/lan/settings/quit)", MenuLen(SceneTitle))
 	}
 	if MenuLen(SceneSettings) != 4 {
 		t.Errorf("settings menu has %d items, want 4", MenuLen(SceneSettings))
@@ -97,7 +98,7 @@ func TestMenuItems(t *testing.T) {
 
 func TestReturnFromSettingsSelectsSettings(t *testing.T) {
 	f, _ := Flow{Scene: SceneSettings, Cursor: 1}.Update(Keys{Esc: true})
-	if f.Scene != SceneTitle || f.Cursor != 1 {
+	if f.Scene != SceneTitle || f.Cursor != itemTitleSettings {
 		t.Errorf("got %+v, want title with cursor on settings", f)
 	}
 }
@@ -188,8 +189,8 @@ func TestVolumeSurvivesSceneChanges(t *testing.T) {
 	f, _ = f.Update(Keys{Esc: true})     // settings
 	f, _ = f.Update(Keys{Esc: true})     // title
 	f.Cursor = itemTitleStart
-	f, _ = f.Update(Keys{Confirm: true}) // play
-	f = f.MatchOver()
+	f, _ = f.Update(Keys{Confirm: true}) // lobby
+	f = f.StartMatch().MatchOver()
 	if f.Vol != vol {
 		t.Errorf("volume lost: %+v, want %+v", f.Vol, vol)
 	}
