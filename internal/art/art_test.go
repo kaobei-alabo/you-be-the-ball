@@ -95,7 +95,7 @@ func TestDogAndOverlaySheets(t *testing.T) {
 				t.Errorf("%s: frame %d empty", id, i)
 			}
 		}
-		if r := sheet.DogHero(); r.Dx() != HeroW || r.Dy() != HeroH || !r.In(img.Bounds()) || alphaCount(img, r) < 600 {
+		if r := sheet.DogHero(); r.Dx() != HeroW || r.Dy() != HeroH || !r.In(img.Bounds()) || alphaCount(img, r) < 1200 {
 			t.Errorf("%s: hero frame %v missing or empty", id, r)
 		}
 	}
@@ -105,6 +105,38 @@ func TestDogAndOverlaySheets(t *testing.T) {
 	}
 	if alphaCount(ov, sheet.Crown()) == 0 || alphaCount(ov, sheet.Collar()) == 0 {
 		t.Error("crown or collar empty")
+	}
+}
+
+// TestDogHeroesWearTheirTie: the cinematic portraits are hard-edged, and
+// each wears its own hair tie — dog1 blue, dog2 red — and none of the other.
+func TestDogHeroesWearTheirTie(t *testing.T) {
+	blue := func(r, g, b int) bool { return b > 150 && b > r+60 && b > g+20 }
+	red := func(r, g, b int) bool { return r > 150 && r > g+80 && r > b+100 } // not the pink tongue
+	want := [2]func(r, g, b int) bool{blue, red}
+	for i, id := range sheet.DogIDs {
+		img := decode(t, "sprites/"+id+".png")
+		r := sheet.DogHero()
+		own, other := 0, 0
+		for y := r.Min.Y; y < r.Max.Y; y++ {
+			for x := r.Min.X; x < r.Max.X; x++ {
+				cr, cg, cb, ca := img.At(x, y).RGBA()
+				if ca != 0 && ca != 0xffff {
+					t.Fatalf("%s: semi-transparent hero pixel at (%d,%d)", id, x, y)
+				}
+				pr, pg, pb := int(cr>>8), int(cg>>8), int(cb>>8)
+				switch {
+				case ca == 0:
+				case want[i](pr, pg, pb):
+					own++
+				case want[1-i](pr, pg, pb):
+					other++
+				}
+			}
+		}
+		if own < 15 || other > 0 {
+			t.Errorf("%s: hero has %d pixels of its tie colour and %d of the other dog's", id, own, other)
+		}
 	}
 }
 

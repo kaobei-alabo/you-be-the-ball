@@ -63,6 +63,9 @@ func frames(t *testing.T) map[string]*image.RGBA {
 func outlineColours(t *testing.T) map[color.RGBA]bool {
 	t.Helper()
 	set := map[color.RGBA]bool{eyeDark: true, glassFrame: true}
+	for _, m := range []heroMat{heroFur, heroApricot, heroFurBack, heroTieBlue, heroTieRed} {
+		set[m.Line] = true
+	}
 	ramps := []Ramp{pantsRamp, shoeRamp, whiteRamp, tieRamp, furRamp, furCream, noseRamp,
 		tongueRamp, dogTieBlue, dogTieRed, goldRamp, collarRamp, studRamp, gemRamp}
 	for _, r := range skinRamps {
@@ -306,5 +309,89 @@ func TestPreviewWrites(t *testing.T) {
 	}
 	if img.Bounds().Dx() < sceneW*sceneScale {
 		t.Errorf("preview is %v, narrower than the scene", img.Bounds())
+	}
+}
+
+// TestHeroesAreOutlinedPortraitsWithTheirTie checks the cinematic portraits:
+// frame size, a dark outline all round, hard edges, and the hair tie that
+// tells the dogs apart (dog1 blue, dog2 red) with none of the other's.
+func TestHeroesAreOutlinedPortraitsWithTheirTie(t *testing.T) {
+	files := sheets(t)
+	ties := [2]heroMat{heroTieBlue, heroTieRed}
+	for i, id := range sheet.DogIDs {
+		r := sheet.DogHero()
+		if r.Dx() != sheet.HeroW || r.Dy() != sheet.HeroH {
+			t.Fatalf("%s: hero frame %v, want %dx%d", id, r, sheet.HeroW, sheet.HeroH)
+		}
+		hero := sub(files[id+".png"], r)
+		if dogLooks[i].Hero().Bounds().Size() != r.Size() {
+			t.Errorf("%s: Hero() is %v", id, dogLooks[i].Hero().Bounds())
+		}
+		counts := map[color.RGBA]int{}
+		edges := 0
+		b := hero.Bounds()
+		for y := 0; y < b.Dy(); y++ {
+			for x := 0; x < b.Dx(); x++ {
+				c := hero.RGBAAt(x, y)
+				if c.A != 0 && c.A != 0xff {
+					t.Fatalf("%s: semi-transparent hero pixel at (%d,%d)", id, x, y)
+				}
+				if c.A == 0 {
+					continue
+				}
+				counts[c]++
+				if touchesTransparent(hero, x, y) {
+					edges++
+					if c != heroFur.Line && c != ties[i].Line && c != eyeDark {
+						t.Errorf("%s: hero edge (%d,%d) %v is not a dark outline", id, x, y, c)
+					}
+				}
+			}
+		}
+		if edges < 100 {
+			t.Errorf("%s: only %d outline pixels", id, edges)
+		}
+		own, other := ties[i], ties[1-i]
+		if n := counts[own.Base] + counts[own.Hi] + counts[own.Shade]; n < 20 {
+			t.Errorf("%s: only %d pixels of its own tie colour", id, n)
+		}
+		if n := counts[other.Base] + counts[other.Hi] + counts[other.Shade]; n != 0 {
+			t.Errorf("%s: %d pixels of the other dog's tie colour", id, n)
+		}
+		if x0, x1 := opaqueSpan(hero); x0 < 2 || x1 > b.Dx()-3 {
+			t.Errorf("%s: hero spans x %d..%d; keep a side margin to sit beside the other dog", id, x0, x1)
+		}
+	}
+}
+
+// opaqueSpan is the leftmost and rightmost painted column.
+func opaqueSpan(img *image.RGBA) (int, int) {
+	b := img.Bounds()
+	x0, x1 := b.Dx(), -1
+	for y := 0; y < b.Dy(); y++ {
+		for x := 0; x < b.Dx(); x++ {
+			if img.RGBAAt(x, y).A != 0 {
+				x0, x1 = min(x0, x), max(x1, x)
+			}
+		}
+	}
+	return x0, x1
+}
+
+func TestHeroPreviewWrites(t *testing.T) {
+	dir := t.TempDir()
+	if err := generate(loadRoster(t), dir); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "hero.png")
+	if err := writeHeroPreview(dir, out); err != nil {
+		t.Fatal(err)
+	}
+	img, err := readPNG(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if img.Bounds().Dx() < 3*heroPanel {
+		t.Errorf("hero preview is %v, narrower than the 3x ring", img.Bounds())
 	}
 }

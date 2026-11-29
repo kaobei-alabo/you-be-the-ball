@@ -5,6 +5,7 @@
 //
 //	go run ./tools/avatar                          # write assets/sprites/*.png
 //	go run ./tools/avatar -preview dist/preview.png  # also write a review sheet
+//	go run ./tools/avatar -hero-preview dist/hero-preview.png  # cinematic dogs
 //
 // The sprite-sheet layout is documented in internal/art/sheet.
 package main
@@ -25,20 +26,26 @@ func main() {
 	assetsDir := flag.String("assets", "assets", "assets directory holding characters.json")
 	out := flag.String("out", "assets/sprites", "output directory for sprite sheets")
 	preview := flag.String("preview", "", "if set, also write a review contact sheet to this PNG")
+	heroPreview := flag.String("hero-preview", "", "if set, also write the cinematic hero mock-up to this PNG")
 	flag.Parse()
-	if err := run(*assetsDir, *out, *preview); err != nil {
+	if err := run(*assetsDir, *out, *preview, *heroPreview); err != nil {
 		fmt.Fprintln(os.Stderr, "avatar:", err)
 		os.Exit(1)
 	}
 }
 
-func run(assetsDir, outDir, previewPath string) error {
+func run(assetsDir, outDir, previewPath, heroPreviewPath string) error {
 	chars, err := roster.LoadFS(os.DirFS(assetsDir), "characters.json")
 	if err != nil {
 		return err
 	}
 	if err := generate(chars, outDir); err != nil {
 		return err
+	}
+	if heroPreviewPath != "" {
+		if err := writeHeroPreview(outDir, heroPreviewPath); err != nil {
+			return err
+		}
 	}
 	if previewPath == "" {
 		return nil

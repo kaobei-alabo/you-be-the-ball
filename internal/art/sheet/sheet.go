@@ -11,9 +11,9 @@
 //	               1..4), frame i @x=20*i, y=28*(1+dir)   (20×28 each).
 //	               Play 0,1,2,1 for a smooth cycle (frame 1 is the passing pose).
 //
-// Dog sheet: assets/sprites/<dog id>.png, 144×48 px: row 0 (y=0) = 4 run
+// Dog sheet: assets/sprites/<dog id>.png, 148×60 px: row 0 (y=0) = 4 run
 // frames, row 1 (y=18) = 4 carry frames, 24×18 each, facing right; the
-// 48×48 front-facing hero pose is at x=96, y=0.
+// 52×60 front-facing hero pose is at x=96, y=0.
 //
 // Overlay sheet: assets/sprites/overlays.png, 40×20 px: crown @x=0,
 // collar @x=20 (20×20 each, drawn over a 20×20 portrait).
@@ -29,7 +29,7 @@ const (
 	CharW, CharH         = 20, 28
 	BallW, BallH         = CharH, CharW // the idle pose turned on its side
 	DogW, DogH           = 24, 18
-	HeroW, HeroH         = 48, 48
+	HeroW, HeroH         = 52, 60
 	PortraitW, PortraitH = 20, 20
 	WalkFrames           = 3
 	DogFrames            = 4
