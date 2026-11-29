@@ -8,8 +8,11 @@ import "you-be-the-ball-cpn/internal/sim"
 
 // Brain controls one actor. It implements control.Controller.
 type Brain struct {
-	self sim.ActorID
-	rng  sim.RNG
+	self  sim.ActorID
+	rng   sim.RNG
+	zone  sim.Zone
+	inner innerMem
+	outer outerMem
 }
 
 // New returns a brain for actor self. Give each brain a distinct seed.
@@ -17,10 +20,22 @@ func New(self sim.ActorID, seed uint64) *Brain {
 	return &Brain{self: self, rng: sim.NewRNG(seed)}
 }
 
-// Next implements control.Controller.
-//
-// TODO(agent-ai): spec §7 — inner dodging (7.1) and outer attacking (7.2),
-// switching on s.Actors[b.self].Zone. Until then the actor stands still.
+// Next implements control.Controller. It presses keys only during the
+// countdown and play; in every other phase the actor is idle.
 func (b *Brain) Next(s sim.State) sim.Input {
-	return sim.Input{}
+	if !active(s.Phase) || int(b.self) < 0 || int(b.self) >= len(s.Actors) {
+		b.inner, b.outer = innerMem{}, outerMem{}
+		return sim.Input{}
+	}
+	me := s.Actors[b.self]
+	if me.Zone != b.zone {
+		b.zone = me.Zone
+		b.inner, b.outer = innerMem{}, outerMem{}
+	}
+	if me.Zone == sim.ZoneOuter {
+		return b.nextOuter(s, me)
+	}
+	return b.nextInner(s, me)
 }
+
+func active(p sim.Phase) bool { return p == sim.PhaseCountdown || p == sim.PhasePlaying }
