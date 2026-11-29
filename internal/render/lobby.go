@@ -17,6 +17,8 @@ const (
 	lobbyBackdrop = 0.86
 	lobbyFrame    = 2.0 // focus frame thickness
 	lobbyArrowGap = 12.0
+	arrowLeft     = "◀" // both Fusion Pixel fonts have these glyphs
+	arrowRight    = "▶"
 )
 
 // colDisabled greys out menu entries that cannot be chosen yet.
@@ -35,7 +37,11 @@ func (r *Renderer) drawLobby(dst *ebiten.Image, v View) {
 		btn = -1
 	}
 	r.drawButtons(dst, []string{ui.LobbyStart, ui.LobbyBack}, btn, view.LobbyButtonY)
-	drawShadowed(dst, r.Art.Font, ui.LobbyHint, cx, view.LobbyHintY, style(colDim))
+	hintCol := colText
+	if v.Flow.Cursor == scene.LobbyCard {
+		hintCol = colGold
+	}
+	drawShadowed(dst, r.Art.Font, view.LobbyHintFor(v.Flow.Cursor), cx, view.LobbyHintY, style(hintCol))
 }
 
 // charIndex maps a character id to its roster index (= art index).
@@ -74,10 +80,34 @@ func (r *Renderer) drawSeatCards(dst *ebiten.Image, st lobby.State, focused bool
 			labelCol = colGold
 		}
 		drawInBox(dst, r.Art.Font, view.SeatLabel(slot.Player), card.Label, true, style(labelCol))
+		if slot.Human() {
+			r.drawPickArrows(dst, card, pickArrowColour(own, focused))
+		}
 		if slot.Human() && slot.Player != lobby.Host && slot.Ready {
 			drawShadowedLeft(dst, r.Art.Font, ui.SeatReady, card.Portrait.X+2, card.Portrait.Y+2, style(colGreen))
 		}
 	}
+}
+
+// drawPickArrows marks a human's card with ◀ ▶ beside the name: that
+// player changes character with ←→ [spec 18.4].
+func (r *Renderer) drawPickArrows(dst *ebiten.Image, card view.LobbyCard, c color.Color) {
+	l, rt := view.LobbyPickArrows(card)
+	y := l.Y - view.FontPx/2
+	drawShadowed(dst, r.Art.Font, arrowLeft, l.X, y, style(c))
+	drawShadowed(dst, r.Art.Font, arrowRight, rt.X, y, style(c))
+}
+
+// pickArrowColour: gold on the local player's focused card, plain on it
+// otherwise, dim on other players' cards.
+func pickArrowColour(own, focused bool) color.Color {
+	switch {
+	case own && focused:
+		return colGold
+	case own:
+		return colText
+	}
+	return colDim
 }
 
 // drawFrame paints a hollow rectangle border of thickness t.
@@ -106,8 +136,8 @@ func (r *Renderer) drawLobbyRows(dst *ebiten.Image, st lobby.State, focus int) {
 		val := textWidth(face, row.value)
 		vx := view.LobbyValueCX
 		drawShadowed(dst, face, row.value, vx, y, style(colText))
-		drawShadowed(dst, face, "<", vx-val/2-lobbyArrowGap, y, style(col))
-		drawShadowed(dst, face, ">", vx+val/2+lobbyArrowGap, y, style(col))
+		drawShadowed(dst, face, arrowLeft, vx-val/2-lobbyArrowGap, y, style(col))
+		drawShadowed(dst, face, arrowRight, vx+val/2+lobbyArrowGap, y, style(col))
 	}
 }
 

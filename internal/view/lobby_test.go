@@ -1,10 +1,13 @@
 package view
 
 import (
+	"strings"
 	"testing"
 
 	"you-be-the-ball-cpn/internal/lobby"
+	"you-be-the-ball-cpn/internal/scene"
 	"you-be-the-ball-cpn/internal/sim"
+	"you-be-the-ball-cpn/internal/ui"
 )
 
 func TestLobbyCardsFitScreen(t *testing.T) {
@@ -191,5 +194,29 @@ func TestSeatLabel(t *testing.T) {
 		if got := SeatLabel(tt.p); got != tt.want {
 			t.Errorf("SeatLabel(%d) = %q, want %q", tt.p, got, tt.want)
 		}
+	}
+}
+
+func TestLobbyPickArrowsFlankTheName(t *testing.T) {
+	for _, n := range []int{2, 7, 13} {
+		for i, c := range LobbyCards(n) {
+			l, r := LobbyPickArrows(c)
+			if l.Y != r.Y || l.Y < c.Name.Y || l.Y > c.Name.Y+c.Name.H {
+				t.Errorf("n=%d card %d: arrows at y %v/%v outside the name line", n, i, l.Y, r.Y)
+			}
+			if l.X-PickArrowW/2 < c.Rect.X || r.X+PickArrowW/2 > c.Rect.Right() || r.X-l.X < c.Rect.W/2 {
+				t.Errorf("n=%d card %d: arrows %v %v not at the card's sides %+v", n, i, l, r, c.Rect)
+			}
+		}
+	}
+}
+
+func TestLobbyHintFollowsFocus(t *testing.T) {
+	card, row, btn := LobbyHintFor(scene.LobbyCard), LobbyHintFor(scene.LobbyHeadCount), LobbyHintFor(scene.LobbyStart)
+	if !strings.Contains(card, ui.HintPickChar) {
+		t.Errorf("card hint %q should say how to pick a character", card)
+	}
+	if card == row || row == btn || card == btn {
+		t.Errorf("hints should differ by focus: %q / %q / %q", card, row, btn)
 	}
 }
