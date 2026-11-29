@@ -30,6 +30,7 @@ const (
 	SoundMenuOK                 // confirm
 	SoundMenuBack               // back
 	SoundPause                  // pause
+	SoundCinematic              // legend + judge sting — dog cinematic (optional, UI may switch to it)
 	soundCount
 )
 
@@ -55,6 +56,7 @@ var recipes = map[Sound]synth.Recipe{
 	SoundMenuOK:    synth.Confirm,
 	SoundMenuBack:  synth.Back,
 	SoundPause:     synth.Pause,
+	SoundCinematic: synth.Cinematic,
 }
 
 // renderAll pre-renders every sound to 16-bit stereo LE PCM.
@@ -103,6 +105,7 @@ type Player struct {
 	bufs [soundCount][]byte
 	mu   sync.Mutex
 	lim  *limiter
+	mus  *musicEngine
 }
 
 // New creates the audio player and pre-renders every sound.
@@ -111,7 +114,7 @@ func New() (*Player, error) {
 	if c.SampleRate() != synth.SampleRate {
 		return nil, fmt.Errorf("audio: context sample rate %d, want %d", c.SampleRate(), synth.SampleRate)
 	}
-	p := &Player{ctx: c, bufs: renderAll(), lim: newLimiter(minGap)}
+	p := &Player{ctx: c, bufs: renderAll(), lim: newLimiter(minGap), mus: newMusicEngine(c)}
 	for s := Sound(0); s < soundCount; s++ {
 		if len(p.bufs[s]) == 0 {
 			return nil, fmt.Errorf("audio: no samples rendered for sound %d", s)
@@ -147,9 +150,3 @@ const (
 	ThemeMatch              // during a match
 	themeCount
 )
-
-// PlayMusic switches the looping background track, cross-fading from the
-// current one. Playing the theme that is already playing does nothing.
-//
-// TODO(agent-audio): implement with the ported sequencer.
-func (p *Player) PlayMusic(t Theme) {}
