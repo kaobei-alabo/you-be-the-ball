@@ -14,11 +14,12 @@ import (
 // Debug scene tunables.
 const (
 	debugSeed       = 7
-	debugWarnDays   = 4  // days left on the clock in the "hud" scene
-	debugWindUp     = 12 // ticks left of the demo wind-up
-	debugVictimX    = 200.0
-	debugVictimY    = 110.0
-	debugBallSpeed  = 4.0
+	debugWarnDays   = 4                   // days left on the clock in the "hud" scene
+	debugWindUp     = 12                  // ticks left of the demo wind-up
+	debugPx         = sim.ScreenW / 384.0 // scale of the 384×216 hand-tuned values
+	debugVictimX    = 200.0 * debugPx
+	debugVictimY    = 110.0 * debugPx
+	debugBallSpeed  = 4.0 * debugPx
 	debugResultsOut = 9 // employees already out in the results scenes
 )
 

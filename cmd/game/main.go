@@ -11,7 +11,7 @@ import (
 	"you-be-the-ball-cpn/internal/sim"
 )
 
-const windowScale = 2
+const windowScale = 1 // the logical screen is already 768×432
 
 func main() {
 	debug := flag.String("debug", "", "show a hand-built scene instead of the title: "+game.DebugScenes())

@@ -26,9 +26,21 @@ func TestCinematicProgress(t *testing.T) {
 	}
 }
 
+// Test positions derive from the court so they hold at any resolution:
+// near the left edge, near the right edge, and the centre of the inner court.
+func leftVictim() sim.Vec {
+	in := sim.Court.Inner
+	return sim.Vec{X: in.X + 0.1*in.W, Y: in.Center().Y}
+}
+
+func rightVictim() sim.Vec {
+	in := sim.Court.Inner
+	return sim.Vec{X: in.X + 0.9*in.W, Y: in.Center().Y}
+}
+
 func TestNearestOutfield(t *testing.T) {
-	left, tl := NearestOutfield(sim.Vec{X: 100, Y: 120})
-	right, tr := NearestOutfield(sim.Vec{X: 380, Y: 120})
+	left, tl := NearestOutfield(leftVictim())
+	right, tr := NearestOutfield(rightVictim())
 	if left != sim.SideLeft || right != sim.SideRight {
 		t.Errorf("sides = %v, %v", left, right)
 	}
@@ -44,7 +56,7 @@ func TestNearestOutfield(t *testing.T) {
 }
 
 func TestPoseStartsOffscreenAndUndimmed(t *testing.T) {
-	for _, victim := range []sim.Vec{{X: 100, Y: 120}, {X: 380, Y: 120}} {
+	for _, victim := range []sim.Vec{leftVictim(), rightVictim()} {
 		p := CinematicPose(0, victim)
 		if p.Dim != 0 || p.Carrying {
 			t.Errorf("start pose = %+v", p)
@@ -59,7 +71,7 @@ func TestPoseStartsOffscreenAndUndimmed(t *testing.T) {
 }
 
 func TestPoseDogMovesTowardTarget(t *testing.T) {
-	victim := sim.Vec{X: 100, Y: 120} // nearest outfield is left → dog heads left
+	victim := leftVictim() // nearest outfield is left → dog heads left
 	side, _ := NearestOutfield(victim)
 	if side != sim.SideLeft {
 		t.Fatal("test setup")
@@ -78,9 +90,9 @@ func TestPoseDogMovesTowardTarget(t *testing.T) {
 }
 
 func TestPosePickupAndEnd(t *testing.T) {
-	victim := sim.Vec{X: 380, Y: 100}
+	victim := rightVictim()
 	pick := CinematicPose(PickupAt+0.001, victim)
-	if !pick.Carrying || pick.Victim.Dist(victim) > 3 {
+	if !pick.Carrying || pick.Victim.Dist(victim) > mouthDist/2 {
 		t.Errorf("pickup pose = %+v", pick)
 	}
 	before := CinematicPose(PickupAt-0.01, victim)
@@ -95,7 +107,7 @@ func TestPosePickupAndEnd(t *testing.T) {
 }
 
 func TestPoseDimRampsAndHolds(t *testing.T) {
-	v := sim.Vec{X: 200, Y: 100}
+	v := sim.Court.Inner.Center()
 	if d := CinematicPose(0.5, v).Dim; d != 1 {
 		t.Errorf("mid dim = %v, want 1", d)
 	}

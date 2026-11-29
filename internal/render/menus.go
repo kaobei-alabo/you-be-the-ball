@@ -3,6 +3,7 @@ package render
 import (
 	"fmt"
 	"image/color"
+	"math"
 
 	"github.com/hajimehoshi/ebiten/v2"
 
@@ -13,24 +14,25 @@ import (
 	"you-be-the-ball-cpn/internal/view"
 )
 
-// Menu layout constants for the 384×216 screen.
+// Menu layout constants for the 768×432 screen. Headings and menu items use
+// the 12 px font at 2×; settings rows and hints at 1×.
 const (
-	titleY        = 42.0
-	titleScale    = 3.0
-	menuY         = 108.0
-	menuPitch     = 18.0
-	hintY         = 196.0
-	pauseTitleY   = 56.0
-	pauseTitleSc  = 2.0
-	pauseMenuY    = 106.0
+	titleY        = 84.0
+	titleScale    = textGameTitle
+	menuY         = 216.0
+	menuPitch     = 36.0
+	menuScale     = textHeading
+	hintY         = view.SettingsFooterY
+	pauseTitleY   = 112.0
+	pauseTitleSc  = textHeading
 	cursorMark    = "> "
-	buttonGap     = 32.0
-	buttonRowFrom = 194.0
+	buttonGap     = 64.0
+	buttonRowFrom = view.ResultsButtonY
 
-	settingsHeaderY = 10.0
-	settingsHintY   = 198.0
-	settingsMargin  = 20.0
-	settingsRuleY   = 28.0
+	settingsHeaderY = 20.0
+	settingsHintY   = view.SettingsFooterY
+	settingsMargin  = view.SettingsTextX
+	settingsRuleY   = 56.0
 	settingsBullet  = "・"
 )
 
@@ -39,7 +41,7 @@ func (r *Renderer) drawTitle(dst *ebiten.Image, f scene.Flow) {
 	cx := float64(sim.ScreenW) / 2
 	drawShadowed(dst, r.Art.Font, ui.GameTitle, cx, titleY, style(colGold).scaled(titleScale))
 	r.drawMenu(dst, []string{ui.MenuStart, ui.MenuSettings, ui.MenuQuit}, f.Cursor, menuY)
-	drawShadowed(dst, r.Art.Font, ui.MenuHint, cx, hintY, style(colDim))
+	drawShadowed(dst, r.Art.Font, ui.MenuHint, cx, hintY, style(colDim).scaled(textBody))
 }
 
 // drawRules paints one page of the rules and controls [spec 15.4]. The
@@ -49,16 +51,16 @@ func (r *Renderer) drawRules(dst *ebiten.Image, f scene.Flow) {
 	idx := max(0, min(f.Cursor, len(pages)-1))
 	page := pages[idx]
 	head := ui.RulesTitle + "　" + page.Title
-	drawText(dst, r.Art.Font, head, settingsMargin, settingsHeaderY, style(colGold))
+	drawText(dst, r.Art.Font, head, settingsMargin, settingsHeaderY, style(colGold).scaled(textHeading))
 	count := fmt.Sprintf(ui.SettingsPageFmt, idx+1, len(pages))
-	drawText(dst, r.Art.Font, count, sim.ScreenW-settingsMargin-textWidth(r.Art.Font, count), settingsHeaderY, style(colDim))
+	drawText(dst, r.Art.Font, count, sim.ScreenW-settingsMargin-textWidth(r.Art.Font, count), settingsHeaderY+float64(textLineHeight(r.Art.Font)), style(colDim))
 	fillRect(dst, settingsMargin, settingsRuleY, sim.ScreenW-2*settingsMargin, 1, colDim)
 
 	measure := func(s string) float64 { return textWidth(r.Art.Font, s) }
 	for i, l := range view.SettingsLines(page, measure) {
 		y := view.SettingsTopY + float64(i)*view.SettingsLineH
 		if l.Bullet {
-			drawText(dst, r.Art.Font, settingsBullet, view.SettingsTextX-2, y, style(colGold))
+			drawText(dst, r.Art.Font, settingsBullet, view.SettingsTextX-4, y, style(colGold))
 		}
 		drawText(dst, r.Art.Font, l.Text, view.SettingsTextX+view.SettingsBulletW, y, style(colText))
 	}
@@ -67,16 +69,15 @@ func (r *Renderer) drawRules(dst *ebiten.Image, f scene.Flow) {
 
 // Pause panel and settings menu layout.
 const (
-	panelPad       = 16.0
-	panelTitleGap  = 8.0
-	settingsRowY   = 46.0
-	settingsPitch  = 28.0
-	settingsLabelX = 64.0
-	settingsBarX   = 176.0
+	panelPad       = 32.0
+	panelTitleGap  = 16.0
+	settingsLabelX = view.SettingsLabelX
+	settingsBarX   = view.SettingsBarX
 	barCells       = settings.MaxLevel
-	barCellW       = 12.0
-	barCellH       = 9.0
-	barCellGap     = 2.0
+	barCellW       = 20.0
+	barCellH       = 10.0
+	barCellGap     = 4.0
+	barCellDY      = 1.0 // bars sit a pixel below the text top
 )
 
 var (
@@ -90,12 +91,13 @@ var (
 // bottom-right bevel, plus a thin inner line.
 func drawPanel(dst *ebiten.Image, x, y, w, h float64) {
 	fillRect(dst, x, y, w, h, colPanel)
-	fillRect(dst, x, y, w, 1, colBevelHi)
-	fillRect(dst, x, y, 1, h, colBevelHi)
-	fillRect(dst, x, y+h-1, w, 1, colBevelLo)
-	fillRect(dst, x+w-1, y, 1, h, colBevelLo)
-	fillRect(dst, x+2, y+2, w-4, 1, colBevelLo)
-	fillRect(dst, x+2, y+2, 1, h-4, colBevelLo)
+	const b = u // bevel thickness
+	fillRect(dst, x, y, w, b, colBevelHi)
+	fillRect(dst, x, y, b, h, colBevelHi)
+	fillRect(dst, x, y+h-b, w, b, colBevelLo)
+	fillRect(dst, x+w-b, y, b, h, colBevelLo)
+	fillRect(dst, x+2*b, y+2*b, w-4*b, b, colBevelLo)
+	fillRect(dst, x+2*b, y+2*b, b, h-4*b, colBevelLo)
 }
 
 // drawPause paints the pause menu in an opaque panel sized to its contents,
@@ -106,11 +108,11 @@ func (r *Renderer) drawPause(dst *ebiten.Image, f scene.Flow) {
 	titleH := float64(textLineHeight(face)) * pauseTitleSc
 	w := textWidth(face, ui.PauseTitle) * pauseTitleSc
 	for _, it := range items {
-		w = max(w, textWidth(face, cursorMark+it))
+		w = max(w, textWidth(face, cursorMark+it)*menuScale)
 	}
 	w += 2 * panelPad
 	h := 2*panelPad + titleH + panelTitleGap + float64(len(items))*menuPitch
-	x, y := (sim.ScreenW-w)/2, (sim.ScreenH-h)/2
+	x, y := math.Round((sim.ScreenW-w)/2), math.Round((sim.ScreenH-h)/2)
 	drawPanel(dst, x, y, w, h)
 	cx := float64(sim.ScreenW) / 2
 	drawShadowed(dst, face, ui.PauseTitle, cx, y+panelPad, style(colText).scaled(pauseTitleSc))
@@ -120,7 +122,7 @@ func (r *Renderer) drawPause(dst *ebiten.Image, f scene.Flow) {
 // drawSettingsMenu paints the volume bars, the rules entry and back [spec 15.4].
 func (r *Renderer) drawSettingsMenu(dst *ebiten.Image, f scene.Flow) {
 	face := r.Art.Font
-	drawText(dst, face, ui.SettingsTitle, settingsMargin, settingsHeaderY, style(colGold))
+	drawText(dst, face, ui.SettingsTitle, settingsMargin, settingsHeaderY, style(colGold).scaled(textHeading))
 	fillRect(dst, settingsMargin, settingsRuleY, sim.ScreenW-2*settingsMargin, 1, colDim)
 	rows := []struct {
 		label string
@@ -132,17 +134,17 @@ func (r *Renderer) drawSettingsMenu(dst *ebiten.Image, f scene.Flow) {
 		{ui.SettingsBack, -1},
 	}
 	for i, row := range rows {
-		y := settingsRowY + float64(i)*settingsPitch
+		y := view.SettingsRowYs(len(rows))[i]
 		col, label := colDim, "  "+row.label
 		if i == f.Cursor {
 			col, label = colGold, cursorMark+row.label
 		}
-		drawShadowedLeft(dst, face, label, settingsLabelX-textWidth(face, cursorMark), y, style(col))
+		drawShadowedLeft(dst, face, label, settingsLabelX-textWidth(face, cursorMark), y, style(col).scaled(textBody))
 		if row.level >= 0 {
 			r.drawVolumeBar(dst, settingsBarX, y, row.level, i == f.Cursor)
 		}
 	}
-	drawShadowed(dst, face, ui.SettingsMenuHint, sim.ScreenW/2, settingsHintY, style(colDim))
+	drawShadowed(dst, face, ui.SettingsMenuHint, sim.ScreenW/2, settingsHintY, style(colDim).scaled(textBody))
 }
 
 // drawVolumeBar paints a 0..MaxLevel bar of cells followed by the number.
@@ -154,13 +156,13 @@ func (r *Renderer) drawVolumeBar(dst *ebiten.Image, x, y float64, level int, sel
 	for c := 0; c < barCells; c++ {
 		cx := x + float64(c)*(barCellW+barCellGap)
 		if c < level {
-			fillRect(dst, cx, y+2, barCellW, barCellH, on)
+			fillRect(dst, cx, y+barCellDY, barCellW, barCellH, on)
 		} else {
-			fillRect(dst, cx, y+2, barCellW, barCellH, colBarEmpty)
+			fillRect(dst, cx, y+barCellDY, barCellW, barCellH, colBarEmpty)
 		}
 	}
 	end := x + barCells*(barCellW+barCellGap)
-	drawText(dst, r.Art.Font, fmt.Sprintf("%d", level), end+4, y, style(colText))
+	drawText(dst, r.Art.Font, fmt.Sprintf("%d", level), end+4*u, y, style(colText).scaled(textBody))
 }
 
 // drawMenu paints a vertical, centred menu; the selected row is gold with a
@@ -172,7 +174,7 @@ func (r *Renderer) drawMenu(dst *ebiten.Image, items []string, cursor int, y flo
 		if i == cursor {
 			col, label = colGold, cursorMark+item
 		}
-		drawShadowed(dst, r.Art.Font, label, cx, y+float64(i)*menuPitch, style(col))
+		drawShadowed(dst, r.Art.Font, label, cx, y+float64(i)*menuPitch, style(col).scaled(menuScale))
 	}
 }
 
@@ -181,7 +183,7 @@ func (r *Renderer) drawButtons(dst *ebiten.Image, items []string, cursor int, y 
 	widths := make([]float64, len(items))
 	total := buttonGap * float64(len(items)-1)
 	for i, it := range items {
-		widths[i] = textWidth(r.Art.Font, cursorMark+it)
+		widths[i] = textWidth(r.Art.Font, cursorMark+it) * menuScale
 		total += widths[i]
 	}
 	x := (sim.ScreenW - total) / 2
@@ -190,7 +192,7 @@ func (r *Renderer) drawButtons(dst *ebiten.Image, items []string, cursor int, y 
 		if i == cursor {
 			col, label = colGold, cursorMark+it
 		}
-		drawText(dst, r.Art.Font, label, x, y, style(col))
+		drawText(dst, r.Art.Font, label, x, y, style(col).scaled(menuScale))
 		x += widths[i] + buttonGap
 	}
 }

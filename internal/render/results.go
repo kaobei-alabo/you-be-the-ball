@@ -12,15 +12,10 @@ import (
 
 // Results layout constants.
 const (
-	resultTitleY     = 6.0
-	resultTitleScale = 2.0
-	colHeaderY       = 36.0
-	colRowsY         = 52.0
-	colRowPitch      = 10.0 // FontSmall rows
-	colMaxRows       = 13   // rows that fit above the buttons
-	colWidth         = 112.0
-	colMarginX       = 16.0
-	colGapX          = 16.0
+	resultTitleY     = 12.0
+	resultTitleScale = textResultHead
+	colHeaderY       = 72.0
+	colMaxRows       = view.ResultsMaxRows // rows that fit above the buttons
 )
 
 // drawResults paints the results screen [spec 3.4, 8.3].
@@ -35,7 +30,7 @@ func (r *Renderer) drawResults(dst *ebiten.Image, v View) {
 	r.drawColumn(dst, 0, ui.ColSurvivors, r.survivorLines(sum))
 	r.drawColumn(dst, 1, ui.ColTimeline, r.outLines(sum))
 	r.drawColumn(dst, 2, ui.ColHits, r.hitLines(sum))
-	r.drawButtons(dst, []string{ui.MenuAgain, ui.MenuToTitle}, v.Flow.Cursor, buttonRowFrom)
+	r.drawButtons(dst, []string{ui.MenuAgain, ui.MenuToTitle}, v.Flow.Cursor, view.ResultsButtonY)
 }
 
 func (r *Renderer) name(id sim.ActorID) string { return r.Chars[id].NameZH }
@@ -67,8 +62,8 @@ func (r *Renderer) hitLines(sum view.Summary) []string {
 // drawColumn paints a header and its rows; extra rows collapse into a
 // "…另有 N 人" line.
 func (r *Renderer) drawColumn(dst *ebiten.Image, idx int, header string, lines []string) {
-	x := colMarginX + float64(idx)*(colWidth+colGapX)
-	drawText(dst, r.Art.Font, header, x, colHeaderY, style(colGold))
+	x := view.ResultsColX(idx)
+	drawText(dst, r.Art.Font, header, x, colHeaderY, style(colGold).scaled(textBody))
 	if len(lines) == 0 {
 		lines = []string{ui.NoneEntry}
 	}
@@ -76,9 +71,9 @@ func (r *Renderer) drawColumn(dst *ebiten.Image, idx int, header string, lines [
 		more := len(lines) - (colMaxRows - 1)
 		lines = append(lines[:colMaxRows-1:colMaxRows-1], fmt.Sprintf(ui.MoreFormat, more))
 	}
-	box := sim.Rect{X: x, W: colWidth, H: colRowPitch}
+	box := sim.Rect{X: x, W: view.ResultsColW(), H: view.FontPx}
 	for i, line := range lines {
-		box.Y = colRowsY + float64(i)*colRowPitch
-		drawInBox(dst, r.Art.FontSmall, line, box, false, style(colText))
+		box.Y = view.ResultsRowY + float64(i)*view.ResultsPitch
+		drawInBox(dst, r.Art.Font, line, box, false, style(colText).scaled(textBody))
 	}
 }

@@ -20,27 +20,27 @@ import (
 // and paw prints instead of gems.
 const (
 	cineCX         = sim.ScreenW / 2
-	cineCY         = 80.0
-	cineR          = 64.0 // outer ring radius: wide enough for both dogs side by side
-	cineInnerRatio = 0.82 // inner ring radius / outer
-	cineHeroRise   = 0.3  // entry offset, in ring radii
+	cineCY         = 80.0 * u // ring centre (160 at 768×432)
+	cineR          = 64.0 * u // outer ring radius: wide enough for a pair of ~104×120 dogs
+	cineInnerRatio = 0.82     // inner ring radius / outer
+	cineHeroRise   = 0.3      // entry offset, in ring radii
 	cineRays       = 16
 	cineRayHalfW   = 0.045 // radians
 	cineRayLen     = sim.ScreenW * 1.2
 	cineRayAlpha   = 0.55
 	cineDecor      = 12
 	cineDecorSpin  = 0.7 // decorations spin at this fraction of the rays
-	cineTitleScale = 2.0
-	cineTitleGap   = 6.0 // ring bottom → title top
-	cineSubGap     = 4.0
+	cineTitleScale = textHeading
+	cineTitleGap   = 6.0 * u // ring bottom → title top
+	cineSubGap     = 4.0 * u
 	cineLetterPop  = 1.8 // initial extra scale of a dropping letter
 
-	haloSize     = 128                        // px of the radial gradient texture
-	cinePairGap  = 2.0                        // art px between the two sitting dogs
-	cineHeroArea = 2 * cineR * cineInnerRatio // hero must fit inside the inner ring
-	haloReach    = 0.75                       // halo radius / hero longer side
-	haloBase     = 0.55                       // halo alpha without the pulse
-	haloPulse    = 0.35                       // extra halo alpha at the pulse peak
+	haloSize     = 256       // px of the radial gradient texture
+	cinePairGap  = 2.0 * u   // art px between the two sitting dogs
+	cineHeroArea = 2 * cineR // the pair must fit the square around the outer ring
+	haloReach    = 0.75      // halo radius / hero longer side
+	haloBase     = 0.55      // halo alpha without the pulse
+	haloPulse    = 0.35      // extra halo alpha at the pulse peak
 )
 
 var (
@@ -158,17 +158,17 @@ func withAlpha(c color.RGBA, a float64) color.NRGBA {
 // between its two circles.
 func drawRing(dst *ebiten.Image, f view.CineFrame) {
 	R := cineR * f.RingScale
-	if R < 2 {
+	if R < 2*u {
 		return
 	}
 	glow := withAlpha(colGold, f.RingAlpha*(0.15+0.2*f.Glow))
-	vector.StrokeCircle(dst, cineCX, cineCY, float32(R), 6, glow, false)
+	vector.StrokeCircle(dst, cineCX, cineCY, float32(R), 6*u, glow, false)
 	gold := withAlpha(colGold, f.RingAlpha)
-	vector.StrokeCircle(dst, cineCX, cineCY, float32(R), 2, gold, false)
+	vector.StrokeCircle(dst, cineCX, cineCY, float32(R), 2*u, gold, false)
 	inner := R * cineInnerRatio
-	vector.StrokeCircle(dst, cineCX, cineCY, float32(inner), 1, gold, false)
+	vector.StrokeCircle(dst, cineCX, cineCY, float32(inner), u, gold, false)
 	mid := (R + inner) / 2
-	k := f.RingScale
+	k := f.RingScale * u
 	for i := 0; i < cineDecor; i++ {
 		th := f.RayAngle*cineDecorSpin + 2*math.Pi*float64(i)/cineDecor
 		x, y := cineCX+math.Cos(th)*mid, cineCY+math.Sin(th)*mid

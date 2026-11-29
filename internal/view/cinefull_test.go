@@ -159,7 +159,7 @@ func TestSettingsPagesFit(t *testing.T) {
 				t.Errorf("page %q line %q is %v px wide", p.Title, l.Text, w)
 			}
 		}
-		if SettingsTopY+float64(len(lines))*SettingsLineH > float64(sim.ScreenH)-22 {
+		if SettingsTopY+float64(len(lines))*SettingsLineH > SettingsFooterY {
 			t.Errorf("page %q runs into the footer", p.Title)
 		}
 	}
@@ -175,6 +175,8 @@ func TestPairLayout(t *testing.T) {
 		wantTotalW, wantMH float64
 	}{
 		{"fits at 1x", 52, 60, 52, 60, 2, 106, 1, 0, 54, 106, 60},
+		{"today's 52x60 heroes in the 768x432 ring", 52, 60, 52, 60, 2, 256, 2, 0, 108, 212, 120},
+		{"104x120 heroes in the 768x432 ring", 104, 120, 104, 120, 4, 256, 1, 0, 108, 212, 120},
 		{"small art scales up 2x", 24, 30, 24, 30, 2, 106, 2, 0, 52, 100, 60},
 		{"too wide still 1x", 80, 60, 80, 60, 2, 106, 1, 0, 82, 162, 60},
 		{"uneven heights", 50, 56, 52, 60, 0, 106, 1, 0, 50, 102, 60},
@@ -188,5 +190,42 @@ func TestPairLayout(t *testing.T) {
 					got, tt.wantScale, tt.wantX0, tt.wantX1, tt.wantTotalW, tt.wantMH)
 			}
 		})
+	}
+}
+
+func TestSettingsRowsAndResultsColumns(t *testing.T) {
+	ys := SettingsRowYs(4)
+	if len(ys) != 4 {
+		t.Fatalf("rows = %d", len(ys))
+	}
+	for i := 1; i < len(ys); i++ {
+		if ys[i]-ys[i-1] < FontPx {
+			t.Errorf("rows %d and %d overlap", i-1, i)
+		}
+	}
+	if last := ys[3] + FontPx; last > SettingsFooterY {
+		t.Errorf("last row bottom %v runs into the footer %v", last, SettingsFooterY)
+	}
+	if SettingsLabelX >= SettingsBarX {
+		t.Error("label column must precede the bar column")
+	}
+
+	w := ResultsColW()
+	if w <= 0 {
+		t.Fatalf("column width %v", w)
+	}
+	prevRight := 0.0
+	for i := 0; i < ResultsCols; i++ {
+		x := ResultsColX(i)
+		if x < prevRight || x < ResultsMarginX {
+			t.Errorf("column %d at %v overlaps previous (right %v)", i, x, prevRight)
+		}
+		prevRight = x + w
+	}
+	if prevRight > sim.ScreenW-ResultsMarginX {
+		t.Errorf("columns end at %v, beyond the right margin", prevRight)
+	}
+	if bottom := ResultsRowY + ResultsMaxRows*ResultsPitch; bottom > ResultsButtonY {
+		t.Errorf("results rows reach %v, too low", bottom)
 	}
 }
