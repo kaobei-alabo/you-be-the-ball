@@ -165,28 +165,27 @@ func TestSettingsPagesFit(t *testing.T) {
 	}
 }
 
-func TestHeroScale(t *testing.T) {
+func TestPairLayout(t *testing.T) {
 	tests := []struct {
-		name string
-		w, h int
-		d    float64
-		want float64
+		name               string
+		w0, h0, w1, h1     int
+		gap, area          float64
+		wantScale          float64
+		wantX0, wantX1     float64
+		wantTotalW, wantMH float64
 	}{
-		{"64px hero in a 72px ring shows 1x", 64, 64, 72, 1},
-		{"64px hero in a huge area shows 2x", 64, 64, 130, 2},
-		{"48px hero stays 1x when 2x would overflow", 48, 48, 72, 1},
-		{"48px hero 2x when it fits", 48, 48, 96, 2},
-		{"never below 1", 48, 48, 20, 1},
-		{"longer side decides", 32, 24, 70, 2},
-		{"empty image is harmless", 0, 0, 70, 1},
-		{"small sprite grows", 16, 16, 64, 4},
-		{"result is always whole", 40, 40, 100, 2},
+		{"fits at 1x", 52, 60, 52, 60, 2, 106, 1, 0, 54, 106, 60},
+		{"small art scales up 2x", 24, 30, 24, 30, 2, 106, 2, 0, 52, 100, 60},
+		{"too wide still 1x", 80, 60, 80, 60, 2, 106, 1, 0, 82, 162, 60},
+		{"uneven heights", 50, 56, 52, 60, 0, 106, 1, 0, 50, 102, 60},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := HeroScale(tt.w, tt.h, tt.d)
-			if got != tt.want || got != math.Trunc(got) {
-				t.Errorf("HeroScale(%d,%d,%v) = %v, want %v", tt.w, tt.h, tt.d, got, tt.want)
+			got := PairLayout(tt.w0, tt.h0, tt.w1, tt.h1, tt.gap, tt.area)
+			if got.Scale != tt.wantScale || got.X0 != tt.wantX0 || got.X1 != tt.wantX1 ||
+				got.TotalW != tt.wantTotalW || got.MaxH != tt.wantMH {
+				t.Errorf("PairLayout = %+v, want scale %v x0 %v x1 %v w %v h %v",
+					got, tt.wantScale, tt.wantX0, tt.wantX1, tt.wantTotalW, tt.wantMH)
 			}
 		})
 	}

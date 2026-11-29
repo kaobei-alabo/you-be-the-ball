@@ -20,10 +20,9 @@ import (
 // and paw prints instead of gems.
 const (
 	cineCX         = sim.ScreenW / 2
-	cineCY         = 76.0
-	cineR          = 44.0 // outer ring radius
+	cineCY         = 80.0
+	cineR          = 64.0 // outer ring radius: wide enough for both dogs side by side
 	cineInnerRatio = 0.82 // inner ring radius / outer
-	cineHeroFill   = 1.55 // hero diameter / ring radius
 	cineHeroRise   = 0.3  // entry offset, in ring radii
 	cineRays       = 16
 	cineRayHalfW   = 0.045 // radians
@@ -37,6 +36,7 @@ const (
 	cineLetterPop  = 1.8 // initial extra scale of a dropping letter
 
 	haloSize     = 128                        // px of the radial gradient texture
+	cinePairGap  = 2.0                        // art px between the two sitting dogs
 	cineHeroArea = 2 * cineR * cineInnerRatio // hero must fit inside the inner ring
 	haloReach    = 0.75                       // halo radius / hero longer side
 	haloBase     = 0.55                       // halo alpha without the pulse
@@ -118,7 +118,7 @@ func (r *Renderer) drawCineFull(dst *ebiten.Image, f view.CineFrame, hit sim.Hit
 		drawRing(dst, f)
 	}
 	if f.HeroAlpha > 0 {
-		r.drawHero(dst, f, hit.Dog)
+		r.drawHeroes(dst, f)
 	}
 	if f.TitleAlpha > 0 && !paused {
 		r.drawCineTitle(dst, f, r.Chars[hit.Victim].NameZH)
@@ -212,23 +212,37 @@ func drawPaw(dst *ebiten.Image, cx, cy, ang, k float64, col color.NRGBA) {
 	}
 }
 
-// drawHero paints the dog in its real colours at an integer scale, over a
-// soft gold/white glow halo that pulses.
-func (r *Renderer) drawHero(dst *ebiten.Image, f view.CineFrame, dog int) {
-	img := r.heroImage(dog)
-	if img == nil {
+// drawHeroes paints both dogs sitting side by side in their real colours
+// (dog 0 with the blue tie on the left, dog 1 with the red tie on the right),
+// on one ground line, over a soft gold/white glow halo that pulses.
+func (r *Renderer) drawHeroes(dst *ebiten.Image, f view.CineFrame) {
+	left, right := r.heroImage(0), r.heroImage(1)
+	if left == nil || right == nil {
 		return
 	}
-	b := img.Bounds()
-	sc := view.HeroScale(b.Dx(), b.Dy(), cineHeroArea)
-	w, h := float64(b.Dx())*sc, float64(b.Dy())*sc
-	// Whole-pixel position keeps the scaled pixel art crisp.
-	x := math.Round(cineCX - w/2)
-	y := math.Round(cineCY - h/2 + f.HeroRise*cineR*cineHeroRise)
+	lb, rb := left.Bounds(), right.Bounds()
+	p := view.PairLayout(lb.Dx(), lb.Dy(), rb.Dx(), rb.Dy(), cinePairGap, cineHeroArea)
+	// Whole-pixel positions keep the scaled pixel art crisp.
+	x := math.Round(cineCX - p.TotalW/2)
+	bottom := math.Round(cineCY + p.MaxH/2 + f.HeroRise*cineR*cineHeroRise)
+	r.drawHalo(dst, f, cineCX, bottom-p.MaxH/2, math.Max(p.TotalW, p.MaxH))
+	for _, d := range []struct {
+		img *ebiten.Image
+		dx  float64
+	}{{left, p.X0}, {right, p.X1}} {
+		op := &ebiten.DrawImageOptions{}
+		op.GeoM.Scale(p.Scale, p.Scale)
+		op.GeoM.Translate(x+d.dx, bottom-float64(d.img.Bounds().Dy())*p.Scale)
+		op.ColorScale.ScaleAlpha(float32(f.HeroAlpha))
+		dst.DrawImage(d.img, op)
+	}
+}
 
+// drawHalo paints the pulsing gold and cream glow centred on (cx, cy),
+// sized to an object whose longer side is size px.
+func (r *Renderer) drawHalo(dst *ebiten.Image, f view.CineFrame, cx, cy, size float64) {
 	halo := r.cine.haloImage()
-	reach := math.Max(w, h) * haloReach
-	hs := 2 * reach / haloSize
+	hs := 2 * size * haloReach / haloSize
 	ha := f.HeroAlpha * (haloBase + haloPulse*f.Glow)
 	for _, layer := range []struct {
 		k   float64
@@ -241,17 +255,11 @@ func (r *Renderer) drawHero(dst *ebiten.Image, f view.CineFrame, dog int) {
 		op := &ebiten.DrawImageOptions{}
 		op.GeoM.Translate(-haloSize/2, -haloSize/2)
 		op.GeoM.Scale(hs*layer.k, hs*layer.k)
-		op.GeoM.Translate(cineCX, y+h/2)
+		op.GeoM.Translate(cx, cy)
 		op.ColorScale.ScaleWithColor(layer.col)
 		op.ColorScale.ScaleAlpha(float32(ha * layer.a))
 		dst.DrawImage(halo, op)
 	}
-
-	op := &ebiten.DrawImageOptions{}
-	op.GeoM.Scale(sc, sc)
-	op.GeoM.Translate(x, y)
-	op.ColorScale.ScaleAlpha(float32(f.HeroAlpha))
-	dst.DrawImage(img, op)
 }
 
 // drawCineTitle paints 「魔塔斯的狗」 letter by letter, then the subtitle.

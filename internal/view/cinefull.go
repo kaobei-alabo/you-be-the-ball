@@ -118,13 +118,30 @@ func clamp01(v float64) float64 { return math.Max(0, math.Min(1, v)) }
 
 func easeOutCubic(t float64) float64 { u := 1 - t; return 1 - u*u*u }
 
-// HeroScale picks the integer scale of the cinematic dog: the largest whole
-// number that keeps its longer side within diameter pixels, never below 1.
-// Whole steps keep the pixel art crisp.
-func HeroScale(w, h int, diameter float64) float64 {
-	side := math.Max(float64(w), float64(h))
-	if side <= 0 {
-		return 1
+// Pair is how the two cinematic dogs sit side by side: one integer scale,
+// each dog's left edge relative to the pair's left edge, and the pair's size.
+// Both dogs share the bottom edge (the same ground line).
+type Pair struct {
+	Scale        float64
+	X0, X1       float64
+	TotalW, MaxH float64
+}
+
+// PairLayout fits two images of sizes (w0,h0) and (w1,h1), separated by gap
+// art pixels, into a square of area px at the largest whole-number scale
+// (never below 1; whole steps keep the pixel art crisp).
+func PairLayout(w0, h0, w1, h1 int, gap, area float64) Pair {
+	rawW := float64(w0) + gap + float64(w1)
+	rawH := math.Max(float64(h0), float64(h1))
+	sc := 1.0
+	if side := math.Max(rawW, rawH); side > 0 {
+		sc = math.Max(1, math.Floor(area/side))
 	}
-	return math.Max(1, math.Floor(diameter/side))
+	return Pair{
+		Scale:  sc,
+		X0:     0,
+		X1:     (float64(w0) + gap) * sc,
+		TotalW: rawW * sc,
+		MaxH:   rawH * sc,
+	}
 }
