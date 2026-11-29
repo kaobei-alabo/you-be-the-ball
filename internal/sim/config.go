@@ -1,0 +1,28 @@
+package sim
+
+// Tunables. Spec references in brackets. Speeds are pixels per tick.
+const (
+	TPS = 60 // simulation ticks per second
+
+	TotalDays     = 45 // [3.3] deadline counts down from this
+	SecondsPerDay = 3  // [3.3] one in-game day lasts this many seconds
+	TicksPerDay   = SecondsPerDay * TPS
+	GameTicks     = TotalDays * TicksPerDay // 135 s of Playing time
+	WarningDays   = 5                       // [8.1] timer turns red at or below
+
+	CountdownTicks = 3 * TPS      // [3.2] 3-2-1 before play resumes
+	HitStopTicks   = TPS / 5      // [6.1] 0.2 s freeze on hit
+	CinematicTicks = TPS * 5 / 2  // [6.2] 2.5 s dog cinematic
+	WindUpTicks    = TPS * 3 / 10 // [5.2] 0.3 s aim telegraph before launch
+	RecoverTicks   = TPS / 2      // [5.3] 0.5 s stun after landing/respawn
+
+	InnerSpeed = 1.2 // [5.1] employee walk speed (72 px/s)
+	OuterSpeed = 1.5 // [5.2] outfield walk speed along the ㄇ path
+	BallSpeed  = 6.0 // [5.2] launched body speed (360 px/s)
+
+	BodyRadius  = 8.0 // collision circle of a standing character
+	HitboxScale = 0.8 // [5.1] hit circle = 80% of the body
+	HitRadius   = BodyRadius * HitboxScale
+
+	SpawnMinGap = 2*BodyRadius + 6 // [3.1] min distance between spawn points
+)
