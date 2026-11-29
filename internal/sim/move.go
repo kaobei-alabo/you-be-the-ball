@@ -10,6 +10,7 @@ const separationIters = 16
 // the countdown [3.2]. Balls in flight are advanced separately (flyBalls).
 func moveActors(s *State, f Frame, canFire bool) []Event {
 	var evs []Event
+	speed := LaunchSpeed(*s) // zones only change on a hit, never mid-tick here
 	for i, a := range s.Actors {
 		id := ActorID(i)
 		in := f.InputFor(id)
@@ -17,7 +18,7 @@ func moveActors(s *State, f Frame, canFire bool) []Event {
 			a = moveInner(a, in)
 		} else {
 			var ev Event
-			a, ev = stepOuter(a, id, in, canFire)
+			a, ev = stepOuter(a, id, in, canFire, speed)
 			if ev != nil {
 				evs = append(evs, ev)
 			}

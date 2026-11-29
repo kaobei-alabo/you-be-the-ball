@@ -143,8 +143,8 @@ func TestOuterMovingTargetPrediction(t *testing.T) {
 	moving := still
 	moving.Moving, moving.Facing = true, sim.DirRight
 	from := sim.Vec{X: 40, Y: 36}
-	p0 := predictPos(still, from, sim.Vec{}, 0)
-	p1 := predictPos(moving, from, sim.Vec{}, 0)
+	p0 := predictPos(still, from, sim.Vec{}, 0, sim.BallSpeed)
+	p1 := predictPos(moving, from, sim.Vec{}, 0, sim.BallSpeed)
 	if p1.X <= p0.X {
 		t.Errorf("moving target not led: %v vs %v", p1, p0)
 	}

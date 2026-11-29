@@ -37,7 +37,7 @@ func TestBallSpinRollsWithTravel(t *testing.T) {
 		t.Errorf("rolling left should spin anticlockwise: %.2f → %.2f", a, b)
 	}
 	// One tick of travel turns the ball by distance / radius (it rolls).
-	want := sim.BallSpeed / BallSpriteR
+	want := right.Len() / BallSpriteR
 	if got := BallSpin(1, right) - BallSpin(0, right); math.Abs(got-want) > 1e-9 {
 		t.Errorf("spin per tick = %.3f, want %.3f", got, want)
 	}

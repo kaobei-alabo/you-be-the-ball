@@ -72,14 +72,14 @@ func (b *Brain) replan(s sim.State, me, tgt sim.Actor) {
 	}
 	m.replanAt = s.Tick + ReplanTicks
 	if m.hasGoal {
-		sp, ok := evalSpot(me.Side, m.goal.s, m.goal.move, tgt, m.aimErr, walkTicksTo(me.PathS, m.goal.s))
+		sp, ok := evalSpot(me.Side, m.goal.s, m.goal.move, tgt, m.aimErr, walkTicksTo(me.PathS, m.goal.s), sim.LaunchSpeed(s))
 		if ok && sp.perp <= AimTolerancePx*StickyFactor {
 			sp.ok = true
 			m.goal = sp
 			return
 		}
 	}
-	m.goal, m.hasGoal = findSpot(me, tgt, m.aimErr)
+	m.goal, m.hasGoal = findSpot(me, tgt, m.aimErr, sim.LaunchSpeed(s))
 }
 
 // act walks to the goal and fires once the lock-time pause has elapsed.
@@ -100,7 +100,7 @@ func (b *Brain) act(s sim.State, me, tgt sim.Actor) sim.Input {
 	if ready {
 		// Fire from wherever we are as soon as any key choice lines up: the
 		// planned spot drifts with a moving target and may never be reached.
-		if sp, ok := shotFromHere(me, tgt, m.aimErr); ok {
+		if sp, ok := shotFromHere(me, tgt, m.aimErr, sim.LaunchSpeed(s)); ok {
 			m.lastFire = true
 			in := sp.keys
 			in.Fire = true
@@ -119,10 +119,10 @@ func (b *Brain) act(s sim.State, me, tgt sim.Actor) sim.Input {
 // shotFromHere returns the best-aimed key choice at the current position, if
 // one passes within FireTolerancePx of the predicted target (the same check
 // used before pressing Fire at a planned spot).
-func shotFromHere(me, tgt sim.Actor, aimErr sim.Vec) (spot, bool) {
+func shotFromHere(me, tgt sim.Actor, aimErr sim.Vec, speed float64) (spot, bool) {
 	best, found := spot{}, false
 	for mv := -1; mv <= 1; mv++ {
-		sp, ok := evalSpot(me.Side, me.PathS, mv, tgt, aimErr, 0)
+		sp, ok := evalSpot(me.Side, me.PathS, mv, tgt, aimErr, 0, speed)
 		if ok && sp.perp <= FireTolerancePx && (!found || sp.perp < best.perp) {
 			best, found = sp, true
 		}

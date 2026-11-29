@@ -38,8 +38,8 @@ func spotKeys(side sim.Side, s float64, m int) (sim.Input, bool) {
 // shifted by the deliberate aim error. walkTicks is the time we still need
 // to reach the firing spot: planning ahead by it makes the AI intercept a
 // moving target instead of chasing a spot that recedes as fast as it walks.
-func predictPos(tgt sim.Actor, from, aimErr sim.Vec, walkTicks float64) sim.Vec {
-	flight := walkTicks + float64(sim.WindUpTicks) + tgt.Pos.Dist(from)/sim.BallSpeed
+func predictPos(tgt sim.Actor, from, aimErr sim.Vec, walkTicks, speed float64) sim.Vec {
+	flight := walkTicks + float64(sim.WindUpTicks) + tgt.Pos.Dist(from)/speed
 	p := tgt.Pos
 	if tgt.Moving {
 		p = p.Add(tgt.Facing.Vec().Scale(sim.InnerSpeed * flight * PredictLead))
@@ -49,7 +49,7 @@ func predictPos(tgt sim.Actor, from, aimErr sim.Vec, walkTicks float64) sim.Vec 
 
 // evalSpot scores firing from path position s holding walk choice m, after
 // walkTicks more ticks of walking to get there.
-func evalSpot(side sim.Side, s float64, m int, tgt sim.Actor, aimErr sim.Vec, walkTicks float64) (spot, bool) {
+func evalSpot(side sim.Side, s float64, m int, tgt sim.Actor, aimErr sim.Vec, walkTicks, speed float64) (spot, bool) {
 	path := sim.Court.Out[side].Path
 	if next := s + float64(m)*sim.OuterSpeed; next < 0 || next > path.Len() {
 		return spot{}, false
@@ -60,7 +60,7 @@ func evalSpot(side sim.Side, s float64, m int, tgt sim.Actor, aimErr sim.Vec, wa
 	}
 	_, face := sim.OuterIntent(side, s, keys)
 	o, f := path.At(s), face.Vec()
-	rel := predictPos(tgt, o, aimErr, walkTicks).Sub(o)
+	rel := predictPos(tgt, o, aimErr, walkTicks, speed).Sub(o)
 	if rel.Dot(f) < MinFireRangePx {
 		return spot{}, false
 	}
@@ -71,13 +71,13 @@ func evalSpot(side sim.Side, s float64, m int, tgt sim.Actor, aimErr sim.Vec, wa
 // findSpot searches the path: the nearest spot that aims within tolerance,
 // or failing that the one that misses by least. ok is false if no spot at
 // all can see the target.
-func findSpot(me, tgt sim.Actor, aimErr sim.Vec) (spot, bool) {
+func findSpot(me, tgt sim.Actor, aimErr sim.Vec, speed float64) (spot, bool) {
 	path := sim.Court.Out[me.Side].Path
 	var near, closest spot
 	haveNear, haveClosest := false, false
 	for s := 0.0; s <= path.Len(); s += SpotStepPx {
 		for m := -1; m <= 1; m++ {
-			sp, ok := evalSpot(me.Side, s, m, tgt, aimErr, walkTicksTo(me.PathS, s))
+			sp, ok := evalSpot(me.Side, s, m, tgt, aimErr, walkTicksTo(me.PathS, s), speed)
 			if !ok {
 				continue
 			}

@@ -33,7 +33,7 @@ func threatsOf(s sim.State, self sim.ActorID) []threat {
 		case sim.ActFlying:
 			out = append(out, threat{pos: a.Pos, vel: a.Vel, end: math.Inf(1)})
 		case sim.ActWindUp:
-			v := a.Facing.Vec().Scale(sim.BallSpeed)
+			v := a.Facing.Vec().Scale(sim.LaunchSpeed(s))
 			out = append(out, threat{pos: a.Pos, vel: v, delay: a.ActTicks, end: math.Inf(1)})
 		}
 	}
