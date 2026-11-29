@@ -72,7 +72,7 @@ func SoundFor(ev sim.Event) (audio.Sound, bool) {
 	case sim.EvHit:
 		return audio.SoundHit, true
 	case sim.EvCinematic:
-		return audio.SoundDog, true
+		return audio.SoundCinematic, true
 	case sim.EvLand, sim.EvOutOfBounds:
 		return audio.SoundLand, true
 	case sim.EvGameOver:

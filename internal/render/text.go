@@ -95,3 +95,12 @@ func overlay(dst *ebiten.Image, opacity float64) {
 	a := uint8(opacity * 0xff)
 	fillRect(dst, 0, 0, sim.ScreenW, sim.ScreenH, color.NRGBA{0, 0, 0, a})
 }
+
+// overlayColor tints the whole screen with c at the given opacity (0..1).
+func overlayColor(dst *ebiten.Image, c color.NRGBA, opacity float64) {
+	if opacity <= 0 {
+		return
+	}
+	c.A = uint8(opacity * 0xff)
+	fillRect(dst, 0, 0, sim.ScreenW, sim.ScreenH, c)
+}

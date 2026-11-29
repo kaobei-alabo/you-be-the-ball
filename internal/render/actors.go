@@ -60,7 +60,7 @@ func (r *Renderer) drawActor(dst *ebiten.Image, s sim.State, id sim.ActorID) {
 		dst.DrawImage(img, op)
 	}
 	if id == s.P1 {
-		r.drawP1Label(dst, a)
+		r.drawP1Label(dst, id, a)
 	}
 }
 
@@ -105,13 +105,18 @@ func drawAimLine(dst *ebiten.Image, a sim.Actor) {
 }
 
 // drawP1Label paints 「P1」 above the player's head.
-func (r *Renderer) drawP1Label(dst *ebiten.Image, a sim.Actor) {
-	h := float64(art.CharH)
+func (r *Renderer) drawP1Label(dst *ebiten.Image, id sim.ActorID, a sim.Actor) {
+	sprites := r.Art.Characters[id]
+	h := float64(sprites.Idle[art.FaceDown].Bounds().Dy())
+	x, base := a.Pos.X, feetY(a)
 	if a.Act == sim.ActFlying {
-		h = float64(art.CharW)
+		// The ball pose is drawn centred on Pos, rotated; keep the label above it.
+		b := sprites.Ball.Bounds()
+		h = float64(max(b.Dx(), b.Dy())) / 2
+		base = a.Pos.Y
 	}
-	y := feetY(a) - h - float64(textLineHeight(r.Art.Font)) - labelRaise
-	drawShadowed(dst, r.Art.Font, ui.LabelP1, a.Pos.X, y, style(colGold))
+	y := base - h - float64(textLineHeight(r.Art.FontSmall)) - labelRaise
+	drawShadowed(dst, r.Art.FontSmall, ui.LabelP1, x, y, style(colGold))
 }
 
 func textLineHeight(face text.Face) int {

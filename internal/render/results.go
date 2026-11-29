@@ -12,15 +12,15 @@ import (
 
 // Results layout constants.
 const (
-	resultTitleY     = 10.0
+	resultTitleY     = 6.0
 	resultTitleScale = 2.0
-	colHeaderY       = 46.0
-	colRowsY         = 64.0
-	colRowPitch      = 12.0
-	colMaxRows       = 13 // rows that fit above the buttons
-	colWidth         = 150.0
-	colMarginX       = 20.0
-	colGapX          = 15.0
+	colHeaderY       = 36.0
+	colRowsY         = 52.0
+	colRowPitch      = 10.0 // FontSmall rows
+	colMaxRows       = 13   // rows that fit above the buttons
+	colWidth         = 112.0
+	colMarginX       = 16.0
+	colGapX          = 16.0
 )
 
 // drawResults paints the results screen [spec 3.4, 8.3].
@@ -79,6 +79,6 @@ func (r *Renderer) drawColumn(dst *ebiten.Image, idx int, header string, lines [
 	box := sim.Rect{X: x, W: colWidth, H: colRowPitch}
 	for i, line := range lines {
 		box.Y = colRowsY + float64(i)*colRowPitch
-		drawInBox(dst, r.Art.Font, line, box, false, style(colText))
+		drawInBox(dst, r.Art.FontSmall, line, box, false, style(colText))
 	}
 }

@@ -4,11 +4,11 @@ package ui
 
 // Title screen.
 const (
-	GameTitle     = "You be the ball"
-	TitleSubtitle = "魔塔斯把自己當成球砸向員工"
-	MenuStart     = "開始"
-	MenuQuit      = "離開"
-	MenuHint      = "方向鍵選擇　空白鍵確認"
+	GameTitle    = "You be the ball"
+	MenuStart    = "開始"
+	MenuSettings = "設定"
+	MenuQuit     = "離開"
+	MenuHint     = "方向鍵選擇　空白鍵確認"
 )
 
 // Pause menu.
@@ -31,6 +31,8 @@ const (
 const (
 	CaptionFormat = "%s 成為了魔塔斯的狗！"
 	SkipHint      = "空白鍵跳過"
+	CineTitle     = "魔塔斯的狗"
+	CineSubFormat = "%s 被同化了"
 )
 
 // Results screen [spec 3.4, 8.3].
@@ -46,3 +48,44 @@ const (
 	HitsFormat          = "%s　%d 人"
 	MoreFormat          = "…另有 %d 人"
 )
+
+// Settings page [spec 15.4]. Each page is a title plus paragraphs; the
+// renderer wraps paragraphs to the screen width. To add a volume option
+// later, append a page or a row type here without touching the scene flow.
+const (
+	SettingsTitle   = "設定"
+	SettingsHint    = "上下鍵翻頁　空白鍵／ESC 返回"
+	SettingsPageFmt = "%d / %d"
+)
+
+// SettingsPage is one readable page of the settings screen.
+type SettingsPage struct {
+	Title string
+	Body  []string
+}
+
+// SettingsPages is the ordered content of the settings screen.
+var SettingsPages = []SettingsPage{
+	{"規則", []string{
+		"場地分成內場和外場。員工一開始都在內場，要躲開魔塔斯砸過來的球。",
+		"魔塔斯把自己當成球，從外場射向員工。",
+		"被擊中的員工變成「魔塔斯的狗」，移到外場，倒戈一起砸剩下的同事。",
+	}},
+	{"勝負", []string{
+		"撐過 45 天 Deadline，員工獲勝。1 天 = 3 秒，一局最多 135 秒。",
+		"內場最後一名員工被擊中，外場獲勝。",
+		"兩件事同時發生時，擊中優先。",
+		"球只會擊中路徑上的第一個人，躲在同事後面就能當肉盾。",
+	}},
+	{"內場操作", []string{
+		"方向鍵：往 8 個方向移動，斜走不會比較快。",
+		"不能接球、不能衝刺、不能離開內場；員工之間會互相擋住。",
+		"ESC：暫停。",
+	}},
+	{"外場操作", []string{
+		"方向鍵：沿著場邊的ㄇ字路徑移動。",
+		"站著不動時正對內場；沿著場邊移動時，朝移動方向斜 45°。",
+		"空白鍵：發射。發射前有短暫預備，地上會出現瞄準線。",
+		"空白鍵也能跳過狗的登場動畫（第二次起）。",
+	}},
+}
