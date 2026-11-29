@@ -2,8 +2,8 @@
 package main
 
 import (
+	"flag"
 	"log"
-	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
 
@@ -14,7 +14,10 @@ import (
 const windowScale = 2
 
 func main() {
-	g, err := game.New(uint64(time.Now().UnixNano()))
+	debug := flag.String("debug", "", "show a hand-built scene instead of the title: "+game.DebugScenes())
+	flag.Parse()
+
+	g, err := game.New(*debug)
 	if err != nil {
 		log.Fatalf("You be the ball failed to start: %v", err)
 	}

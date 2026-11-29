@@ -1,38 +1,36 @@
-// Package game wires everything into an ebiten.Game: scenes, the sim loop,
-// controllers, rendering and audio.
-//
-// TODO(agent-ui): this is a minimal skeleton that runs one match and draws
-// placeholders. Replace with the scenes of spec §3 and §8 (title, play,
-// pause, cinematic, results) and the HUD/roster of §8.
+// Package game wires everything into an ebiten.Game: scene flow, the sim
+// loop, controllers, rendering and audio [spec 3, 8].
 package game
 
 import (
 	"fmt"
-	"image/color"
+	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
-	"github.com/hajimehoshi/ebiten/v2/text/v2"
 
-	"you-be-the-ball-cpn/internal/ai"
 	"you-be-the-ball-cpn/internal/art"
 	"you-be-the-ball-cpn/internal/audio"
-	"you-be-the-ball-cpn/internal/control"
+	"you-be-the-ball-cpn/internal/render"
 	"you-be-the-ball-cpn/internal/roster"
+	"you-be-the-ball-cpn/internal/scene"
 	"you-be-the-ball-cpn/internal/sim"
+	"you-be-the-ball-cpn/internal/view"
 )
 
 // Game implements ebiten.Game.
 type Game struct {
-	chars       []roster.Character
-	art         *art.Art
-	sound       *audio.Player
-	state       sim.State
-	controllers []control.Controller
+	chars  []roster.Character
+	sound  *audio.Player
+	rnd    *render.Renderer
+	flow   scene.Flow
+	match  match
+	seedFn func() uint64
 }
 
-// New loads assets and starts a match with the given seed.
-func New(seed uint64) (*Game, error) {
+// New loads assets and opens the title screen. debug, when not empty, skips
+// the title and shows a hand-built scene (see DebugScenes).
+func New(debug string) (*Game, error) {
 	chars, err := roster.Load()
 	if err != nil {
 		return nil, fmt.Errorf("game: %w", err)
@@ -45,50 +43,80 @@ func New(seed uint64) (*Game, error) {
 	if err != nil {
 		return nil, fmt.Errorf("game: init audio: %w", err)
 	}
-	st, err := sim.New(roster.SetupFor(chars, seed))
-	if err != nil {
-		return nil, fmt.Errorf("game: new match: %w", err)
+	g := &Game{
+		chars:  chars,
+		sound:  snd,
+		rnd:    &render.Renderer{Art: a, Chars: chars},
+		flow:   scene.New(),
+		seedFn: func() uint64 { return uint64(time.Now().UnixNano()) },
 	}
-	ctrls := make([]control.Controller, len(chars))
-	for i := range ctrls {
-		if sim.ActorID(i) == st.P1 {
-			ctrls[i] = control.Keyboard{}
-		} else {
-			ctrls[i] = ai.New(sim.ActorID(i), seed+uint64(i)+1)
+	if debug != "" {
+		if err := g.enterDebug(debug); err != nil {
+			return nil, err
 		}
 	}
-	return &Game{chars: chars, art: a, sound: snd, state: st, controllers: ctrls}, nil
+	return g, nil
 }
 
-// Update advances the simulation one tick.
+// Update runs one 60 Hz tick: menus first, then the sim when playing.
 func (g *Game) Update() error {
-	skip := inpututil.IsKeyJustPressed(ebiten.KeySpace)
-	next, _ := sim.Step(g.state, control.Frame(g.state, g.controllers, skip))
-	g.state = next
+	wasPlaying := g.flow.Running()
+	flow, out := g.flow.Update(readKeys())
+	g.flow = flow
+	g.playCue(out.Cue)
+	switch out.Cmd {
+	case scene.CmdQuit:
+		return ebiten.Termination
+	case scene.CmdNewMatch:
+		m, err := newMatch(g.chars, g.seedFn())
+		if err != nil {
+			return fmt.Errorf("game: %w", err)
+		}
+		g.match = m
+	}
+	if g.flow.Running() {
+		// Space confirms menu items too; only a press made while already
+		// playing may skip the cinematic.
+		g.advance(wasPlaying && inpututil.IsKeyJustPressed(ebiten.KeySpace))
+	}
 	return nil
 }
 
-// Draw renders the court, actors and HUD.
-func (g *Game) Draw(screen *ebiten.Image) {
-	screen.DrawImage(g.art.Court, nil)
-	for i, a := range g.state.Actors {
-		img := g.art.Characters[i].Idle[art.FaceDown]
-		op := &ebiten.DrawImageOptions{}
-		op.GeoM.Translate(a.Pos.X-art.CharW/2, a.Pos.Y-art.CharH+sim.BodyRadius)
-		screen.DrawImage(img, op)
-		if sim.ActorID(i) == g.state.P1 {
-			drawText(screen, g.art.Font, "P1", a.Pos.X-5, a.Pos.Y-art.CharH-4)
+// advance steps the match once, plays its sounds and ends the game when
+// the sim says so.
+func (g *Game) advance(skip bool) {
+	next, evs := g.match.advance(skip)
+	g.match = next
+	for _, ev := range evs {
+		if snd, ok := view.SoundFor(ev); ok {
+			g.sound.Play(snd)
 		}
 	}
-	drawText(screen, g.art.Font, fmt.Sprintf("%d 天", g.state.DaysLeft()), sim.ScreenW/2-12, 4)
+	if g.match.over() {
+		g.flow = g.flow.MatchOver()
+	}
+}
+
+func (g *Game) playCue(c scene.Cue) {
+	if snd, ok := view.CueSound(c); ok {
+		g.sound.Play(snd)
+	}
+}
+
+// Draw renders the current scene.
+func (g *Game) Draw(screen *ebiten.Image) {
+	g.rnd.Draw(screen, render.View{Flow: g.flow, State: g.match.state, Fx: g.match.fx})
 }
 
 // Layout fixes the logical resolution; ebiten scales it to the window.
 func (g *Game) Layout(int, int) (int, int) { return sim.ScreenW, sim.ScreenH }
 
-func drawText(dst *ebiten.Image, face text.Face, s string, x, y float64) {
-	op := &text.DrawOptions{}
-	op.GeoM.Translate(x, y)
-	op.ColorScale.ScaleWithColor(color.White)
-	text.Draw(dst, s, face, op)
+// readKeys samples the just-pressed menu keys [spec 5.4, 8.3].
+func readKeys() scene.Keys {
+	return scene.Keys{
+		Up:      inpututil.IsKeyJustPressed(ebiten.KeyArrowUp),
+		Down:    inpututil.IsKeyJustPressed(ebiten.KeyArrowDown),
+		Confirm: inpututil.IsKeyJustPressed(ebiten.KeySpace),
+		Esc:     inpututil.IsKeyJustPressed(ebiten.KeyEscape),
+	}
 }
