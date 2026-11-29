@@ -8,6 +8,7 @@ import (
 	"path"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"you-be-the-ball-cpn/assets"
 	"you-be-the-ball-cpn/internal/art/sheet"
@@ -41,8 +42,13 @@ func alphaCount(img image.Image, r image.Rectangle) int {
 
 func TestSheetConstantsMatchContract(t *testing.T) {
 	if sheet.CharW != CharW || sheet.CharH != CharH || sheet.DogW != DogW ||
-		sheet.DogH != DogH || sheet.PortraitW != PortraitW || sheet.PortraitH != PortraitH {
-		t.Fatal("sheet frame sizes differ from art.CharW/CharH/DogW/DogH/PortraitW/PortraitH")
+		sheet.DogH != DogH || sheet.PortraitW != PortraitW || sheet.PortraitH != PortraitH ||
+		sheet.BallW != BallW || sheet.BallH != BallH || sheet.HeroW != HeroW || sheet.HeroH != HeroH {
+		t.Fatal("sheet frame sizes differ from the art size constants")
+	}
+	// spec 15.1: 20x28 chibi, 20x20 portrait, ball pose is the body on its side
+	if CharW != 20 || CharH != 28 || PortraitW != 20 || PortraitH != 20 || BallW != CharH || BallH != CharW {
+		t.Errorf("sizes = char %dx%d portrait %dx%d ball %dx%d", CharW, CharH, PortraitW, PortraitH, BallW, BallH)
 	}
 }
 
@@ -64,7 +70,7 @@ func TestEveryCharacterHasSheetWithMatchingFrames(t *testing.T) {
 			w, h := CharW, CharH
 			switch name {
 			case "ball":
-				w, h = CharH, CharW
+				w, h = BallW, BallH
 			case "portrait":
 				w, h = PortraitW, PortraitH
 			}
@@ -88,6 +94,9 @@ func TestDogAndOverlaySheets(t *testing.T) {
 			if alphaCount(img, sheet.DogRun(i)) < 100 || alphaCount(img, sheet.DogCarry(i)) < 100 {
 				t.Errorf("%s: frame %d empty", id, i)
 			}
+		}
+		if r := sheet.DogHero(); r.Dx() != HeroW || r.Dy() != HeroH || !r.In(img.Bounds()) || alphaCount(img, r) < 600 {
+			t.Errorf("%s: hero frame %v missing or empty", id, r)
 		}
 	}
 	ov := decode(t, "sprites/"+sheet.OverlayFile)
@@ -115,6 +124,30 @@ func TestFSHasNoRawPhotos(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestReadSheetFallsBackOnlyWhenMissing(t *testing.T) {
+	var good bytes.Buffer
+	if err := png.Encode(&good, image.NewRGBA(image.Rect(0, 0, 4, 2))); err != nil {
+		t.Fatal(err)
+	}
+	fsys := fstest.MapFS{
+		"sprites/good.png":  {Data: good.Bytes()},
+		"sprites/bad.png":   {Data: []byte("not a png")},
+		"sprites/small.png": {Data: good.Bytes()},
+	}
+	if _, ok, err := readSheet(fsys, "missing.png", 4, 2); ok || err != nil {
+		t.Errorf("missing: ok=%v err=%v, want placeholder fallback (false, nil)", ok, err)
+	}
+	if _, ok, err := readSheet(fsys, "good.png", 4, 2); !ok || err != nil {
+		t.Errorf("good: ok=%v err=%v", ok, err)
+	}
+	if _, _, err := readSheet(fsys, "bad.png", 4, 2); err == nil {
+		t.Error("malformed png: want error")
+	}
+	if _, _, err := readSheet(fsys, "small.png", 8, 8); err == nil {
+		t.Error("wrong size: want error")
 	}
 }
 

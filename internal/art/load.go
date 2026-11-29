@@ -119,6 +119,7 @@ func loadDog(fsys fs.FS, id string) (Dog, bool, error) {
 		d.Run = append(d.Run, frame(sh, sheet.DogRun(i)))
 		d.Carry = append(d.Carry, frame(sh, sheet.DogCarry(i)))
 	}
+	d.Hero = frame(sh, sheet.DogHero())
 	return d, true, nil
 }
 

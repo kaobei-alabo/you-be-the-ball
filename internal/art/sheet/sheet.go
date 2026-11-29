@@ -1,21 +1,22 @@
 // Package sheet defines the on-disk sprite-sheet layout shared by the
-// pixelize tool (writer), internal/art (loader) and the tests. It has no
+// avatar tool (writer), internal/art (loader) and the tests. It has no
 // ebiten dependency so plain Go code can decode sheets with image/png.
 //
-// Character sheet: assets/sprites/<id>.png, 192×160 px, transparent bg.
+// Character sheet: assets/sprites/<id>.png, 148×140 px, transparent bg.
 //
-//	row 0 (y=0):   idle down @x=0, up @24, left @48, right @72   (24×32 each)
-//	               carried @x=96 (24×32), ball @x=120 (32×24, head → right),
-//	               portrait @x=152 (16×16)
+//	row 0 (y=0):   idle down @x=0, up @20, left @40, right @60   (20×28 each)
+//	               carried @x=80 (20×28), ball @x=100 (28×20, head → right),
+//	               portrait @x=128 (20×20)
 //	rows 1–4:      walk frames, 3 per direction (down,up,left,right = rows
-//	               1..4), frame i @x=24*i, y=32*(1+dir)   (24×32 each).
+//	               1..4), frame i @x=20*i, y=28*(1+dir)   (20×28 each).
 //	               Play 0,1,2,1 for a smooth cycle (frame 1 is the passing pose).
 //
-// Dog sheet: assets/sprites/<dog id>.png, 128×48 px: row 0 = 4 run frames,
-// row 1 = 4 carry frames, 32×24 each, facing right.
+// Dog sheet: assets/sprites/<dog id>.png, 144×48 px: row 0 (y=0) = 4 run
+// frames, row 1 (y=18) = 4 carry frames, 24×18 each, facing right; the
+// 48×48 front-facing hero pose is at x=96, y=0.
 //
-// Overlay sheet: assets/sprites/overlays.png, 32×16 px: crown @x=0,
-// collar @x=16 (16×16 each, drawn over a 16×16 portrait).
+// Overlay sheet: assets/sprites/overlays.png, 40×20 px: crown @x=0,
+// collar @x=20 (20×20 each, drawn over a 20×20 portrait).
 package sheet
 
 import (
@@ -25,20 +26,21 @@ import (
 
 // Frame sizes; internal/art asserts these equal art.CharW etc.
 const (
-	CharW, CharH         = 24, 32
-	BallW, BallH         = 32, 24
-	DogW, DogH           = 32, 24
-	PortraitW, PortraitH = 16, 16
+	CharW, CharH         = 20, 28
+	BallW, BallH         = CharH, CharW // the idle pose turned on its side
+	DogW, DogH           = 24, 18
+	HeroW, HeroH         = 48, 48
+	PortraitW, PortraitH = 20, 20
 	WalkFrames           = 3
 	DogFrames            = 4
 )
 
 // Sheet sizes.
 const (
-	CharSheetW, CharSheetH = 192, 160
-	DogSheetW, DogSheetH   = 128, 48
-	OverlaySheetW          = 32
-	OverlaySheetH          = 16
+	CharSheetW, CharSheetH = CharW*5 + BallW + PortraitW, CharH * 5
+	DogSheetW, DogSheetH   = DogW*DogFrames + HeroW, HeroH
+	OverlaySheetW          = PortraitW * 2
+	OverlaySheetH          = PortraitH
 )
 
 // DogIDs are the dog sheet file names (without .png): boss's dog, then banwan's.
@@ -52,7 +54,7 @@ func rect(x, y, w, h int) image.Rectangle { return image.Rect(x, y, x+w, y+h) }
 // Idle returns the idle frame for direction d (0 down, 1 up, 2 left, 3 right).
 func Idle(d int) image.Rectangle { return rect(CharW*d, 0, CharW, CharH) }
 
-// Carried is the carried-in-mouth pose.
+// Carried is the limp pose of a character held by the collar.
 func Carried() image.Rectangle { return rect(CharW*4, 0, CharW, CharH) }
 
 // Ball is the flying pose.
@@ -69,6 +71,9 @@ func DogRun(i int) image.Rectangle { return rect(DogW*i, 0, DogW, DogH) }
 
 // DogCarry returns carry frame i.
 func DogCarry(i int) image.Rectangle { return rect(DogW*i, DogH, DogW, DogH) }
+
+// DogHero is the front-facing cinematic pose.
+func DogHero() image.Rectangle { return rect(DogW*DogFrames, 0, HeroW, HeroH) }
 
 // Crown locates the crown overlay in overlays.png.
 func Crown() image.Rectangle { return rect(0, 0, PortraitW, PortraitH) }
