@@ -44,26 +44,10 @@ func (r *Renderer) drawTitle(dst *ebiten.Image, f scene.Flow) {
 	drawShadowed(dst, r.Art.Font, ui.MenuHint, cx, hintY, style(colDim).scaled(textBody))
 }
 
-// titleLANItem is the greyed 區域連線 entry [spec 18.1].
-const titleLANItem = 1
-
-// drawTitleMenu paints the title entries; 區域連線 stays grey with a
-// 「即將推出」 note even when the cursor rests on it.
+// drawTitleMenu paints the title entries [spec 19.2].
 func (r *Renderer) drawTitleMenu(dst *ebiten.Image, cursor int) {
-	cx := float64(sim.ScreenW) / 2
 	items := []string{ui.MenuStart, ui.MenuLAN, ui.MenuSettings, ui.MenuQuit}
-	for i, item := range items {
-		y := menuY + float64(i)*menuPitch
-		col, label := colDim, item
-		if i == cursor {
-			col, label = colGold, cursorMark+item
-		}
-		if i == titleLANItem {
-			col = colDisabled
-			drawShadowed(dst, r.Art.Font, ui.ComingSoon, cx+textWidth(r.Art.Font, label)*menuScale/2+36, y+6, style(colDisabled))
-		}
-		drawShadowed(dst, r.Art.Font, label, cx, y, style(col).scaled(menuScale))
-	}
+	r.drawMenu(dst, items, cursor, menuY)
 }
 
 // drawRules paints one page of the rules and controls [spec 15.4]. The
@@ -125,10 +109,14 @@ func drawPanel(dst *ebiten.Image, x, y, w, h float64) {
 // drawPause paints the pause menu in an opaque panel sized to its contents,
 // centred on the screen.
 func (r *Renderer) drawPause(dst *ebiten.Image, f scene.Flow) {
-	items := []string{ui.MenuResume, ui.MenuToTitle}
+	r.drawMenuPanel(dst, ui.PauseTitle, []string{ui.MenuResume, ui.MenuToTitle}, f.Cursor)
+}
+
+// drawMenuPanel paints a heading and a vertical menu in a centred panel.
+func (r *Renderer) drawMenuPanel(dst *ebiten.Image, title string, items []string, cursor int) {
 	face := r.Art.Font
 	titleH := float64(textLineHeight(face)) * pauseTitleSc
-	w := textWidth(face, ui.PauseTitle) * pauseTitleSc
+	w := textWidth(face, title) * pauseTitleSc
 	for _, it := range items {
 		w = max(w, textWidth(face, cursorMark+it)*menuScale)
 	}
@@ -137,8 +125,8 @@ func (r *Renderer) drawPause(dst *ebiten.Image, f scene.Flow) {
 	x, y := math.Round((sim.ScreenW-w)/2), math.Round((sim.ScreenH-h)/2)
 	drawPanel(dst, x, y, w, h)
 	cx := float64(sim.ScreenW) / 2
-	drawShadowed(dst, face, ui.PauseTitle, cx, y+panelPad, style(colText).scaled(pauseTitleSc))
-	r.drawMenu(dst, items, f.Cursor, y+panelPad+titleH+panelTitleGap)
+	drawShadowed(dst, face, title, cx, y+panelPad, style(colText).scaled(pauseTitleSc))
+	r.drawMenu(dst, items, cursor, y+panelPad+titleH+panelTitleGap)
 }
 
 // drawSettingsMenu paints the volume bars, the rules entry and back [spec 15.4].

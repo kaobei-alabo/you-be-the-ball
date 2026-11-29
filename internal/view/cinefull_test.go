@@ -136,6 +136,8 @@ func TestThemeFor(t *testing.T) {
 		{scene.SceneResults, audio.ThemeMenu},
 		{scene.ScenePlay, audio.ThemeMatch},
 		{scene.ScenePause, audio.ThemeMatch}, // music keeps playing under the pause menu
+		{scene.SceneGuestMenu, audio.ThemeMatch},
+		{scene.SceneLAN, audio.ThemeMenu},
 	}
 	for _, tt := range tests {
 		if got := ThemeFor(tt.sc); got != tt.want {

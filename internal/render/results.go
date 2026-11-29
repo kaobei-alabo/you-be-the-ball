@@ -5,6 +5,7 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 
+	"github.com/kaobei-alabo/you-be-the-ball/internal/scene"
 	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 	"github.com/kaobei-alabo/you-be-the-ball/internal/ui"
 	"github.com/kaobei-alabo/you-be-the-ball/internal/view"
@@ -30,6 +31,11 @@ func (r *Renderer) drawResults(dst *ebiten.Image, v View) {
 	r.drawColumn(dst, 0, ui.ColSurvivors, r.survivorLines(sum))
 	r.drawColumn(dst, 1, ui.ColTimeline, r.outLines(sum))
 	r.drawColumn(dst, 2, ui.ColHits, r.hitLines(sum))
+	if v.Flow.Role == scene.RoleGuest {
+		drawShadowed(dst, r.Art.Font, ui.WaitingHost, sim.ScreenW/2, view.ResultsWaitY, style(colDim))
+		r.drawButtons(dst, []string{ui.LeaveRoom}, v.Flow.Cursor, view.ResultsButtonY)
+		return
+	}
 	r.drawButtons(dst, []string{ui.MenuAgain, ui.MenuToTitle}, v.Flow.Cursor, view.ResultsButtonY)
 }
 

@@ -41,7 +41,7 @@ func TestTransitions(t *testing.T) {
 		wantCue   Cue
 	}{
 		{"title start", Flow{Scene: SceneTitle, Cursor: 0}, Keys{Confirm: true}, SceneLobby, CmdOpenLobby, CueOK},
-		{"title lan denied", Flow{Scene: SceneTitle, Cursor: 1}, Keys{Confirm: true}, SceneTitle, CmdNone, CueBack},
+		{"title lan opens", Flow{Scene: SceneTitle, Cursor: 1}, Keys{Confirm: true}, SceneLAN, CmdLANOpen, CueOK},
 		{"title settings", Flow{Scene: SceneTitle, Cursor: 2}, Keys{Confirm: true}, SceneSettings, CmdNone, CueOK},
 		{"title quit", Flow{Scene: SceneTitle, Cursor: 3}, Keys{Confirm: true}, SceneTitle, CmdQuit, CueOK},
 		{"settings back item", Flow{Scene: SceneSettings, Cursor: ItemSettingsBack}, Keys{Confirm: true}, SceneTitle, CmdSaveSettings, CueBack},

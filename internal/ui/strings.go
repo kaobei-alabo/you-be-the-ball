@@ -10,7 +10,40 @@ const (
 	MenuSettings = "設定"
 	MenuQuit     = "離開"
 	MenuHint     = "方向鍵選擇　空白鍵確認"
-	ComingSoon   = "即將推出"
+)
+
+// LAN play [spec 19].
+const (
+	LANTitle      = "區域連線"
+	LANHost       = "建立房間"
+	LANEnterIP    = "輸入 IP"
+	LANBack       = "返回"
+	LANNoRooms    = "（還沒有找到房間）"
+	LANHint       = "方向鍵選擇　空白鍵確認　ESC 返回"
+	RoomTitleFmt  = "%s的房間" // 〈房主角色〉的房間
+	RoomCountFmt  = "%d/%d 人"
+	IPEntryTitle  = "輸入房主的 IP"
+	IPEntryNote   = "例如 192.168.1.23（可加 :埠號）"
+	IPEntryHint   = "Enter 連線　ESC 返回"
+	Connecting    = "連線中…"
+	NoticeBack    = "按空白鍵返回"
+	HostIPFmt     = "房間 IP：%s"
+	HostPaused    = "房主暫停中"
+	WaitingHost   = "等待房主…"
+	LobbyReady    = "準備"
+	LobbyUnready  = "取消準備"
+	LeaveRoom     = "離開房間"
+	GuestMenuHead = "選單"
+	// Why a join failed or a room ended.
+	RejectFull        = "房間已滿"
+	RejectInMatch     = "遊戲進行中"
+	RejectVersion     = "版本不同，請更新遊戲"
+	RejectUnreachable = "連不上房間"
+	RejectHostClosed  = "房主已關閉房間"
+	RejectHostLost    = "房主已離開"
+	// Guest lobby hints: Esc leaves the room instead of going back.
+	HintGuestCard   = HintPickChar + "　↑↓ 移動　ESC 離開房間"
+	HintGuestButton = "空白鍵 確認　↑↓ 移動　ESC 離開房間"
 )
 
 // Character-select lobby [spec 18.4].
