@@ -6,7 +6,7 @@ import (
 )
 
 func TestCountdownEventsAndTimerPause(t *testing.T) {
-	s, _ := New(Setup{Seed: 5, Roles: roles(3)})
+	s, _ := New(Setup{Seed: 5, Roles: roles(3), P1: 1})
 	want := map[int]Event{
 		0:                  EvCountdown{N: 3},
 		TPS:                EvCountdown{N: 2},

@@ -27,7 +27,7 @@ func TestNewValidates(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if _, err := New(Setup{Seed: 1, Roles: tt.roles}); err == nil {
+			if _, err := New(Setup{Seed: 1, Roles: tt.roles, P1: 1}); err == nil {
 				t.Error("want error, got nil")
 			}
 		})
@@ -35,7 +35,7 @@ func TestNewValidates(t *testing.T) {
 }
 
 func TestNewOpeningState(t *testing.T) {
-	s, err := New(Setup{Seed: 42, Roles: roles(13)})
+	s, err := New(Setup{Seed: 42, Roles: roles(13), P1: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,15 +71,15 @@ func TestNewOpeningState(t *testing.T) {
 }
 
 func TestNewIsDeterministic(t *testing.T) {
-	a, _ := New(Setup{Seed: 7, Roles: roles(13)})
-	b, _ := New(Setup{Seed: 7, Roles: roles(13)})
+	a, _ := New(Setup{Seed: 7, Roles: roles(13), P1: 1})
+	b, _ := New(Setup{Seed: 7, Roles: roles(13), P1: 1})
 	if !reflect.DeepEqual(a, b) {
 		t.Error("same seed produced different opening states")
 	}
 }
 
 func TestStepDoesNotMutateInput(t *testing.T) {
-	s, _ := New(Setup{Seed: 3, Roles: roles(4)})
+	s, _ := New(Setup{Seed: 3, Roles: roles(4), P1: 1})
 	before := s.Clone()
 	_, _ = Step(s, Frame{})
 	if !reflect.DeepEqual(s, before) {

@@ -25,7 +25,7 @@ func field(outers, inners int) State {
 func TestLaunchSpeed(t *testing.T) {
 	near := func(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
 	crowd := func(n int) float64 { return 1 + CrowdSpeedUp*float64(max(0, n-CrowdBase)) }
-	b14 := BallSpeed * crowd(14) // 13 employees + boss
+	b14 := DefaultRules().BallSpeed * crowd(14) // 13 employees + boss
 	tests := []struct {
 		name string
 		s    State
@@ -33,12 +33,12 @@ func TestLaunchSpeed(t *testing.T) {
 	}{
 		{"opening: the boss alone outside is not slowed", field(1, 13), b14},
 		{"slows with the outfield's share of players", field(7, 7),
-			b14 / (1 + BallSlowdown*6.0/13)},
-		{"last employee standing: slowest", field(13, 1), b14 / (1 + BallSlowdown*12.0/13)},
-		{"lone actor: no slowdown, no division by zero", field(1, 0), BallSpeed},
-		{"small office: no crowd boost", field(1, 4), BallSpeed},
+			b14 / (1 + DefaultRules().BallSlowdown*6.0/13)},
+		{"last employee standing: slowest", field(13, 1), b14 / (1 + DefaultRules().BallSlowdown*12.0/13)},
+		{"lone actor: no slowdown, no division by zero", field(1, 0), DefaultRules().BallSpeed},
+		{"small office: no crowd boost", field(1, 4), DefaultRules().BallSpeed},
 		{"big office: crowd boost per player beyond CrowdBase", field(1, 19),
-			BallSpeed * crowd(20)},
+			DefaultRules().BallSpeed * crowd(20)},
 	}
 	for _, tt := range tests {
 		if got := LaunchSpeed(tt.s); !near(got, tt.want) {

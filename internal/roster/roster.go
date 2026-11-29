@@ -64,21 +64,37 @@ func LoadFS(fsys fs.FS, name string) ([]Character, error) {
 		}
 		c.Look = look
 	}
-	if _, err := sim.New(SetupFor(chars, 0)); err != nil {
+	emps := Employees(chars)
+	if len(emps) == 0 {
+		return nil, fmt.Errorf("roster: no employees")
+	}
+	if _, err := sim.New(SetupFor(chars, 0, emps[0], sim.DefaultRules())); err != nil {
 		return nil, fmt.Errorf("roster: %w", err)
 	}
 	return chars, nil
 }
 
-// SetupFor builds the sim setup for chars: ActorID i is chars[i].
-func SetupFor(chars []Character, seed uint64) sim.Setup {
+// Employees lists the ActorIDs of chars that are not the boss.
+func Employees(chars []Character) []sim.ActorID {
+	var out []sim.ActorID
+	for i, c := range chars {
+		if !c.Boss {
+			out = append(out, sim.ActorID(i))
+		}
+	}
+	return out
+}
+
+// SetupFor builds the sim setup for chars: ActorID i is chars[i], p1 is the
+// local human's actor and rules the match's difficulty.
+func SetupFor(chars []Character, seed uint64, p1 sim.ActorID, rules sim.Rules) sim.Setup {
 	roles := make([]sim.Role, len(chars))
 	for i, c := range chars {
 		if c.Boss {
 			roles[i] = sim.RoleBoss
 		}
 	}
-	return sim.Setup{Seed: seed, Roles: roles}
+	return sim.Setup{Seed: seed, Roles: roles, P1: p1, Rules: rules}
 }
 
 func parseHex(s string) (color.RGBA, error) {

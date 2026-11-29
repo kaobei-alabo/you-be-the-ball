@@ -48,7 +48,7 @@ func play(seed uint64, employees int, st *stats) error {
 	for i := 0; i < employees; i++ {
 		roles = append(roles, sim.RoleEmployee)
 	}
-	s, err := sim.New(sim.Setup{Seed: seed, Roles: roles})
+	s, err := sim.New(sim.Setup{Seed: seed, Roles: roles, P1: 1})
 	if err != nil {
 		return err
 	}

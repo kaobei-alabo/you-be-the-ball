@@ -17,7 +17,7 @@ func outerAt(side sim.Side, s float64) sim.Actor {
 
 // stateOf builds a Playing state from actors.
 func stateOf(actors ...sim.Actor) sim.State {
-	return sim.State{Phase: sim.PhasePlaying, Actors: actors}
+	return sim.State{Phase: sim.PhasePlaying, Actors: actors, Rules: sim.DefaultRules()}
 }
 
 func hasVertical(in sim.Input) bool { return in.Up || in.Down }

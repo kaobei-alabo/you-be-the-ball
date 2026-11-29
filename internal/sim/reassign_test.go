@@ -65,7 +65,7 @@ func scripted(seed uint64, n, ticks int) []Frame {
 
 func play(t *testing.T, seed uint64, frames []Frame, check bool) (State, []Event) {
 	t.Helper()
-	s, err := New(Setup{Seed: seed, Roles: roles(13)})
+	s, err := New(Setup{Seed: seed, Roles: roles(13), P1: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

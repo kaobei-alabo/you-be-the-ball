@@ -20,7 +20,7 @@ const (
 	// 384×216 values, so the game plays the same at the finer resolution.
 	InnerSpeed = 2.0 // [5.1] employee walk speed (120 px/s)
 	OuterSpeed = 2.6 // [5.2] outfield walk speed along the ㄇ path
-	BallSpeed  = 6.0 // [17.4] base launch speed (360 px/s); see LaunchSpeed
+	// The ball's base speed and late-game slowdown are per-match Rules [17.4].
 
 	BodyRadius  = 14.0 // collision circle of a standing character
 	HitboxScale = 0.8  // [5.1] hit circle = 80% of the body
@@ -32,12 +32,9 @@ const (
 	BallRadius    = 8.0
 	ContactRadius = HitRadius + BallRadius
 
-	// Launch speed adjusts to the match [17.4]. BallSlowdown: the ball slows
-	// as the share of non-boss players in the outfield grows (towards
-	// ×1/(1+BallSlowdown) as the last employees fall), so a crowded outfield does not snowball. Above
-	// CrowdBase players each extra player speeds it up by CrowdSpeedUp, so
-	// big offices can still be cleared inside the deadline.
-	BallSlowdown = 1.0
+	// Above CrowdBase players each extra player speeds launches up by
+	// CrowdSpeedUp, so big offices can still be cleared inside the deadline
+	// [17.4]. Not a per-match rule: it keeps every head count comparable.
 	CrowdBase    = 10
 	CrowdSpeedUp = 0.04
 

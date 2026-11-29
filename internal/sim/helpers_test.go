@@ -4,7 +4,7 @@ import "testing"
 
 // playing returns a Playing-phase state holding exactly the given actors.
 func playing(actors ...Actor) State {
-	return State{Phase: PhasePlaying, Actors: actors, RNG: NewRNG(1)}
+	return State{Phase: PhasePlaying, Actors: actors, RNG: NewRNG(1), Rules: DefaultRules()}
 }
 
 // emp is an idle employee standing at (x, y).
@@ -25,7 +25,7 @@ func outerAt(role Role, side Side, s float64) Actor {
 func ball(side Side, pos, dir Vec, entered bool) Actor {
 	return Actor{
 		Role: RoleEmployee, Zone: ZoneOuter, Side: side, Pos: pos,
-		Act: ActFlying, Vel: dir.Norm().Scale(BallSpeed), Entered: entered, OutDay: 3,
+		Act: ActFlying, Vel: dir.Norm().Scale(DefaultRules().BallSpeed), Entered: entered, OutDay: 3,
 	}
 }
 

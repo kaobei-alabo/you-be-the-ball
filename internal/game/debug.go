@@ -83,7 +83,7 @@ func debugMatch(name string, chars []roster.Character) (match, scene.Scene, erro
 	if !ok {
 		return match{}, 0, fmt.Errorf("unknown debug scene %q (want %s)", name, DebugScenes())
 	}
-	st, err := sim.New(roster.SetupFor(chars, debugSeed))
+	st, err := sim.New(roster.SetupFor(chars, debugSeed, roster.Employees(chars)[0], sim.DefaultRules()))
 	if err != nil {
 		return match{}, 0, fmt.Errorf("debug scene: %w", err)
 	}

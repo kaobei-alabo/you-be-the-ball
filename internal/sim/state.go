@@ -88,6 +88,7 @@ type State struct {
 	Actors          []Actor
 	P1              ActorID // the human-controlled actor [3.1]
 	RNG             RNG
+	Rules           Rules // per-match difficulty [18]
 	LastHit         HitInfo
 	HasHit          bool
 	CinematicsShown int // first cinematic cannot be skipped [6.2]

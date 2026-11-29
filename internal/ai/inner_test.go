@@ -13,7 +13,7 @@ func ballAt(p, v sim.Vec) sim.Actor {
 func threatState(tick int) sim.State {
 	s := stateOf(
 		inner(sim.Vec{X: 240, Y: 122}),
-		ballAt(sim.Vec{X: 140, Y: 122}, sim.Vec{X: sim.BallSpeed}),
+		ballAt(sim.Vec{X: 140, Y: 122}, sim.Vec{X: sim.DefaultRules().BallSpeed}),
 	)
 	s.Tick = tick
 	return s
@@ -64,7 +64,7 @@ func TestInnerReactsAfterReactionTime(t *testing.T) {
 
 func TestInnerUsesCoworkerAsCover(t *testing.T) {
 	cover := inner(sim.Vec{X: 200, Y: 122})
-	s := stateOf(inner(sim.Vec{X: 240, Y: 122}), ballAt(sim.Vec{X: 100, Y: 122}, sim.Vec{X: sim.BallSpeed}), cover)
+	s := stateOf(inner(sim.Vec{X: 240, Y: 122}), ballAt(sim.Vec{X: 100, Y: 122}, sim.Vec{X: sim.DefaultRules().BallSpeed}), cover)
 	others := innerPositions(s, 0)
 	ths := withCover(threatsOf(s, 0), others)
 	if clear, _ := trajectory(s.Actors[0].Pos, stay, others, ths); clear < DodgeClearance {
@@ -110,7 +110,7 @@ func TestInnerIdleStaysInsideCourt(t *testing.T) {
 
 func TestDodgeBlockedByWallPicksOtherWay(t *testing.T) {
 	pos := sim.Vec{X: 300, Y: sim.Court.Inner.Y + sim.BodyRadius}
-	ths := []threat{{pos: sim.Vec{X: 200, Y: pos.Y}, vel: sim.Vec{X: sim.BallSpeed}, end: 1e9}}
+	ths := []threat{{pos: sim.Vec{X: 200, Y: pos.Y}, vel: sim.Vec{X: sim.DefaultRules().BallSpeed}, end: 1e9}}
 	got := dodge(pos, nil, ths)
 	if got.Up {
 		t.Errorf("tried to dodge into the wall: %+v", got)

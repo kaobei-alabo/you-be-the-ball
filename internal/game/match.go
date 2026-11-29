@@ -26,7 +26,12 @@ type match struct {
 // newMatch starts a game with the given seed: P1 is a keyboard, everyone
 // else is an AI.
 func newMatch(chars []roster.Character, seed uint64) (match, error) {
-	st, err := sim.New(roster.SetupFor(chars, seed))
+	emps := roster.Employees(chars)
+	if len(emps) == 0 {
+		return match{}, fmt.Errorf("new match: no employees")
+	}
+	p1 := emps[seed%uint64(len(emps))] // until the lobby picks P1 [spec 18]
+	st, err := sim.New(roster.SetupFor(chars, seed, p1, sim.DefaultRules()))
 	if err != nil {
 		return match{}, fmt.Errorf("new match: %w", err)
 	}

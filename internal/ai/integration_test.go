@@ -14,7 +14,7 @@ func playAIGame(t *testing.T, seed uint64, employees int) sim.State {
 	for i := 0; i < employees; i++ {
 		roles = append(roles, sim.RoleEmployee)
 	}
-	s, err := sim.New(sim.Setup{Seed: seed, Roles: roles})
+	s, err := sim.New(sim.Setup{Seed: seed, Roles: roles, P1: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

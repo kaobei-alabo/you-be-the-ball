@@ -1,7 +1,7 @@
 package sim
 
 // LaunchSpeed is the speed (px/tick) a ball launched in s flies at
-// [spec 17.4]: BallSpeed, sped up for crowds beyond CrowdBase players and
+// [spec 17.4]: the match's Rules.BallSpeed, sped up for crowds beyond CrowdBase players and
 // slowed by the fraction of the other players (besides the boss) already
 // in the outfield.
 func LaunchSpeed(s State) float64 {
@@ -11,5 +11,5 @@ func LaunchSpeed(s State) float64 {
 	if n > 1 {
 		share = float64(n-s.InnerCount()-1) / float64(n-1)
 	}
-	return BallSpeed * crowd / (1 + BallSlowdown*share)
+	return s.Rules.BallSpeed * crowd / (1 + s.Rules.BallSlowdown*share)
 }

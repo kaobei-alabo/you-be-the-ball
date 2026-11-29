@@ -16,6 +16,8 @@ var Court = DefaultLayout()
 type Setup struct {
 	Seed  uint64
 	Roles []Role
+	P1    ActorID // the local human's actor; must be an employee
+	Rules Rules   // the zero value means DefaultRules()
 }
 
 func (s Setup) validate() error {
@@ -39,11 +41,22 @@ func (s Setup) validate() error {
 	if employees == 0 {
 		return errors.New("sim: need at least 1 employee")
 	}
-	return nil
+	if s.P1 < 0 || int(s.P1) >= len(s.Roles) || s.Roles[s.P1] != RoleEmployee {
+		return fmt.Errorf("sim: P1 %d is not an employee", s.P1)
+	}
+	return s.rules().Validate()
+}
+
+// rules is the setup's Rules with the zero value meaning the defaults.
+func (s Setup) rules() Rules {
+	if s.Rules == (Rules{}) {
+		return DefaultRules()
+	}
+	return s.Rules
 }
 
 // New builds the opening state [spec 3.1]: the boss on a random outfield,
-// employees at random inner positions, P1 a random employee, and the
+// employees at random inner positions, P1 and the rules from the setup, and the
 // countdown running.
 func New(setup Setup) (State, error) {
 	if err := setup.validate(); err != nil {
@@ -54,9 +67,10 @@ func New(setup Setup) (State, error) {
 		PhaseTicks: CountdownTicks,
 		Actors:     make([]Actor, len(setup.Roles)),
 		RNG:        NewRNG(setup.Seed),
+		P1:         setup.P1,
+		Rules:      setup.rules(),
 	}
 	var placed []Vec
-	var employees []ActorID
 	for i, role := range setup.Roles {
 		a := Actor{Role: role, OutDay: -1}
 		if role == RoleBoss {
@@ -65,11 +79,9 @@ func New(setup Setup) (State, error) {
 			a.Zone, a.Facing = ZoneInner, DirDown
 			a.Pos = spawnInner(placed, &s.RNG)
 			placed = append(placed, a.Pos)
-			employees = append(employees, ActorID(i))
 		}
 		s.Actors[i] = a
 	}
-	s.P1 = employees[s.RNG.IntN(len(employees))]
 	return s, nil
 }
 

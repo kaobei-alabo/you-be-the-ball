@@ -143,8 +143,8 @@ func TestOuterMovingTargetPrediction(t *testing.T) {
 	moving := still
 	moving.Moving, moving.Facing = true, sim.DirRight
 	from := sim.Vec{X: 40, Y: 36}
-	p0 := predictPos(still, from, sim.Vec{}, 0, sim.BallSpeed)
-	p1 := predictPos(moving, from, sim.Vec{}, 0, sim.BallSpeed)
+	p0 := predictPos(still, from, sim.Vec{}, 0, sim.DefaultRules().BallSpeed)
+	p1 := predictPos(moving, from, sim.Vec{}, 0, sim.DefaultRules().BallSpeed)
 	if p1.X <= p0.X {
 		t.Errorf("moving target not led: %v vs %v", p1, p0)
 	}
@@ -170,7 +170,7 @@ func TestWalkKeysAreHonouredBySim(t *testing.T) {
 func TestOuterFiresAtPacingTarget(t *testing.T) {
 	const limitSec = 4
 	for seed := uint64(1); seed <= 20; seed++ {
-		s, err := sim.New(sim.Setup{Seed: seed, Roles: []sim.Role{sim.RoleBoss, sim.RoleEmployee}})
+		s, err := sim.New(sim.Setup{Seed: seed, Roles: []sim.Role{sim.RoleBoss, sim.RoleEmployee}, P1: 1})
 		if err != nil {
 			t.Fatal(err)
 		}

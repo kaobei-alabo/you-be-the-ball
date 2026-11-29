@@ -26,7 +26,7 @@ func TestWindUpThenLaunch(t *testing.T) {
 	}
 	s, evs = Step(s, walk)
 	a := s.Actors[0]
-	if a.Act != ActFlying || a.Vel != dir.Scale(BallSpeed) {
+	if a.Act != ActFlying || a.Vel != dir.Scale(DefaultRules().BallSpeed) {
 		t.Fatalf("after wind-up: act %v vel %v", a.Act, a.Vel)
 	}
 	if !reflect.DeepEqual(evs, []Event{EvLaunch{Actor: 0, Dir: dir}}) {
