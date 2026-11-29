@@ -1,7 +1,6 @@
 package render
 
 import (
-	"fmt"
 	"math"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -20,9 +19,6 @@ const (
 	impactGrow     = 12.0
 	impactSpokeLen = 7.0
 	impactWidth    = 2.0
-	dimOpacity     = 0.7 // peak screen darkness during the cinematic
-	captionY       = 70.0
-	captionScale   = 2.0
 	dogFrameTicks  = 4   // ticks per dog run frame
 	hintMargin     = 6.0 // px from the screen edge to the skip hint
 	hintLift       = 14.0
@@ -54,19 +50,20 @@ func (r *Renderer) drawImpact(dst *ebiten.Image, v View) {
 	}
 }
 
-// drawCinematic paints the dog run: darken, caption, dog carrying the victim
-// [spec 6.2].
+// drawCinematic paints the dog sequence [spec 6.2, 15.5]: first the
+// full-screen reveal, then the court with the dog dragging the victim out.
 func (r *Renderer) drawCinematic(dst *ebiten.Image, v View) {
 	s := v.State
-	hit := s.LastHit
-	pose := view.CinematicPose(view.CinematicProgress(s.PhaseTicks), victimPos(v))
-	overlay(dst, dimOpacity*pose.Dim)
-	r.drawVictim(dst, hit.Victim, pose)
-	r.drawDog(dst, s, pose, hit.Dog)
-	caption := fmt.Sprintf(ui.CaptionFormat, r.Chars[hit.Victim].NameZH)
-	drawShadowed(dst, r.Art.Font, caption, sim.ScreenW/2, captionY, style(colText).scaled(captionScale).faded(pose.Dim))
+	p := view.CinematicProgress(s.PhaseTicks)
+	f := view.CineFrameAt(p)
+	overlayColor(dst, colCineDark, f.Dark)
+	if f.Full {
+		r.drawCineFull(dst, f, s.LastHit)
+	} else {
+		r.drawCarry(dst, v, p)
+	}
 	if v.Fx.Skippable {
-		r.drawSkipHint(dst, pose.Dim)
+		r.drawSkipHint(dst, f.Full)
 	}
 }
 
@@ -93,11 +90,16 @@ func (r *Renderer) drawDog(dst *ebiten.Image, s sim.State, pose view.Pose, dog i
 	drawAnchored(dst, frames[(s.Tick/dogFrameTicks)%len(frames)], pose.Dog, pose.DogFacesLeft)
 }
 
-func (r *Renderer) drawSkipHint(dst *ebiten.Image, a float64) {
+// drawSkipHint shows 「空白鍵跳過」 bottom-right; during the court part it
+// sits above the roster.
+func (r *Renderer) drawSkipHint(dst *ebiten.Image, full bool) {
 	w := textWidth(r.Art.Font, ui.SkipHint)
 	x := sim.ScreenW - w - hintMargin
 	y := sim.Court.Roster.Y - hintLift
-	drawText(dst, r.Art.Font, ui.SkipHint, x, y, style(colDim).faded(a))
+	if full {
+		y = sim.ScreenH - hintLift - hintMargin
+	}
+	drawShadowed(dst, r.Art.Font, ui.SkipHint, x+w/2, y, style(colCream))
 }
 
 // drawAnchored paints img with its bottom-centre at body position pos (feet

@@ -9,7 +9,7 @@ func allRecipes() map[string]Recipe {
 	return map[string]Recipe{
 		"select": Select, "confirm": Confirm, "ball": Ball, "hurt": Hurt, "boss": Boss,
 		"shake": Shake, "levelup": LevelUp, "gameover": GameOver, "click": Click,
-		"back": Back, "pause": Pause,
+		"back": Back, "pause": Pause, "cinematic": Cinematic,
 	}
 }
 

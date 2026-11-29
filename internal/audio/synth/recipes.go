@@ -64,3 +64,21 @@ var (
 	// pause: arp('square', [784, 523], 0.06, 0.07, 0.04)
 	Pause = cat(Arp(Square, []float64{784, 523}, 0.06, 0.07, 0.04))
 )
+
+// Cinematic is the dog-cinematic sting: pokesurvivor's legend
+// (arp('square', [523, 659, 784, 1047, 1319, 1568], 0.08, 0.3, 0.05)) over the
+// shiny bell run (INST.bell at 2093..4186 Hz every 0.07 s, approximated with
+// decaying sines) and judge (tone('sine', 1760, 700, 0.45, 0.04);
+// hiss(0.35, 0.07, 'highpass', 1800, 6000); tone('triangle', 120, 50, 0.3, 0.1)).
+var Cinematic = func() Recipe {
+	layers := Arp(Square, []float64{523, 659, 784, 1047, 1319, 1568}, 0.08, 0.3, 0.05)
+	for i, f := range []float64{2093, 2637, 3136, 2349, 3520, 4186} {
+		layers = append(layers, Layer{Wave: Sine, F0: f, F1: f, Dur: 0.5, Vol: 0.1, At: float64(i) * 0.07})
+	}
+	layers = append(layers,
+		Layer{Wave: Sine, F0: 1760, F1: 700, Dur: 0.45, Vol: 0.04},
+		Layer{Kind: Noise, Filter: Highpass, F0: 1800, F1: 6000, Dur: 0.35, Vol: 0.07},
+		Layer{Wave: Triangle, F0: 120, F1: 50, Dur: 0.3, Vol: 0.1},
+	)
+	return Recipe{Layers: layers}
+}()

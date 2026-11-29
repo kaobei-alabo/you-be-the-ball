@@ -22,6 +22,9 @@ func TestDebugScenes(t *testing.T) {
 		{"countdown", scene.ScenePlay, sim.PhaseCountdown},
 		{"hitstop", scene.ScenePlay, sim.PhaseHitStop},
 		{"cinematic", scene.ScenePlay, sim.PhaseCinematic},
+		{"cinecarry", scene.ScenePlay, sim.PhaseCinematic},
+		{"settings", scene.SceneSettings, sim.PhaseCountdown},
+		{"roster20", scene.ScenePlay, sim.PhasePlaying},
 		{"results", scene.SceneResults, sim.PhaseOver},
 	}
 	for _, tt := range tests {
@@ -59,5 +62,27 @@ func TestDebugStepLoopsPhase(t *testing.T) {
 	}
 	if len(seen) < sim.CinematicTicks {
 		t.Errorf("progress should sweep the whole cinematic, saw %d values", len(seen))
+	}
+}
+
+func TestDebugRoster20HasTwentyActors(t *testing.T) {
+	chars, _ := roster.Load()
+	m, _, err := debugMatch("roster20", chars)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.state.Actors) != sim.MaxActors {
+		t.Errorf("actors = %d, want %d", len(m.state.Actors), sim.MaxActors)
+	}
+}
+
+func TestDebugCineCarryStartsAfterFullScreen(t *testing.T) {
+	chars, _ := roster.Load()
+	m, _, err := debugMatch("cinecarry", chars)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.state.PhaseTicks >= sim.CinematicTicks || m.state.PhaseTicks <= 0 {
+		t.Errorf("PhaseTicks = %d", m.state.PhaseTicks)
 	}
 }

@@ -10,20 +10,36 @@ import (
 // colRosterBG backs the bottom strip.
 var colRosterBG = colShadow
 
-// drawRoster paints one cell per character at the bottom [spec 8.2].
+// drawRoster paints one cell per character at the bottom [spec 8.2, 15.1].
+// Up to 14 characters get portrait, name and tag in one row; more switch to
+// the compact two-row cells (name wrapped beside the portrait, only P1
+// tagged, over the portrait foot).
 func (r *Renderer) drawRoster(dst *ebiten.Image, s sim.State) {
 	area := sim.Court.Roster
 	fillRect(dst, area.X, area.Y, area.W, area.H, colRosterBG)
 	order := view.RosterOrder(s)
+	face := r.Art.FontSmall
 	for i, cell := range view.RosterLayout(len(order), area) {
 		id := order[i]
+		isP1 := id == s.P1
 		r.drawPortrait(dst, s, id, cell.Portrait)
-		drawInBox(dst, r.Art.Font, r.Chars[id].NameZH, cell.Name, cell.Centered, style(colText))
+		nameCol := colText
+		if cell.Compact && isP1 {
+			nameCol = colGold
+		}
+		for li, line := range view.NameLines(r.Chars[id].NameZH, cell) {
+			box := cell.Name
+			box.Y += float64(li) * view.FontSmallH
+			drawInBox(dst, face, line, box, cell.Centered, style(nameCol))
+		}
+		if !cell.ShowTag || (cell.TagP1Only && !isP1) {
+			continue
+		}
 		tagCol := colDim
-		if id == s.P1 {
+		if isP1 {
 			tagCol = colGold
 		}
-		drawInBox(dst, r.Art.Font, view.RosterTag(s, id), cell.Tag, cell.Centered, style(tagCol))
+		drawInBox(dst, face, view.RosterTag(s, id), cell.Tag, cell.Centered || cell.Compact, style(tagCol))
 	}
 }
 

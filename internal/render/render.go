@@ -12,14 +12,17 @@ import (
 
 // Backdrop opacity under menus and the results panel.
 const (
-	menuBackdrop    = 0.6
-	resultsBackdrop = 0.82
+	menuBackdrop     = 0.6
+	resultsBackdrop  = 0.82
+	settingsBackdrop = 0.86
 )
 
-// Renderer paints a View onto the 480×270 logical screen.
+// Renderer paints a View onto the 384×216 logical screen.
 type Renderer struct {
 	Art   *art.Art
 	Chars []roster.Character
+
+	cine cineState
 }
 
 // View is everything one frame needs. State is meaningless on the title
@@ -37,6 +40,10 @@ func (r *Renderer) Draw(dst *ebiten.Image, v View) {
 		dst.DrawImage(r.Art.Court, nil)
 		overlay(dst, menuBackdrop)
 		r.drawTitle(dst, v.Flow)
+	case scene.SceneSettings:
+		dst.DrawImage(r.Art.Court, nil)
+		overlay(dst, settingsBackdrop)
+		r.drawSettings(dst, v.Flow)
 	case scene.ScenePlay:
 		r.drawWorld(dst, v)
 	case scene.ScenePause:

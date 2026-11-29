@@ -35,6 +35,7 @@ func New(debug string) (*Game, error) {
 	if err != nil {
 		return nil, fmt.Errorf("game: %w", err)
 	}
+	chars = debugChars(debug, chars)
 	a, err := art.Load(chars)
 	if err != nil {
 		return nil, fmt.Errorf("game: load art: %w", err)
@@ -64,6 +65,7 @@ func (g *Game) Update() error {
 	flow, out := g.flow.Update(readKeys())
 	g.flow = flow
 	g.playCue(out.Cue)
+	g.sound.PlayMusic(view.ThemeFor(g.flow.Scene)) // no-op while the theme is unchanged
 	switch out.Cmd {
 	case scene.CmdQuit:
 		return ebiten.Termination

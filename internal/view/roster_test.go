@@ -3,6 +3,8 @@ package view
 import (
 	"testing"
 
+	"you-be-the-ball-cpn/internal/art"
+
 	"you-be-the-ball-cpn/internal/sim"
 )
 
@@ -72,7 +74,8 @@ func TestRosterLayoutRows(t *testing.T) {
 	tests := []struct {
 		n        int
 		wantRows int
-	}{{1, 1}, {14, 1}, {15, 2}, {20, 2}}
+		compact  bool
+	}{{1, 1, false}, {14, 1, false}, {15, 2, true}, {20, 2, true}}
 	for _, tt := range tests {
 		cells := RosterLayout(tt.n, area)
 		if len(cells) != tt.n {
@@ -81,6 +84,9 @@ func TestRosterLayoutRows(t *testing.T) {
 		rows := map[float64]bool{}
 		for _, c := range cells {
 			rows[c.Rect.Y] = true
+			if c.Compact != tt.compact {
+				t.Errorf("n=%d: Compact=%v want %v", tt.n, c.Compact, tt.compact)
+			}
 		}
 		if len(rows) != tt.wantRows {
 			t.Errorf("n=%d: rows=%d want %d", tt.n, len(rows), tt.wantRows)
@@ -93,23 +99,69 @@ func TestRosterLayoutGeometry(t *testing.T) {
 	for n := 1; n <= sim.MaxActors; n++ {
 		cells := RosterLayout(n, area)
 		for i, c := range cells {
-			p := sim.Rect{X: c.Portrait.X, Y: c.Portrait.Y, W: PortraitSize, H: PortraitSize}
-			for name, r := range map[string]sim.Rect{"cell": c.Rect, "portrait": p, "name": c.Name, "tag": c.Tag} {
+			p := sim.Rect{X: c.Portrait.X, Y: c.Portrait.Y, W: art.PortraitW, H: art.PortraitH}
+			rects := map[string]sim.Rect{"cell": c.Rect, "portrait": p, "name": c.Name}
+			if c.ShowTag {
+				rects["tag"] = c.Tag
+			}
+			for name, r := range rects {
 				if !inside(area, r) {
 					t.Errorf("n=%d cell %d: %s %+v outside area", n, i, name, r)
 				}
+				if !inside(c.Rect, r) {
+					t.Errorf("n=%d cell %d: %s %+v outside own cell %+v", n, i, name, r, c.Rect)
+				}
 			}
-			if !inside(c.Rect, p) || !inside(c.Rect, c.Name) || !inside(c.Rect, c.Tag) {
-				t.Errorf("n=%d cell %d: contents outside own cell", n, i)
+			if overlap(p, c.Name) {
+				t.Errorf("n=%d cell %d: portrait overlaps name", n, i)
 			}
-			if overlap(p, c.Name) || overlap(p, c.Tag) || overlap(c.Name, c.Tag) {
-				t.Errorf("n=%d cell %d: contents overlap", n, i)
+			if c.ShowTag && !c.Compact && (overlap(p, c.Tag) || overlap(c.Name, c.Tag)) {
+				t.Errorf("n=%d cell %d: tag overlaps", n, i)
 			}
 			for j := i + 1; j < n; j++ {
 				if overlap(c.Rect, cells[j].Rect) {
 					t.Errorf("n=%d: cells %d and %d overlap", n, i, j)
 				}
 			}
+		}
+	}
+}
+
+// TestRosterTextFits uses the 8 px FontSmall estimate: 8 px per CJK glyph,
+// 4 px per ASCII character.
+func TestRosterTextFits(t *testing.T) {
+	names := []string{"魔塔斯", "愛麗絲", "冠軍", "美樂蒂", "安森"}
+	for n := 1; n <= sim.MaxActors; n++ {
+		for i, c := range RosterLayout(n, sim.Court.Roster) {
+			name := names[i%len(names)]
+			lines := NameLines(name, c)
+			if len(lines) > c.NameLines {
+				t.Errorf("n=%d cell %d: name %q needs %d lines, cell has %d", n, i, name, len(lines), c.NameLines)
+			}
+			if float64(c.NameLines)*FontSmallH > c.Name.H {
+				t.Errorf("n=%d cell %d: %d name lines of %d px do not fit height %v", n, i, c.NameLines, FontSmallH, c.Name.H)
+			}
+			for _, l := range lines {
+				if w := EstimateWidth(l, FontSmallH); w > c.Name.W {
+					t.Errorf("n=%d cell %d: name line %q is %v px, box %v", n, i, l, w, c.Name.W)
+				}
+			}
+			if c.ShowTag {
+				if w := EstimateWidth("NPC", FontSmallH); w > c.Tag.W {
+					t.Errorf("n=%d cell %d: tag %v px wider than box %v", n, i, w, c.Tag.W)
+				}
+				if c.Tag.H < FontSmallH {
+					t.Errorf("n=%d cell %d: tag box too short", n, i)
+				}
+			}
+		}
+	}
+}
+
+func TestRosterShowsTagForEveryoneInSingleRow(t *testing.T) {
+	for _, c := range RosterLayout(14, sim.Court.Roster) {
+		if !c.ShowTag || !c.Centered {
+			t.Fatal("single-row cells show a centred tag")
 		}
 	}
 }
@@ -121,5 +173,31 @@ func TestRosterLayoutReadingOrder(t *testing.T) {
 	}
 	if cells[1].Rect.X <= cells[0].Rect.X {
 		t.Error("cells should run left to right")
+	}
+}
+
+func TestWrapLines(t *testing.T) {
+	m := func(s string) float64 { return EstimateWidth(s, 12) }
+	tests := []struct {
+		in   string
+		w    float64
+		want int
+	}{
+		{"短", 100, 1},
+		{"一二三四五六七八九十", 60, 2},
+		{"一二三四五六七八九十", 59, 3},
+		{"abc def ghi", 40, 3},
+		{"", 50, 1},
+	}
+	for _, tt := range tests {
+		got := WrapLines(tt.in, tt.w, m)
+		if len(got) != tt.want {
+			t.Errorf("WrapLines(%q,%v) = %q, want %d lines", tt.in, tt.w, got, tt.want)
+		}
+		for _, l := range got {
+			if m(l) > tt.w+0.001 && len([]rune(l)) > 1 {
+				t.Errorf("line %q too wide", l)
+			}
+		}
 	}
 }

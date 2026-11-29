@@ -33,6 +33,9 @@ var debugBuilders = map[string]debugBuilder{
 	"countdown":   {scene.ScenePlay, buildCountdown},
 	"hitstop":     {scene.ScenePlay, buildHitStop},
 	"cinematic":   {scene.ScenePlay, buildCinematic},
+	"cinecarry":   {scene.ScenePlay, buildCineCarry},
+	"settings":    {scene.SceneSettings, func(*sim.State, *view.Fx) {}},
+	"roster20":    {scene.ScenePlay, buildHUD},
 	"results":     {scene.SceneResults, func(s *sim.State, _ *view.Fx) { buildResults(s, sim.ResultInnerWin) }},
 	"resultslose": {scene.SceneResults, func(s *sim.State, _ *view.Fx) { buildResults(s, sim.ResultOuterWin) }},
 }
@@ -47,6 +50,21 @@ func DebugScenes() string {
 	return strings.Join(names, "|")
 }
 
+// debugChars pads the roster to sim.MaxActors for the "roster20" scene by
+// repeating employees under new ids; every other scene keeps chars as is.
+func debugChars(name string, chars []roster.Character) []roster.Character {
+	if name != "roster20" || len(chars) == 0 {
+		return chars
+	}
+	out := append([]roster.Character(nil), chars...)
+	for i := 0; len(out) < sim.MaxActors; i++ {
+		c := chars[1+i%(len(chars)-1)]
+		c.ID = fmt.Sprintf("%s_dbg%d", c.ID, i)
+		out = append(out, c)
+	}
+	return out
+}
+
 func (g *Game) enterDebug(name string) error {
 	m, sc, err := debugMatch(name, g.chars)
 	if err != nil {
@@ -59,6 +77,7 @@ func (g *Game) enterDebug(name string) error {
 // debugMatch builds the named scene. Its step function only advances the
 // tick and loops the current phase timer, so scenes animate without the sim.
 func debugMatch(name string, chars []roster.Character) (match, scene.Scene, error) {
+	chars = debugChars(name, chars)
 	b, ok := debugBuilders[name]
 	if !ok {
 		return match{}, 0, fmt.Errorf("unknown debug scene %q (want %s)", name, DebugScenes())
@@ -154,6 +173,13 @@ func buildHitStop(s *sim.State, fx *view.Fx) {
 	victim := hitVictim(s, fx)
 	s.Phase, s.PhaseTicks = sim.PhaseHitStop, sim.HitStopTicks
 	s.LastHit = sim.HitInfo{Victim: victim, By: bossID(s), Day: s.DaysLeft()}
+}
+
+// buildCineCarry starts the cinematic at the on-court dog carry and loops
+// only that part, to inspect the hand-over from the full-screen sequence.
+func buildCineCarry(s *sim.State, fx *view.Fx) {
+	buildCinematic(s, fx)
+	s.PhaseTicks = int(float64(sim.CinematicTicks) * (1 - view.FullEnd()))
 }
 
 func buildCinematic(s *sim.State, fx *view.Fx) {

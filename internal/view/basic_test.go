@@ -88,7 +88,7 @@ func TestSoundFor(t *testing.T) {
 		{"go", sim.EvGo{}, audio.SoundGo, true},
 		{"launch", sim.EvLaunch{}, audio.SoundLaunch, true},
 		{"hit", sim.EvHit{}, audio.SoundHit, true},
-		{"cinematic", sim.EvCinematic{}, audio.SoundDog, true},
+		{"cinematic", sim.EvCinematic{}, audio.SoundCinematic, true},
 		{"land", sim.EvLand{}, audio.SoundLand, true},
 		{"out of bounds", sim.EvOutOfBounds{}, audio.SoundLand, true},
 		{"inner win", sim.EvGameOver{Result: sim.ResultInnerWin}, audio.SoundWin, true},

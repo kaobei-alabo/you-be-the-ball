@@ -1,0 +1,123 @@
+package audio
+
+import (
+	"fmt"
+	"sync"
+	"time"
+
+	ebaudio "github.com/hajimehoshi/ebiten/v2/audio"
+
+	"you-be-the-ball-cpn/internal/audio/music"
+	"you-be-the-ball-cpn/internal/audio/synth"
+)
+
+const (
+	// musicVolume is constant and below masterVolume so effects stay on top.
+	musicVolume = 0.35
+	// crossfade is the length of a theme change.
+	crossfade = 500 * time.Millisecond
+	// musicSeed makes the pre-rendered drums deterministic.
+	musicSeed = 7
+)
+
+// themeSong maps a Theme to its song in internal/audio/music.
+//
+// ThemeMenu is pokesurvivor's calm "village". ThemeMatch is "forest": D minor
+// at 122 bpm with a driving bass/kick/snare/hat groove and a 16-bar (about
+// 31 s) loop that repeats ~4 times in a 135 s match; it is energetic and
+// slightly tense without the manic 164 bpm of "rift" or the short 8-bar
+// "volcano" loop that would grate over a whole match.
+var themeSong = map[Theme]string{
+	ThemeMenu:  "village",
+	ThemeMatch: "forest",
+}
+
+// loop is a lazily rendered theme loop.
+type loop struct {
+	once sync.Once
+	pcm  []byte
+	err  error
+}
+
+func (l *loop) get(name string) ([]byte, error) {
+	l.once.Do(func() {
+		song, ok := music.Lookup(name)
+		if !ok {
+			l.err = fmt.Errorf("audio: unknown song %q", name)
+			return
+		}
+		samples, err := music.RenderSong(song, musicSeed)
+		if err != nil {
+			l.err = fmt.Errorf("audio: render %s: %w", name, err)
+			return
+		}
+		l.pcm = synth.PCM(samples)
+	})
+	return l.pcm, l.err
+}
+
+// musicEngine owns the looping, crossfading background track.
+type musicEngine struct {
+	mixer *music.Mixer
+	loops [themeCount]loop
+
+	mu     sync.Mutex
+	wanted Theme
+}
+
+// newMusicEngine starts the (initially silent) music stream and pre-renders
+// both themes in background goroutines so New returns immediately.
+func newMusicEngine(c *ebaudio.Context) *musicEngine {
+	frames := int(crossfade.Seconds() * synth.SampleRate)
+	e := &musicEngine{mixer: music.NewMixer(frames)}
+	pl, err := c.NewPlayer(e.mixer)
+	if err == nil {
+		pl.SetVolume(musicVolume)
+		pl.Play()
+	}
+	for t := range themeSong {
+		go e.loops[t].get(themeSong[t]) //nolint:errcheck // error surfaces on use
+	}
+	return e
+}
+
+// set switches to t; rendering happens off the caller's goroutine.
+func (e *musicEngine) set(t Theme) {
+	if t < 0 || t >= themeCount {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if t == e.wanted {
+		return
+	}
+	e.wanted = t
+	if t == ThemeNone {
+		e.mixer.Stop()
+		return
+	}
+	go e.start(t)
+}
+
+func (e *musicEngine) start(t Theme) {
+	pcm, err := e.loops[t].get(themeSong[t])
+	if err != nil {
+		return // music is optional; the game keeps running without it
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.wanted == t { // not superseded while rendering
+		e.mixer.Switch(int(t), pcm)
+	}
+}
+
+// PlayMusic switches the looping background track, cross-fading (~0.5 s)
+// from the current one. ThemeNone fades out; playing the theme that is
+// already playing does nothing. It never blocks on rendering and is safe to
+// call concurrently with Play.
+func (p *Player) PlayMusic(t Theme) {
+	if p == nil || p.mus == nil {
+		return
+	}
+	p.mus.set(t)
+}

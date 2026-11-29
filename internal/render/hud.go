@@ -10,8 +10,7 @@ import (
 
 // HUD and countdown constants.
 const (
-	hudTextY       = 4.0 // top of the deadline text inside Court.HUD
-	countdownScale = 6.0
+	countdownScale = 4.0
 	countdownMinA  = 0.35 // opacity of a count digit at the end of its second
 )
 
@@ -27,7 +26,7 @@ func (r *Renderer) drawHUD(dst *ebiten.Image, s sim.State) {
 		col = colRed
 	}
 	hud := sim.Court.HUD
-	drawShadowed(dst, r.Art.Font, view.DaysText(days), hud.Center().X, hud.Y+hudTextY, style(col))
+	drawShadowed(dst, r.Art.Font, view.DaysText(days), hud.Center().X, hud.Y+(hud.H-float64(textLineHeight(r.Art.Font)))/2, style(col))
 }
 
 // drawCountdown paints the big 3 / 2 / 1 in the middle of the court.

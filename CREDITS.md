@@ -16,6 +16,14 @@ there are no audio files. The sound recipes (waveforms, frequencies, durations,
 volumes and envelopes) are ported from the sound-effect code of
 [pokesurvivor](https://github.com/JPTER78/pokesurvivor) (`js/core/audio.js`).
 
+The background music is also generated at run time, by a Go port of
+pokesurvivor's music engine (`internal/audio/music`): the song data
+(chords, melodies, patterns and drums of the "village" menu theme and the
+"forest" match theme, from `js/data/music.js`), the sequencer rules (swing,
+chord/pattern compilation) and the instrument designs (flute, bell, pluck,
+bass, pad, drums, from `js/core/audio.js`). Songs are rendered to PCM loops in
+memory; no music files are shipped.
+
 Required Notice: Copyright 2026 JPTER78 (https://github.com/JPTER78/pokesurvivor)
 
 Licence: [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/)
