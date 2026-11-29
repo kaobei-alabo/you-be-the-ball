@@ -23,17 +23,17 @@ const (
 	LobbyStart      = "開始遊戲"
 	LobbyBack       = "返回"
 	// Lobby hints follow the focus [spec 18.4] so each says what ←→ does there.
-	HintPickChar = "←→ 換角色"
-	HintCard     = HintPickChar + "　↑↓ 移動　ESC 返回"
-	HintRow      = "←→ 調整數值　↑↓ 移動　ESC 返回"
-	HintButton   = "空白鍵 確認　↑↓ 移動　ESC 返回"
-	SeatNPC         = "電腦"
-	SeatPlayerFmt   = "P%d"
-	SeatReady       = "準備"
-	DiffEasy        = "簡單"
-	DiffNormal      = "普通"
-	DiffHard        = "困難"
-	DiffCustom      = "自訂"
+	HintPickChar  = "←→ 換角色"
+	HintCard      = HintPickChar + "　↑↓ 移動　ESC 返回"
+	HintRow       = "←→ 調整數值　↑↓ 移動　ESC 返回"
+	HintButton    = "空白鍵 確認　↑↓ 移動　ESC 返回"
+	SeatNPC       = "電腦"
+	SeatPlayerFmt = "P%d"
+	SeatReady     = "準備"
+	DiffEasy      = "簡單"
+	DiffNormal    = "普通"
+	DiffHard      = "困難"
+	DiffCustom    = "自訂"
 )
 
 // Pause menu.
