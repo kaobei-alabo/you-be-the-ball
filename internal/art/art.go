@@ -41,6 +41,7 @@ type Character struct {
 type Dog struct {
 	Run   []*ebiten.Image // 4 frames
 	Carry []*ebiten.Image // running while holding a character
+	Hero  *ebiten.Image   // ~48×48 front-facing pose for the full-screen cinematic [15.5]
 }
 
 // Art is everything the renderer needs.
