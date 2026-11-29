@@ -16,7 +16,7 @@ type outerMem struct {
 	hasGoal   bool
 	goal      spot
 	replanAt  int
-	fireAt    int // earliest tick to fire, fixed when the target is locked
+	wait      int // Playing ticks still to wait before firing, drawn at the lock
 	lastFire  bool
 }
 
@@ -56,9 +56,10 @@ func (b *Brain) ensureTarget(s sim.State, me sim.Actor) (sim.Actor, bool) {
 	ang := b.rng.Range(0, 2*math.Pi)
 	rad := AimErrorPx * math.Sqrt(b.rng.Float64())
 	m.hasTarget, m.target = true, id
-	// The pause before shooting [spec 7.2] counts from the lock, so chasing a
-	// moving firing spot never restarts it.
-	m.fireAt = s.Tick + ticks(b.rng.Range(WaitMinSec, WaitMaxSec))
+	// The pause before shooting [spec 7.2] starts at the lock, so chasing a
+	// moving firing spot never restarts it, and only counts Playing time, so
+	// targets locked during the countdown do not all fire at GO [spec 17.3].
+	m.wait = ticks(b.rng.Range(WaitMinSec, WaitMaxSec))
 	m.aimErr = sim.Vec{X: rad * math.Cos(ang), Y: rad * math.Sin(ang)}
 	return s.Actors[id], true
 }
@@ -92,7 +93,10 @@ func (b *Brain) act(s sim.State, me, tgt sim.Actor) sim.Input {
 	if !m.hasGoal {
 		return sim.Input{}
 	}
-	ready := s.Phase == sim.PhasePlaying && s.Tick >= m.fireAt && !me.PrevFire
+	if s.Phase == sim.PhasePlaying && m.wait > 0 {
+		m.wait--
+	}
+	ready := s.Phase == sim.PhasePlaying && m.wait <= 0 && !me.PrevFire
 	if ready {
 		// Fire from wherever we are as soon as any key choice lines up: the
 		// planned spot drifts with a moving target and may never be reached.

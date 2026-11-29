@@ -191,3 +191,25 @@ func TestOuterFiresAtPacingTarget(t *testing.T) {
 		}
 	}
 }
+
+// The wait before a throw counts only Playing time, so a target locked during
+// the countdown does not make every outfielder throw the instant play starts.
+func TestOuterWaitStartsAtGo(t *testing.T) {
+	target := inner(sim.Vec{X: 250, Y: 110})
+	for seed := uint64(1); seed <= 20; seed++ {
+		b := New(0, seed)
+		s := stateOf(outerAt(sim.SideLeft, 20), target)
+		s.Phase = sim.PhaseCountdown
+		for tick := 0; tick < sim.CountdownTicks; tick++ {
+			s.Tick = tick
+			b.Next(s)
+		}
+		s.Phase = sim.PhasePlaying
+		for i := 0; i < ticks(WaitMinSec)-1; i++ { // the last wait tick may fire
+			s.Tick = sim.CountdownTicks + i
+			if b.Next(s).Fire {
+				t.Fatalf("seed %d: fired %d ticks after GO, before the %.1f s minimum wait", seed, i, WaitMinSec)
+			}
+		}
+	}
+}
