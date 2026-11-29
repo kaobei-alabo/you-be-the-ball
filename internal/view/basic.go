@@ -128,3 +128,20 @@ func RayExit(r sim.Rect, origin, dir sim.Vec) sim.Vec {
 	}
 	return origin.Add(dir.Scale(t))
 }
+
+// PingPong maps a running frame counter onto n frames played forwards then
+// backwards without repeating the ends: n=3 gives 0,1,2,1,0,1,2,1…
+func PingPong(k, n int) int {
+	if n <= 1 {
+		return 0
+	}
+	period := 2*n - 2
+	i := k % period
+	if i < 0 {
+		i += period
+	}
+	if i < n {
+		return i
+	}
+	return period - i
+}

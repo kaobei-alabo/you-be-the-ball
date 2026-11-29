@@ -70,7 +70,7 @@ func pickFrame(c art.Character, a sim.Actor, s sim.State) *ebiten.Image {
 	face := view.Facing4For(a.Facing)
 	clockRuns := s.Phase == sim.PhaseCountdown || s.Phase == sim.PhasePlaying
 	if frames := c.Walk[face]; a.Moving && clockRuns && len(frames) > 0 {
-		return frames[(s.Tick/walkFrameTicks)%len(frames)]
+		return frames[view.PingPong(s.Tick/walkFrameTicks, len(frames))]
 	}
 	return c.Idle[face]
 }
