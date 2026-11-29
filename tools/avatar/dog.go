@@ -9,11 +9,19 @@ import (
 // DogLook is what tells the two Maltese apart: the hair-tie colour on the
 // topknot (dog1 blue, dog2 red) [spec 9].
 type DogLook struct {
-	Tie Ramp
+	Tie   Ramp
+	Style heroStyle // the cinematic portrait
 }
 
 // Dogs in sheet.DogIDs order.
-var dogLooks = [2]DogLook{{Tie: dogTieBlue}, {Tie: dogTieRed}}
+var dogLooks = [2]DogLook{
+	// dog1 (boss, sits on the left): head cocked towards dog2, ponytail
+	// flopping over, apricot tear stains and a big tongue.
+	{Tie: dogTieBlue, Style: heroStyle{Tie: heroTieBlue, Tilt: 6, Topknot: topknotFlop, Tongue: 2, Blush: true}},
+	// dog2 (banwan, sits on the right): leans towards dog1, a palm-tree
+	// topknot and a plumed tail.
+	{Tie: dogTieRed, Style: heroStyle{Tie: heroTieRed, Tilt: -4, Topknot: topknotFan, Tail: true, Tongue: 1, EarDrop: 6, Socks: true}},
+}
 
 // gait is one run frame: x of each foot (back far, back near, front far,
 // front near), how high each foot is lifted, and the body's vertical bob.
@@ -92,57 +100,6 @@ func (d DogLook) DogFrame(g gait, carrying bool) *image.RGBA {
 		c.Put(22, iy+3, InkOf(tongueRamp, ToneMid))
 		c.Put(21, iy+4, InkOf(tongueRamp, ToneDark))
 	}
-	return c.Outlined().Image()
-}
-
-// Hero draws the 48×48 front-facing Maltese for the cinematic.
-func (d DogLook) Hero() *image.RGBA {
-	c := NewCanvas(sheet.HeroW, sheet.HeroH)
-	c.Ellipse(24, 36, 13, 9.5, furRamp)  // body
-	c.Ellipse(17.5, 44, 4, 2.6, furRamp) // paws
-	c.Ellipse(30.5, 44, 4, 2.6, furRamp)
-	c.Set(17, 45, furRamp, ToneDark)
-	c.Set(30, 45, furRamp, ToneDark)
-	c.Ellipse(12, 27, 4.6, 10, furRamp) // long drooping ears
-	c.Ellipse(36, 27, 4.6, 10, furRamp)
-	for x := 9; x <= 15; x += 2 { // apricot, tufted ear tips
-		c.Set(x, 36, furCream, ToneMid)
-		c.Set(x+1, 35, furCream, ToneDark)
-		c.Set(x+24, 36, furCream, ToneMid)
-		c.Set(x+23, 35, furCream, ToneDark)
-	}
-	c.Ellipse(24, 20, 12.5, 11.5, furRamp)        // head
-	c.Ellipse(24, 6.5, 5, 5, furRamp)             // topknot
-	c.Rect(21, 10, 27, 11, InkOf(d.Tie, ToneMid)) // hair tie
-	c.Rect(21, 10, 23, 10, InkOf(d.Tie, ToneLight))
-	c.Rect(25, 11, 27, 11, InkOf(d.Tie, ToneDark))
-	c.Ellipse(24, 27, 7, 4.8, furRamp) // muzzle
-	// apricot tear marks under the eyes
-	for _, ex := range []int{17, 30} {
-		c.Set(ex, 23, furCream, ToneMid)
-		c.Set(ex+1, 23, furCream, ToneMid)
-		c.Set(ex+1, 24, furCream, ToneDark)
-	}
-	// big round eyes with a highlight
-	eye := Ink{eyeDark, eyeDark}
-	for _, ex := range []int{16, 29} {
-		c.Rect(ex, 18, ex+2, 21, eye)
-		c.Put(ex-1, 19, eye)
-		c.Put(ex+3, 19, eye)
-		c.Put(ex-1, 20, eye)
-		c.Put(ex+3, 20, eye)
-		c.Put(ex, 18, InkOf(whiteRamp, ToneLight))
-	}
-	// nose
-	c.Rect(22, 23, 26, 24, InkOf(noseRamp, ToneMid))
-	c.Rect(23, 25, 25, 25, InkOf(noseRamp, ToneMid))
-	c.Put(23, 23, InkOf(noseRamp, ToneLight))
-	// open mouth and tongue
-	c.Rect(22, 27, 26, 27, InkOf(noseRamp, ToneMid))
-	c.Rect(23, 28, 25, 31, InkOf(tongueRamp, ToneMid))
-	c.Put(23, 28, InkOf(tongueRamp, ToneLight))
-	c.Rect(24, 30, 25, 31, InkOf(tongueRamp, ToneDark))
-	c.Put(24, 29, InkOf(tongueRamp, ToneDark))
 	return c.Outlined().Image()
 }
 

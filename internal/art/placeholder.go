@@ -60,7 +60,7 @@ func placeholderCharacter(c roster.Character) Character {
 
 func placeholderDog(i int) Dog {
 	d := dog(dogTies[i])
-	return Dog{Run: []*ebiten.Image{d, d, d, d}, Carry: []*ebiten.Image{d, d, d, d}, Hero: box(48, 48, colDog)}
+	return Dog{Run: []*ebiten.Image{d, d, d, d}, Carry: []*ebiten.Image{d, d, d, d}, Hero: box(HeroW, HeroH, colDog)}
 }
 
 func box(w, h int, c color.Color) *ebiten.Image {

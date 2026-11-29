@@ -27,7 +27,7 @@ const (
 	CharW, CharH         = 20, 28       // big-head chibi, 4 directions
 	BallW, BallH         = CharH, CharW // flying pose, head pointing right
 	DogW, DogH           = 24, 18       // side view, facing right
-	HeroW, HeroH         = 48, 48       // front-facing dog for the cinematic
+	HeroW, HeroH         = 52, 60       // front-facing dog portrait for the cinematic
 	PortraitW, PortraitH = 20, 20
 )
 
