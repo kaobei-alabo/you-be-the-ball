@@ -1,6 +1,9 @@
 package sim
 
-import "math/rand/v2"
+import (
+	"fmt"
+	"math/rand/v2"
+)
 
 // RNG is a deterministic random source stored by value inside State, so
 // cloning a State also forks its random stream.
@@ -9,6 +12,27 @@ type RNG struct{ pcg rand.PCG }
 // NewRNG seeds a new generator.
 func NewRNG(seed uint64) RNG {
 	return RNG{pcg: *rand.NewPCG(seed, seed^0x9E3779B97F4A7C15)}
+}
+
+// GobEncode lets encoding/gob carry the unexported generator state, so a
+// State can cross the network [spec 19.3]. It has a value receiver so a
+// State encoded by value (not addressable) still works.
+func (r RNG) GobEncode() ([]byte, error) {
+	b, err := r.pcg.MarshalBinary()
+	if err != nil {
+		return nil, fmt.Errorf("sim: encode RNG: %w", err)
+	}
+	return b, nil
+}
+
+// GobDecode restores a generator written by GobEncode.
+func (r *RNG) GobDecode(b []byte) error {
+	var p rand.PCG
+	if err := p.UnmarshalBinary(b); err != nil {
+		return fmt.Errorf("sim: decode RNG: %w", err)
+	}
+	r.pcg = p
+	return nil
 }
 
 // Uint64 returns the next raw value.
