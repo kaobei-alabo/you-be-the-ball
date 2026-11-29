@@ -24,10 +24,10 @@ const (
 // sprites at bottom-centre on sim actor positions. Crown and Collar are
 // PortraitW×PortraitH overlays drawn at the portrait's origin.
 const (
-	CharW, CharH         = 40, 56       // big-head chibi, 4 directions
-	BallW, BallH         = CharH, CharW // flying pose, head pointing right
-	DogW, DogH           = 48, 36       // side view, facing right
-	HeroW, HeroH         = 104, 120     // front-facing dog portrait for the cinematic
+	CharW, CharH         = 40, 56   // big-head chibi, 4 directions
+	BallW, BallH         = 20, 20   // curled-up dodgeball, spun in flight
+	DogW, DogH           = 48, 36   // side view, facing right
+	HeroW, HeroH         = 104, 120 // front-facing dog portrait for the cinematic
 	PortraitW, PortraitH = 40, 40
 )
 
@@ -35,7 +35,7 @@ const (
 type Character struct {
 	Idle     [4]*ebiten.Image   // by Facing4
 	Walk     [4][]*ebiten.Image // by Facing4, 2–3 frames each
-	Ball     *ebiten.Image      // flying pose, head pointing right; rotate to aim
+	Ball     *ebiten.Image      // curled-up dodgeball; the renderer spins it
 	Carried  *ebiten.Image      // limp, held by the collar in a dog's mouth
 	Portrait *ebiten.Image      // PortraitW×PortraitH head for the roster
 }

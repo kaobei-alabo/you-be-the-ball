@@ -11,7 +11,7 @@ const (
 	ReactMaxSec      = 0.35 // longest delay
 	InnerMissRate    = 0.2  // chance an evaluation overlooks a real threat
 	DodgeMargin      = 8.0  // px of extra clearance wanted beyond touching
-	DodgeClearance   = 2*sim.HitRadius + DodgeMargin
+	DodgeClearance   = sim.ContactRadius + DodgeMargin
 	ClearanceCap     = 100.0 // clearance beyond this is "equally safe"
 	DodgeHorizonTick = 75    // how far ahead dodges are simulated
 	DodgeSampleTick  = 3     // sampling step of the simulated dodge

@@ -102,13 +102,33 @@ func TestBallHitsFirstEmployeeOnPath(t *testing.T) {
 }
 
 func TestBallMissesEmployeeOutOfLine(t *testing.T) {
-	off := 2*HitRadius + 0.5
+	off := ContactRadius + 0.5
 	s := playing(emp(200, 100+off), ball(SideLeft, Vec{60, 100}, Vec{1, 0}, true))
 	_, e, _ := runUntil(t, s, Frame{}, 200, func(e Event) bool {
 		return isType[EvHit](e) || isType[EvLand](e)
 	})
 	if !isType[EvLand](e) {
 		t.Errorf("outcome = %v, want a miss", e)
+	}
+}
+
+func TestBallHitsAtContactRadius(t *testing.T) {
+	// The ball is dodgeball-sized: a body just inside ContactRadius of the
+	// line is hit, one that a full-body ball would still have clipped is not.
+	if ContactRadius >= 2*HitRadius {
+		t.Fatalf("ContactRadius %v should be below the old body-vs-body %v", ContactRadius, 2*HitRadius)
+	}
+	for _, tt := range []struct {
+		off  float64
+		want bool
+	}{{ContactRadius - 0.5, true}, {ContactRadius + 0.5, false}} {
+		s := playing(emp(200, 100+tt.off), ball(SideLeft, Vec{60, 100}, Vec{1, 0}, true))
+		_, e, _ := runUntil(t, s, Frame{}, 200, func(e Event) bool {
+			return isType[EvHit](e) || isType[EvLand](e)
+		})
+		if got := isType[EvHit](e); got != tt.want {
+			t.Errorf("offset %.1f: hit = %v, want %v", tt.off, got, tt.want)
+		}
 	}
 }
 

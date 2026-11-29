@@ -26,5 +26,11 @@ const (
 	HitboxScale = 0.8  // [5.1] hit circle = 80% of the body
 	HitRadius   = BodyRadius * HitboxScale
 
+	// A launched body curls into a dodgeball [spec 17.1]: the flying ball's
+	// hit circle is BallRadius, so a throw touches an employee when centres
+	// come within ContactRadius.
+	BallRadius    = 8.0
+	ContactRadius = HitRadius + BallRadius
+
 	SpawnMinGap = 2*BodyRadius + 12 // [3.1] min distance between spawn points
 )

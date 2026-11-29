@@ -48,7 +48,7 @@ func TestSheetConstantsMatchContract(t *testing.T) {
 	}
 	// spec 16.1: 40x56 chibi, 40x40 portrait, ball pose is the body on its
 	// side, dogs ~48x36 and the cinematic heroes ~104x120
-	if CharW != 40 || CharH != 56 || PortraitW != 40 || PortraitH != 40 || BallW != CharH || BallH != CharW ||
+	if CharW != 40 || CharH != 56 || PortraitW != 40 || PortraitH != 40 || BallW != 20 || BallH != 20 ||
 		DogW != 48 || DogH != 36 || HeroW != 104 || HeroH != 120 {
 		t.Errorf("sizes = char %dx%d portrait %dx%d ball %dx%d", CharW, CharH, PortraitW, PortraitH, BallW, BallH)
 	}

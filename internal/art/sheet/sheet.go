@@ -2,10 +2,10 @@
 // avatar tool (writer), internal/art (loader) and the tests. It has no
 // ebiten dependency so plain Go code can decode sheets with image/png.
 //
-// Character sheet: assets/sprites/<id>.png, 296×280 px, transparent bg.
+// Character sheet: assets/sprites/<id>.png, 260×280 px, transparent bg.
 //
 //	row 0 (y=0):   idle down @x=0, up @40, left @80, right @120   (40×56 each)
-//	               carried @x=160 (40×56), ball @x=200 (56×40, head → right),
+//	               carried @x=160 (40×56), ball @x=200 (20×20, curled up),
 //	               portrait @x=256 (40×40)
 //	rows 1–4:      walk frames, 3 per direction (down,up,left,right = rows
 //	               1..4), frame i @x=40*i, y=56*(1+dir)   (40×56 each).
@@ -27,7 +27,7 @@ import (
 // Frame sizes; internal/art asserts these equal art.CharW etc.
 const (
 	CharW, CharH         = 40, 56
-	BallW, BallH         = CharH, CharW // the idle pose turned on its side
+	BallW, BallH         = 20, 20 // curled into a dodgeball [spec 17.1]
 	DogW, DogH           = 48, 36
 	HeroW, HeroH         = 104, 120
 	PortraitW, PortraitH = 40, 40

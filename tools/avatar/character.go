@@ -191,7 +191,7 @@ func (a Avatar) Sheet() *image.RGBA {
 	}
 	carried := a.Frame(Pose{View: ViewFront, Limp: true, ArmL: 2, ArmR: 2, HeadDY: 1, Eyes: EyesClosed})
 	put(sheet.Carried(), carried, false)
-	put(sheet.Ball(), RotateCW(a.Frame(Pose{View: ViewFront, Limp: true, Eyes: EyesClosed})), false)
+	put(sheet.Ball(), a.Ball(), false)
 	put(sheet.Portrait(), a.Portrait(), false)
 	return out
 }

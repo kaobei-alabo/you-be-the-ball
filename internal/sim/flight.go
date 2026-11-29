@@ -57,7 +57,7 @@ func firstHit(actors []Actor, p0, v Vec, tEnd float64) (ActorID, float64, bool) 
 		if a.Zone != ZoneInner {
 			continue // the boss, dogs and other balls are never hit
 		}
-		if t, ok := sweepCircle(p0, v, a.Pos, 2*HitRadius); ok && t <= tEnd && t < bestT {
+		if t, ok := sweepCircle(p0, v, a.Pos, ContactRadius); ok && t <= tEnd && t < bestT {
 			best, bestT = ActorID(i), t
 		}
 	}

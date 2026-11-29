@@ -55,7 +55,7 @@ func innerPositions(s sim.State, self sim.ActorID) []sim.Vec {
 // so standing behind someone counts as safe.
 func withCover(ths []threat, others []sim.Vec) []threat {
 	out := make([]threat, len(ths))
-	contact := 2 * sim.HitRadius
+	contact := sim.ContactRadius
 	for i, th := range ths {
 		out[i] = th
 		vv := th.vel.Dot(th.vel)

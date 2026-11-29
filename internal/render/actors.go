@@ -47,20 +47,27 @@ func (r *Renderer) drawActors(dst *ebiten.Image, s sim.State, skip sim.ActorID) 
 func (r *Renderer) drawActor(dst *ebiten.Image, s sim.State, id sim.ActorID) {
 	a := s.Actors[id]
 	sprites := r.Art.Characters[id]
-	if a.Act == sim.ActFlying {
-		drawBall(dst, sprites.Ball, a)
+	sx, sy, curled := 1.0, 1.0, a.Act == sim.ActFlying
+	if a.Act == sim.ActWindUp {
+		sx, sy, curled = view.Tuck(a.ActTicks)
+	}
+	if curled {
+		drawBall(dst, sprites.Ball, a, s.Tick)
 	} else {
 		img := pickFrame(sprites, a, s)
 		op := &ebiten.DrawImageOptions{}
 		b := img.Bounds()
-		op.GeoM.Translate(a.Pos.X-float64(b.Dx())/2, feetY(a)-float64(b.Dy()))
+		// Bottom-centre anchor, so a wind-up squash crouches onto the feet.
+		op.GeoM.Translate(-float64(b.Dx())/2, -float64(b.Dy()))
+		op.GeoM.Scale(sx, sy)
+		op.GeoM.Translate(a.Pos.X, feetY(a))
 		if a.Act == sim.ActRecover && (a.ActTicks/recoverFlashTick)%2 == 1 {
 			op.ColorScale.ScaleAlpha(recoverAlpha)
 		}
 		dst.DrawImage(img, op)
 	}
 	if id == s.P1 {
-		r.drawP1Label(dst, id, a)
+		r.drawP1Label(dst, id, a, curled)
 	}
 }
 
@@ -75,11 +82,12 @@ func pickFrame(c art.Character, a sim.Actor, s sim.State) *ebiten.Image {
 	return c.Idle[face]
 }
 
-// drawBall paints the flying pose rotated to the velocity, head first.
-func drawBall(dst *ebiten.Image, img *ebiten.Image, a sim.Actor) {
-	angle := math.Atan2(a.Facing.Vec().Y, a.Facing.Vec().X)
-	if a.Vel.Len() > 0 {
-		angle = math.Atan2(a.Vel.Y, a.Vel.X)
+// drawBall paints the curled-up body centred on Pos [spec 17.1]. In flight
+// it rolls; while curled at the end of the wind-up it holds still.
+func drawBall(dst *ebiten.Image, img *ebiten.Image, a sim.Actor, tick int) {
+	angle := 0.0
+	if a.Act == sim.ActFlying {
+		angle = view.BallSpin(tick, a.Vel)
 	}
 	b := img.Bounds()
 	op := &ebiten.DrawImageOptions{}
@@ -105,12 +113,12 @@ func drawAimLine(dst *ebiten.Image, a sim.Actor) {
 }
 
 // drawP1Label paints 「P1」 above the player's head.
-func (r *Renderer) drawP1Label(dst *ebiten.Image, id sim.ActorID, a sim.Actor) {
+func (r *Renderer) drawP1Label(dst *ebiten.Image, id sim.ActorID, a sim.Actor, curled bool) {
 	sprites := r.Art.Characters[id]
 	h := float64(sprites.Idle[art.FaceDown].Bounds().Dy())
 	x, base := a.Pos.X, feetY(a)
-	if a.Act == sim.ActFlying {
-		// The ball pose is drawn centred on Pos, rotated; keep the label above it.
+	if curled {
+		// The ball is drawn centred on Pos and spins; keep the label above it.
 		b := sprites.Ball.Bounds()
 		h = float64(max(b.Dx(), b.Dy())) / 2
 		base = a.Pos.Y
