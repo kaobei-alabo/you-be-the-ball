@@ -3,19 +3,29 @@ package main
 import (
 	"fmt"
 	"image"
+	"image/color"
+	"slices"
 
 	"you-be-the-ball-cpn/internal/art/sheet"
 	"you-be-the-ball-cpn/internal/roster"
 )
 
-// Avatar is one character's resolved parts.
+// Avatar is one character's resolved parts and materials.
 type Avatar struct {
-	Hair    HairStyle
-	HairCol Ramp
-	Skin    Ramp
-	Glasses string
-	Beard   string
-	Outfit  Outfit
+	Look       roster.Look
+	HairSpec   HairSpec
+	Hair       Mat
+	Skin       Mat
+	Stubble    Mat
+	Top        Mat // the outfit (roster "shirt" colour)
+	TopColour  color.RGBA
+	Inner      Mat // undershirt, hood lining, fur collar
+	PatternMat Mat
+	Pants      Mat
+	Shoes      Mat
+	Accent     Mat
+	WatchMat   Mat
+	Lashes     bool // outer eyelashes (long hair, bob, tails, earrings)
 }
 
 // AvatarFor resolves a roster entry's look into parts. It errors (naming
@@ -23,69 +33,121 @@ type Avatar struct {
 // roster without art fails loudly.
 func AvatarFor(c roster.Character) (Avatar, error) {
 	l := c.Look
-	if _, ok := hairStyles[l.Hair]; !ok {
+	hs, ok := hairStyles[l.Hair]
+	if !ok {
 		return Avatar{}, fmt.Errorf("%s: no hair part %q", c.ID, l.Hair)
 	}
-	skin, ok := skinRamps[l.Skin]
+	skin, ok := skinMats[l.Skin]
 	if !ok {
 		return Avatar{}, fmt.Errorf("%s: no skin tone %q", c.ID, l.Skin)
 	}
 	if _, ok := glassesFront[l.Glasses]; !ok && l.Glasses != "none" {
 		return Avatar{}, fmt.Errorf("%s: no glasses part %q", c.ID, l.Glasses)
 	}
-	if _, ok := beardFront[l.Beard]; !ok && l.Beard != "none" {
+	if _, ok := beardShapes(l.Beard, ViewFront); !ok && l.Beard != "none" {
 		return Avatar{}, fmt.Errorf("%s: no beard part %q", c.ID, l.Beard)
 	}
-	if !knownOutfit(l.Outfit) {
-		return Avatar{}, fmt.Errorf("%s: no outfit part %q", c.ID, l.Outfit)
+	for _, check := range []struct {
+		what, v string
+		known   []string
+	}{
+		{"outfit", l.Outfit, knownOutfits}, {"hat", l.Hat, knownHats},
+		{"legwear", l.Legwear, knownLegwear}, {"pattern", l.Pattern, knownPatterns},
+		{"expression", l.Expression, knownExpressions},
+	} {
+		if !slices.Contains(check.known, check.v) {
+			return Avatar{}, fmt.Errorf("%s: no %s part %q", c.ID, check.what, check.v)
+		}
 	}
-	shirt := RampFrom(c.Shirt)
-	pants := pantsRamp
-	if l.Outfit == "suit" {
-		pants = shirt
+	for _, acc := range l.Accessories {
+		if !slices.Contains(knownAccessories, acc) {
+			return Avatar{}, fmt.Errorf("%s: no accessory part %q", c.ID, acc)
+		}
+	}
+	hair := MatFrom(l.HairColor)
+	watch := silverMat
+	if c.Boss {
+		watch = goldMat
 	}
 	return Avatar{
-		Hair: hairOf(l.Hair), HairCol: RampFrom(l.HairColor), Skin: skin,
-		Glasses: l.Glasses, Beard: l.Beard,
-		Outfit: Outfit{Kind: l.Outfit, Shirt: shirt, Skin: skin, Pants: pants},
+		Look: l, HairSpec: hs, Hair: hair, Skin: skin,
+		Stubble: Mat{
+			Hi: blend(skin.Shade, hair.Base, 0.3), Base: blend(skin.Shade, hair.Base, 0.3),
+			Shade: blend(skin.Deep, hair.Base, 0.3), Deep: blend(skin.Deep, hair.Base, 0.3), Line: skin.Line,
+		},
+		Top: MatFrom(c.Shirt), TopColour: c.Shirt, Inner: MatFrom(l.Inner), PatternMat: MatFrom(l.PatternColor),
+		Pants: MatFrom(l.Pants), Shoes: MatFrom(l.Shoes), Accent: MatFrom(l.Accent), WatchMat: watch,
+		Lashes: hs.Long() || hs.SideY > 28 || hs.Tail != "" || l.Has("earrings") || l.Has("hoops"),
 	}, nil
 }
 
-func knownOutfit(k string) bool {
-	switch k {
-	case "tee", "suit", "blazer", "hoodie", "shirt":
-		return true
+// Parts the generator can draw, beyond hair/skin/glasses/beard.
+var (
+	knownOutfits     = []string{"tee", "shirt", "polo", "hoodie", "blazer", "suit", "cardigan", "coat"}
+	knownHats        = []string{"none", "beanie", "cap"}
+	knownLegwear     = []string{"pants", "shorts", "skirt"}
+	knownPatterns    = []string{"solid", "stripes", "plaid"}
+	knownExpressions = []string{"neutral", "smile", "grin"}
+	knownAccessories = []string{
+		"headphones", "earrings", "hoops", "watch", "lanyard", "scarf",
+		"fur_collar", "bag_strap", "hairclip", "necklace",
 	}
-	return false
+)
+
+func (a Avatar) shortSleeves() bool {
+	return a.Look.Outfit == "tee" || a.Look.Outfit == "polo"
 }
 
-// drawHead paints the head with its grid origin at (x, y).
-func (a Avatar) drawHead(c *Canvas, x, y int, v View, eyes Eyes) {
-	drawFace(c, x, y, v, a.Skin, eyes)
-	drawBeard(c, x, y, v, a.Beard, a.HairCol, a.Skin)
-	drawHair(c, x, y, v, a.Hair, a.HairCol)
-	if v == ViewSide && !a.Hair.CoversEar {
-		drawEarSide(c, x, y, a.Skin)
+// open reports whether a shirt is worn open over a different-coloured tee.
+func (a Avatar) open() bool { return a.Look.Inner != a.TopColour }
+
+func (a Avatar) cuffMat() Mat { return a.Top }
+
+// paint lays out every part of pose p and returns the painter and the
+// rendered (not yet outlined) canvas.
+func (a Avatar) paint(p Pose) (*Painter, *Canvas) {
+	pt := NewPainter(sheet.CharW, sheet.CharH)
+	f := figure{p: pt, a: a, pos: p}
+	headOff := vec{0, float64(p.Bob + p.HeadDY)}
+	pt.Off = headOff
+	f.drawBackHair()
+	pt.Off = vec{}
+	drawBody(f)
+	pt.Off = headOff
+	f.drawFaceBase()
+	f.drawBeard()
+	f.drawHair()
+	if p.View == ViewSide && !a.HairSpec.CoversEar() {
+		f.drawEarSide()
 	}
-	drawGlasses(c, x, y, v, a.Glasses)
+	f.drawHat()
+	f.drawHeadAccessories()
+	pt.Off = vec{}
+	c := pt.Canvas()
+	f.drawFaceDetails(c, p.Bob+p.HeadDY)
+	f.drawGlasses(c, p.Bob+p.HeadDY)
+	return pt, c
 }
 
-// Frame renders one 20×28 pose facing down, up or right.
+// Frame renders one 40×56 pose facing down, up or right.
 func (a Avatar) Frame(p Pose) *image.RGBA {
-	c := NewCanvas(sheet.CharW, sheet.CharH)
-	drawBody(c, p, a.Outfit)
-	a.drawHead(c, HeadX, p.Bob+p.HeadDY, p.View, p.Eyes)
+	_, c := a.paint(p)
 	return c.Outlined().Image()
 }
 
-// Portrait renders the 20×20 roster head with a sliver of shoulders, laid
-// out so the shared crown and collar overlays fit every character.
+// Portrait renders the 40×40 roster head and shoulders: the top of the
+// idle front pose, so the shared crown and collar overlays fit everyone.
 func (a Avatar) Portrait() *image.RGBA {
-	const headY = 2
-	c := NewCanvas(sheet.PortraitW, sheet.PortraitH)
-	drawTorsoFront(c, headY+BodyTop, Pose{View: ViewFront}, a.Outfit)
-	a.drawHead(c, HeadX, headY, ViewFront, EyesOpen)
-	return c.Outlined().Image()
+	_, c := a.paint(Pose{View: ViewFront})
+	crop := NewCanvas(sheet.PortraitW, sheet.PortraitH)
+	for y := 0; y < sheet.PortraitH; y++ {
+		for x := 0; x < sheet.PortraitW; x++ {
+			if c.Opaque(x, y) {
+				crop.Put(x, y, Ink{c.At(x, y), c.ol[y*c.W+x]})
+			}
+		}
+	}
+	return crop.Outlined().Image()
 }
 
 // walkPoses are frames 0, 1, 2 of the cycle (played 0,1,2,1): two contact
@@ -99,9 +161,9 @@ func walkPoses(v View) [sheet.WalkFrames]Pose {
 		}
 	}
 	return [3]Pose{
-		{View: v, Bob: 1, LiftR: 1, ArmL: 1, ArmR: -1},
+		{View: v, Bob: 1, LiftR: 2, ArmL: 2, ArmR: -2},
 		{View: v},
-		{View: v, Bob: 1, LiftL: 1, ArmL: -1, ArmR: 1},
+		{View: v, Bob: 1, LiftL: 2, ArmL: -2, ArmR: 2},
 	}
 }
 
@@ -127,9 +189,9 @@ func (a Avatar) Sheet() *image.RGBA {
 			put(sheet.Walk(d, i), a.Frame(p), dv.Flip)
 		}
 	}
-	carried := a.Frame(Pose{View: ViewFront, Limp: true, ArmL: 1, ArmR: 1, HeadDY: 1, Eyes: EyesClosed})
+	carried := a.Frame(Pose{View: ViewFront, Limp: true, ArmL: 2, ArmR: 2, HeadDY: 1, Eyes: EyesClosed})
 	put(sheet.Carried(), carried, false)
-	put(sheet.Ball(), RotateCW(a.Frame(Pose{View: ViewFront, Limp: true})), false)
+	put(sheet.Ball(), RotateCW(a.Frame(Pose{View: ViewFront, Limp: true, Eyes: EyesClosed})), false)
 	put(sheet.Portrait(), a.Portrait(), false)
 	return out
 }

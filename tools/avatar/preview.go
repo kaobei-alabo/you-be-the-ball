@@ -12,21 +12,25 @@ import (
 
 // Preview layout, in art pixels before scaling.
 const (
-	previewScale = 4 // sprite contact sheet
-	sceneScale   = 3 // mock game screen
-	sceneW       = 384
-	sceneH       = 216
-	cellPad      = 2
+	previewScale = 3 // sprite contact sheet
+	sceneScale   = 2 // mock game screen
+	sceneW       = 768
+	sceneH       = 432
+	cellPad      = 4
 )
 
 var (
-	previewBG = rgb(0x6c7088)
-	sceneWall = rgb(0x8a7a68)
+	previewBG    = rgb(0x6c7088)
+	sceneWall    = rgb(0xb8c0d8)
+	sceneFloor   = rgb(0xf4ead8)
+	sceneGrout   = rgb(0xe6d8c0)
+	sceneCarpet  = rgb(0xc8c8e4)
+	sceneCarpetE = rgb(0xb0b0d4)
 )
 
 // writePreview renders the sheets on disk (so it shows exactly what the
 // game embeds): every character's frames, portraits with crown and collar,
-// the dogs and heroes, then a 384×216 mock scene of the whole roster.
+// the dogs and heroes, then a 768×432 mock scene of the whole roster.
 func writePreview(chars []roster.Character, spritesDir, outPath string) error {
 	sheets := map[string]*image.RGBA{}
 	names := []string{sheet.OverlayFile}
@@ -120,11 +124,12 @@ func charContact(chars []roster.Character, sheets map[string]*image.RGBA) *image
 	return scaled(canvas, previewScale)
 }
 
-// dogContact shows each dog's run and carry frames and its hero pose.
+// dogContact shows each dog's run and carry frames, then both heroes
+// sitting side by side on one ground line as in the cinematic.
 func dogContact(sheets map[string]*image.RGBA) *image.RGBA {
 	cellW := sheet.DogW + cellPad
 	rowH := sheet.HeroH + cellPad
-	w := 2*sheet.DogFrames*cellW + sheet.HeroW + cellPad
+	w := 2*sheet.DogFrames*cellW + 2*sheet.HeroW + cellPad
 	canvas := image.NewRGBA(image.Rect(0, 0, w, rowH*len(sheet.DogIDs)))
 	for i, id := range sheet.DogIDs {
 		sh := sheets[id+".png"]
@@ -133,17 +138,33 @@ func dogContact(sheets map[string]*image.RGBA) *image.RGBA {
 			Blit(canvas, sub(sh, sheet.DogRun(f)), f*cellW, y)
 			Blit(canvas, sub(sh, sheet.DogCarry(f)), (f+sheet.DogFrames)*cellW, y)
 		}
-		Blit(canvas, sub(sh, sheet.DogHero()), 2*sheet.DogFrames*cellW, y)
+		Blit(canvas, sub(sh, sheet.DogHero()), 2*sheet.DogFrames*cellW+i*sheet.HeroW, rowH*len(sheet.DogIDs)-sheet.HeroH)
 	}
 	return scaled(canvas, previewScale)
 }
 
-// mockScene stands the roster on a plain floor at game resolution, facing
-// different ways, with both dogs and one flying "ball", to judge scale.
+// mockScene stands the roster on a light office floor at game resolution
+// (32 px tiles, a lilac carpet in the middle), facing different ways, with
+// both dogs, a carried victim and one flying "ball", to judge scale.
 func mockScene(chars []roster.Character, sheets map[string]*image.RGBA) *image.RGBA {
 	img := image.NewRGBA(image.Rect(0, 0, sceneW, sceneH))
-	draw.Draw(img, img.Bounds(), image.NewUniform(floorColour), image.Point{}, draw.Src)
-	draw.Draw(img, image.Rect(0, 0, sceneW, 24), image.NewUniform(sceneWall), image.Point{}, draw.Src)
+	for y := 0; y < sceneH; y++ {
+		for x := 0; x < sceneW; x++ {
+			c := sceneFloor
+			carpet := x >= 96 && x < sceneW-96 && y >= 112 && y < 336
+			switch {
+			case y < 48:
+				c = sceneWall
+			case carpet && (x%32 == 0 || y%32 == 0):
+				c = sceneCarpetE
+			case carpet:
+				c = sceneCarpet
+			case x%32 == 0 || y%32 == 0:
+				c = sceneGrout
+			}
+			img.SetRGBA(x, y, c)
+		}
+	}
 	perRow := (len(chars) + 1) / 2
 	gap := sceneW / (perRow + 1)
 	for i, c := range chars {
@@ -157,13 +178,13 @@ func mockScene(chars []roster.Character, sheets map[string]*image.RGBA) *image.R
 			frame = sheet.Walk(2, 0)
 		}
 		x := gap*(col+1) - sheet.CharW/2
-		y := 48 + row*60
+		y := 90 + row*120
 		Blit(img, sub(sh, frame), x, y)
 	}
-	dogY := 170
-	Blit(img, sub(sheets[sheet.DogIDs[0]+".png"], sheet.DogRun(0)), 60, dogY)
-	Blit(img, sub(sheets[sheet.DogIDs[1]+".png"], sheet.DogCarry(1)), 120, dogY)
-	Blit(img, sub(sheets[chars[1].ID+".png"], sheet.Carried()), 140, dogY-14)
-	Blit(img, sub(sheets[chars[2].ID+".png"], sheet.Ball()), 240, dogY+4)
+	dogY := 350
+	Blit(img, sub(sheets[sheet.DogIDs[0]+".png"], sheet.DogRun(0)), 120, dogY)
+	Blit(img, sub(sheets[sheet.DogIDs[1]+".png"], sheet.DogCarry(1)), 240, dogY)
+	Blit(img, sub(sheets[chars[1].ID+".png"], sheet.Carried()), 280, dogY-28)
+	Blit(img, sub(sheets[chars[2].ID+".png"], sheet.Ball()), 480, dogY+8)
 	return img
 }

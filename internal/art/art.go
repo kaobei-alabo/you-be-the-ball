@@ -20,15 +20,15 @@ const (
 	FaceRight
 )
 
-// Sizes of the art in pixels [spec 15.1]. The renderer anchors character
+// Sizes of the art in pixels [spec 16.1]. The renderer anchors character
 // sprites at bottom-centre on sim actor positions. Crown and Collar are
 // PortraitW×PortraitH overlays drawn at the portrait's origin.
 const (
-	CharW, CharH         = 20, 28       // big-head chibi, 4 directions
+	CharW, CharH         = 40, 56       // big-head chibi, 4 directions
 	BallW, BallH         = CharH, CharW // flying pose, head pointing right
-	DogW, DogH           = 24, 18       // side view, facing right
-	HeroW, HeroH         = 52, 60       // front-facing dog portrait for the cinematic
-	PortraitW, PortraitH = 20, 20
+	DogW, DogH           = 48, 36       // side view, facing right
+	HeroW, HeroH         = 104, 120     // front-facing dog portrait for the cinematic
+	PortraitW, PortraitH = 40, 40
 )
 
 // Character is one character's sprites.
@@ -53,7 +53,7 @@ type Art struct {
 	Dogs       [2]Dog        // [0] dog1_boss (blue tie), [1] dog2_banwan (red tie)
 	Crown      *ebiten.Image // PortraitW×PortraitH overlay on the boss portrait
 	Collar     *ebiten.Image // PortraitW×PortraitH overlay on outfield employees' portraits
-	Court      *ebiten.Image // full 384×216 background drawn from sim.Court
+	Court      *ebiten.Image // full-screen background drawn from sim.Court
 	Font       text.Face     // CJK-capable pixel font, ~12 px (HUD, menus)
 	FontSmall  text.Face     // CJK-capable pixel font, ~8 px (roster names, tags)
 }

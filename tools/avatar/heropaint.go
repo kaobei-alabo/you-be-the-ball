@@ -5,19 +5,9 @@ import (
 	"math"
 )
 
-// heroMat is one material of the hero illustration: a 3-tone ramp (lit,
-// base, shade) hue-shifted warm-to-cool, a deeper tone for the gaps
-// between overlapping locks, and the outline its silhouette edge takes.
-type heroMat struct {
-	Hi, Base, Shade, Deep, Line color.RGBA
-}
-
-// vec is a point in hero-space pixels (pixel centres sit at .5).
-type vec struct{ X, Y float64 }
-
 // layer is one painted shape. Later layers sit on top of earlier ones.
 type layer struct {
-	mat  heroMat
+	mat  Mat
 	mask []bool
 	flat bool // painted in Base only (no rim light or self shading)
 }
@@ -84,7 +74,7 @@ func rotate(v, pivot vec, rad float64) vec {
 }
 
 // fill adds a layer covering every pixel whose centre satisfies inside.
-func (p *painter) fill(m heroMat, flat bool, inside func(v vec) bool) {
+func (p *painter) fill(m Mat, flat bool, inside func(v vec) bool) {
 	mask := make([]bool, p.W*p.H)
 	id := len(p.layers)
 	for y := 0; y < p.H; y++ {
@@ -99,7 +89,7 @@ func (p *painter) fill(m heroMat, flat bool, inside func(v vec) bool) {
 }
 
 // ellipse paints an axis-aligned (before tilt) ellipse.
-func (p *painter) ellipse(c vec, rx, ry float64, m heroMat) {
+func (p *painter) ellipse(c vec, rx, ry float64, m Mat) {
 	p.fill(m, false, func(v vec) bool {
 		dx, dy := (v.X-c.X)/rx, (v.Y-c.Y)/ry
 		return dx*dx+dy*dy <= 1
@@ -108,7 +98,7 @@ func (p *painter) ellipse(c vec, rx, ry float64, m heroMat) {
 
 // lock paints a tapered lock of fur along the quadratic curve root→ctrl→
 // tip: width w at the root, narrowing to a point at the tip.
-func (p *painter) lock(root, ctrl, tip vec, w float64, m heroMat) {
+func (p *painter) lock(root, ctrl, tip vec, w float64, m Mat) {
 	const steps = 48
 	pts := make([]vec, steps+1)
 	rad := make([]float64, steps+1)

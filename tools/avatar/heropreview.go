@@ -13,11 +13,11 @@ import (
 // Hero preview mock-up of the cinematic ring (internal/render/cinefull.go),
 // in game pixels before scaling. The ring is sized to hold the pair.
 const (
-	heroRingR     = 66.0 // outer gold ring radius
-	heroRingInner = 0.86 // inner ring radius / outer
-	heroPanel     = 140  // the ring panel's side
-	heroPairGap   = 0    // px between the two hero frames (each has margins)
-	heroPad       = 8    // px between preview cells
+	heroRingR     = 132.0 // outer gold ring radius
+	heroRingInner = 0.86  // inner ring radius / outer
+	heroPanel     = 280   // the ring panel's side
+	heroPairGap   = 0     // px between the two hero frames (each has margins)
+	heroPad       = 16    // px between preview cells
 )
 
 var (

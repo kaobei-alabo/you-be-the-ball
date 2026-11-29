@@ -46,8 +46,10 @@ func TestSheetConstantsMatchContract(t *testing.T) {
 		sheet.BallW != BallW || sheet.BallH != BallH || sheet.HeroW != HeroW || sheet.HeroH != HeroH {
 		t.Fatal("sheet frame sizes differ from the art size constants")
 	}
-	// spec 15.1: 20x28 chibi, 20x20 portrait, ball pose is the body on its side
-	if CharW != 20 || CharH != 28 || PortraitW != 20 || PortraitH != 20 || BallW != CharH || BallH != CharW {
+	// spec 16.1: 40x56 chibi, 40x40 portrait, ball pose is the body on its
+	// side, dogs ~48x36 and the cinematic heroes ~104x120
+	if CharW != 40 || CharH != 56 || PortraitW != 40 || PortraitH != 40 || BallW != CharH || BallH != CharW ||
+		DogW != 48 || DogH != 36 || HeroW != 104 || HeroH != 120 {
 		t.Errorf("sizes = char %dx%d portrait %dx%d ball %dx%d", CharW, CharH, PortraitW, PortraitH, BallW, BallH)
 	}
 }
@@ -77,7 +79,7 @@ func TestEveryCharacterHasSheetWithMatchingFrames(t *testing.T) {
 			if r.Dx() != w || r.Dy() != h {
 				t.Errorf("%s/%s: frame is %dx%d, want %dx%d", c.ID, name, r.Dx(), r.Dy(), w, h)
 			}
-			if alphaCount(img, r) < 20 {
+			if alphaCount(img, r) < 300 {
 				t.Errorf("%s/%s: frame is (nearly) empty", c.ID, name)
 			}
 		}
@@ -91,11 +93,11 @@ func TestDogAndOverlaySheets(t *testing.T) {
 			t.Errorf("%s: sheet is %v", id, b)
 		}
 		for i := 0; i < sheet.DogFrames; i++ {
-			if alphaCount(img, sheet.DogRun(i)) < 100 || alphaCount(img, sheet.DogCarry(i)) < 100 {
+			if alphaCount(img, sheet.DogRun(i)) < 400 || alphaCount(img, sheet.DogCarry(i)) < 400 {
 				t.Errorf("%s: frame %d empty", id, i)
 			}
 		}
-		if r := sheet.DogHero(); r.Dx() != HeroW || r.Dy() != HeroH || !r.In(img.Bounds()) || alphaCount(img, r) < 1200 {
+		if r := sheet.DogHero(); r.Dx() != HeroW || r.Dy() != HeroH || !r.In(img.Bounds()) || alphaCount(img, r) < 5000 {
 			t.Errorf("%s: hero frame %v missing or empty", id, r)
 		}
 	}
@@ -134,7 +136,7 @@ func TestDogHeroesWearTheirTie(t *testing.T) {
 				}
 			}
 		}
-		if own < 15 || other > 0 {
+		if own < 60 || other > 0 {
 			t.Errorf("%s: hero has %d pixels of its tie colour and %d of the other dog's", id, own, other)
 		}
 	}
