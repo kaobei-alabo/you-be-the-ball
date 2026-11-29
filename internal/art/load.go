@@ -60,8 +60,7 @@ func LoadFS(fsys fs.FS, chars []roster.Character) (*Art, error) {
 	if err := loadOverlays(fsys, a); err != nil {
 		return nil, err
 	}
-	a.Font = loadFont(fsys)
-	a.FontSmall = a.Font // TODO(agent-env-art): embed and load an 8 px CJK pixel font
+	a.Font, a.FontSmall = loadFonts(fsys)
 	return a, nil
 }
 

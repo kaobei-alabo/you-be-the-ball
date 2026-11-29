@@ -1,74 +1,155 @@
 package courtgen
 
 import (
+	"bytes"
 	"image"
+	"image/color"
 	"testing"
 
 	"you-be-the-ball-cpn/internal/sim"
 )
 
-func TestGenerateMatchesGeometry(t *testing.T) {
-	l := sim.Court
-	img := Generate(l)
-	if got := img.Bounds(); got != image.Rect(0, 0, sim.ScreenW, sim.ScreenH) {
-		t.Fatalf("size %v", got)
+func set(cs ...[]color.RGBA) map[color.RGBA]bool {
+	m := map[color.RGBA]bool{}
+	for _, c := range cs {
+		for _, v := range c {
+			m[v] = true
+		}
 	}
-	// HUD and roster strips are plain panels (interior, away from edges).
-	for _, r := range []sim.Rect{l.HUD, l.Roster} {
-		for y := int(r.Y) + 2; y < int(r.Bottom())-2; y++ {
-			for x := 0; x < sim.ScreenW; x++ {
-				if img.RGBAAt(x, y) != PanelCol {
-					t.Fatalf("panel pixel (%d,%d) = %v", x, y, img.RGBAAt(x, y))
+	return m
+}
+
+func TestGenerateSize(t *testing.T) {
+	if got := Generate(sim.Court).Bounds(); got != image.Rect(0, 0, sim.ScreenW, sim.ScreenH) {
+		t.Fatalf("size %v, want %dx%d", got, sim.ScreenW, sim.ScreenH)
+	}
+}
+
+func TestGenerateIsDeterministic(t *testing.T) {
+	a, b := Generate(sim.Court), Generate(sim.Court)
+	if !bytes.Equal(a.Pix, b.Pix) {
+		t.Fatal("two runs produced different images")
+	}
+}
+
+func TestPanelsUsePanelPalette(t *testing.T) {
+	img := Generate(sim.Court)
+	pal := set(PanelColours())
+	for _, r := range []sim.Rect{sim.Court.HUD, sim.Court.Roster} {
+		ir := irect(r)
+		for y := ir.Min.Y; y < ir.Max.Y; y++ {
+			for x := ir.Min.X; x < ir.Max.X; x++ {
+				if c := img.RGBAAt(x, y); !pal[c] {
+					t.Fatalf("panel pixel (%d,%d) = %v", x, y, c)
 				}
 			}
 		}
+		if c := img.RGBAAt(ir.Min.X+10, ir.Min.Y+4); c != Panel.Mid {
+			t.Errorf("panel body = %v, want %v", c, Panel.Mid)
+		}
 	}
-	// Gaps carry no desk wood.
-	wood := map[[4]uint8]bool{}
-	for _, c := range [][4]uint8{
-		{WoodTop.R, WoodTop.G, WoodTop.B, 255}, {WoodGrain.R, WoodGrain.G, WoodGrain.B, 255},
-		{WoodLip.R, WoodLip.G, WoodLip.B, 255}, {WoodEdge.R, WoodEdge.G, WoodEdge.B, 255},
-	} {
-		wood[c] = true
+}
+
+func TestDesksOnlyInsideDeskRects(t *testing.T) {
+	l := sim.Court
+	img := Generate(l)
+	wood := set(DeskColours())
+	inDesk := func(x, y int) bool {
+		p := image.Pt(x, y)
+		for _, o := range l.Out {
+			for _, d := range o.Desks {
+				if p.In(irect(d)) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	b := img.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if wood[img.RGBAAt(x, y)] && !inDesk(x, y) && !inMargin(l, x, y) {
+				t.Fatalf("desk colour %v outside the desk bands at (%d,%d)", img.RGBAAt(x, y), x, y)
+			}
+		}
 	}
 	for _, g := range l.Gaps {
-		for y := int(g.Y); y < int(g.Bottom()); y++ {
-			for x := int(g.X) + 1; x < int(g.Right())-1; x++ {
-				c := img.RGBAAt(x, y)
-				if wood[[4]uint8{c.R, c.G, c.B, c.A}] {
+		gr := irect(g)
+		for y := gr.Min.Y; y < gr.Max.Y; y++ {
+			for x := gr.Min.X; x < gr.Max.X; x++ {
+				if wood[img.RGBAAt(x, y)] {
 					t.Fatalf("desk colour in gap at (%d,%d)", x, y)
 				}
 			}
 		}
 	}
-	// Every desk strip is wood at its centre; inner court is carpet.
+	// Every desk band is mostly wood.
 	for _, o := range l.Out {
 		for _, d := range o.Desks {
-			c := img.RGBAAt(int(d.X+2), int(d.Y+2))
-			if !wood[[4]uint8{c.R, c.G, c.B, c.A}] {
-				t.Errorf("desk %v corner is %v, not wood", d, c)
+			dr, n := irect(d), 0
+			for y := dr.Min.Y; y < dr.Max.Y; y++ {
+				for x := dr.Min.X; x < dr.Max.X; x++ {
+					if wood[img.RGBAAt(x, y)] {
+						n++
+					}
+				}
+			}
+			if n*3 < dr.Dx()*dr.Dy() {
+				t.Errorf("desk %v: only %d of %d px are wood", dr, n, dr.Dx()*dr.Dy())
 			}
 		}
-	}
-	in := l.Inner
-	if c := img.RGBAAt(int(in.X)+8, int(in.Y)+8); c != CarpetA && c != CarpetB {
-		t.Errorf("inner corner = %v, not carpet", c)
 	}
 }
 
-func TestMarkMPresentAtCentre(t *testing.T) {
-	img := Generate(sim.Court)
-	c := sim.Court.Inner.Center()
-	found := false
-	for dy := -50; dy < 50 && !found; dy++ {
-		for dx := -80; dx < 80; dx++ {
-			if img.RGBAAt(int(c.X)+dx, int(c.Y)+dy) == MarkM {
-				found = true
-				break
+// inMargin is the floor strip beside the court where the bookshelf (whose
+// frame is desk-face wood) stands.
+func inMargin(l sim.Layout, x, y int) bool {
+	return x < int(l.Out[0].Desks[1].X) || x >= int(l.Out[1].Desks[1].Right())
+}
+
+func TestInnerCourtIsCarpetWithM(t *testing.T) {
+	l := sim.Court
+	img := Generate(l)
+	in := irect(l.Inner)
+	carpet := set(CarpetA.Colours(), CarpetB.Colours(), CarpetBorder.Colours(), Tape.Colours(), MarkM.Colours())
+	shadowed := 0
+	mark := 0
+	for y := in.Min.Y; y < in.Max.Y; y++ {
+		for x := in.Min.X; x < in.Max.X; x++ {
+			c := img.RGBAAt(x, y)
+			switch {
+			case c == MarkM.Mid || c == MarkM.Light:
+				mark++
+			case !carpet[c]:
+				shadowed++ // desk drop shadow along the edge
 			}
 		}
 	}
-	if !found {
-		t.Error("no M pixels in the inner court")
+	if mark < 1000 {
+		t.Errorf("only %d M pixels in the inner court", mark)
+	}
+	if shadowed > 2*(in.Dx()+in.Dy())*2 {
+		t.Errorf("%d non-carpet pixels inside the inner court", shadowed)
+	}
+	ctr := image.Pt((in.Min.X+in.Max.X)/2, (in.Min.Y+in.Max.Y)/2)
+	if m := markRect(in); !ctr.In(m) || !m.In(in.Inset(carpetBorder)) {
+		t.Errorf("M %v not centred inside the court %v", m, in)
+	}
+}
+
+func TestGapsHaveHazardTape(t *testing.T) {
+	img := Generate(sim.Court)
+	for _, g := range sim.Court.Gaps {
+		gr, n := irect(g), 0
+		for y := gr.Min.Y; y < gr.Max.Y; y++ {
+			for x := gr.Min.X; x < gr.Max.X; x++ {
+				if img.RGBAAt(x, y) == HazardY {
+					n++
+				}
+			}
+		}
+		if n < gr.Dx() {
+			t.Errorf("gap %v has only %d hazard-tape pixels", gr, n)
+		}
 	}
 }
