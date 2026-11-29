@@ -2,7 +2,10 @@
 // [spec 3, 8.3]. It knows nothing about drawing or the simulation.
 package scene
 
-import "you-be-the-ball-cpn/internal/ui"
+import (
+	"you-be-the-ball-cpn/internal/settings"
+	"you-be-the-ball-cpn/internal/ui"
+)
 
 // Scene is which screen is active.
 type Scene int
@@ -12,12 +15,13 @@ const (
 	ScenePlay
 	ScenePause
 	SceneResults
-	SceneSettings // rules and controls [spec 15.4]; Cursor is the page index
+	SceneSettings // volume and rules menu [spec 15.4]; Cursor is the item
+	SceneRules    // rules and controls pages; Cursor is the page index
 )
 
 // Keys are the just-pressed keys the flow reacts to.
 type Keys struct {
-	Up, Down, Confirm, Esc bool
+	Up, Down, Left, Right, Confirm, Esc bool
 }
 
 // Cue is a UI sound request produced by a transition.
@@ -29,15 +33,17 @@ const (
 	CueOK
 	CueBack
 	CuePause
+	CueVolume // a volume level changed; play an effect at the new level
 )
 
 // Cmd is a side effect the owner must perform.
 type Cmd int
 
 const (
-	CmdNone     Cmd = iota
-	CmdNewMatch     // build a fresh match with a new seed
-	CmdQuit         // close the program
+	CmdNone         Cmd = iota
+	CmdNewMatch         // build a fresh match with a new seed
+	CmdQuit             // close the program
+	CmdSaveSettings     // persist Flow.Vol
 )
 
 // Out is what one Update asks the owner to do.
@@ -55,6 +61,12 @@ const (
 	itemPauseTitle    = 1
 	itemResultAgain   = 0
 	itemResultTitle   = 1
+
+	ItemMusic        = 0
+	ItemSFX          = 1
+	ItemRules        = 2
+	ItemSettingsBack = 3
+	settingsItems    = 4
 )
 
 // Flow is the current scene plus the menu cursor. It is a value type;
@@ -62,16 +74,22 @@ const (
 type Flow struct {
 	Scene  Scene
 	Cursor int
+	Vol    settings.Settings // volume levels, edited on the settings menu
 }
 
-// New starts at the title screen.
-func New() Flow { return Flow{Scene: SceneTitle} }
+// New starts at the title screen with the default volumes.
+func New() Flow { return NewWith(settings.Default()) }
+
+// NewWith starts at the title screen with the given (clamped) volumes.
+func NewWith(s settings.Settings) Flow { return Flow{Scene: SceneTitle, Vol: s.Clamped()} }
 
 // MenuLen is the number of items of the scene's menu (0 when it has none).
 func MenuLen(s Scene) int {
 	switch s {
 	case SceneTitle:
 		return 3
+	case SceneSettings:
+		return settingsItems
 	case ScenePause, SceneResults:
 		return 2
 	default:
@@ -90,10 +108,12 @@ func (f Flow) MatchOver() Flow {
 	if f.Scene != ScenePlay {
 		return f
 	}
-	return Flow{Scene: SceneResults}
+	return f.goTo(SceneResults)
 }
 
-func (f Flow) goTo(s Scene) Flow { return Flow{Scene: s} }
+func (f Flow) goTo(s Scene) Flow { return Flow{Scene: s, Vol: f.Vol} }
+
+func (f Flow) goToAt(s Scene, cursor int) Flow { return Flow{Scene: s, Cursor: cursor, Vol: f.Vol} }
 
 // Update applies one frame of just-pressed keys.
 func (f Flow) Update(k Keys) (Flow, Out) {
@@ -106,8 +126,11 @@ func (f Flow) Update(k Keys) (Flow, Out) {
 	if f.Scene == ScenePause && k.Esc {
 		return f.goTo(ScenePlay), Out{Cue: CuePause}
 	}
-	if f.Scene == SceneSettings {
+	switch f.Scene {
+	case SceneSettings:
 		return f.updateSettings(k)
+	case SceneRules:
+		return f.updateRules(k)
 	}
 	if n := MenuLen(f.Scene); n > 0 {
 		switch {
@@ -125,11 +148,62 @@ func (f Flow) Update(k Keys) (Flow, Out) {
 	return f, Out{}
 }
 
-// updateSettings pages with Up/Down; Space or Esc returns to the title.
+// updateSettings drives the settings menu: Up/Down move, Left/Right change
+// a volume, Space confirms, Esc leaves (saving).
 func (f Flow) updateSettings(k Keys) (Flow, Out) {
+	n := settingsItems
+	switch {
+	case k.Esc:
+		return f.leaveSettings()
+	case k.Down:
+		f.Cursor = (f.Cursor + 1) % n
+		return f, Out{Cue: CueMove}
+	case k.Up:
+		f.Cursor = (f.Cursor + n - 1) % n
+		return f, Out{Cue: CueMove}
+	case k.Left:
+		return f.adjust(-1)
+	case k.Right:
+		return f.adjust(1)
+	case k.Confirm:
+		switch f.Cursor {
+		case ItemRules:
+			return f.goToAt(SceneRules, 0), Out{Cue: CueOK}
+		case ItemSettingsBack:
+			return f.leaveSettings()
+		}
+	}
+	return f, Out{}
+}
+
+// adjust changes the volume under the cursor by delta, clamped to the bar.
+func (f Flow) adjust(delta int) (Flow, Out) {
+	var cur *int
+	switch f.Cursor {
+	case ItemMusic:
+		cur = &f.Vol.Music
+	case ItemSFX:
+		cur = &f.Vol.SFX
+	default:
+		return f, Out{}
+	}
+	next := settings.ClampLevel(*cur + delta)
+	if next == *cur {
+		return f, Out{}
+	}
+	*cur = next // f is this call's own copy
+	return f, Out{Cue: CueVolume}
+}
+
+func (f Flow) leaveSettings() (Flow, Out) {
+	return f.goToAt(SceneTitle, itemTitleSettings), Out{Cmd: CmdSaveSettings, Cue: CueBack}
+}
+
+// updateRules pages with Up/Down; Space or Esc returns to the settings menu.
+func (f Flow) updateRules(k Keys) (Flow, Out) {
 	switch {
 	case k.Confirm || k.Esc:
-		return Flow{Scene: SceneTitle, Cursor: itemTitleSettings}, Out{Cue: CueBack}
+		return f.goToAt(SceneSettings, ItemRules), Out{Cue: CueBack}
 	case k.Down && f.Cursor < SettingsPageCount()-1:
 		f.Cursor++
 		return f, Out{Cue: CueMove}
@@ -147,7 +221,7 @@ func (f Flow) confirm() (Flow, Out) {
 		case itemTitleQuit:
 			return f, Out{Cmd: CmdQuit, Cue: CueOK}
 		case itemTitleSettings:
-			return f.goTo(SceneSettings), Out{Cue: CueOK}
+			return f.goToAt(SceneSettings, ItemMusic), Out{Cue: CueOK}
 		}
 		return f.goTo(ScenePlay), Out{Cmd: CmdNewMatch, Cue: CueOK}
 	case ScenePause:

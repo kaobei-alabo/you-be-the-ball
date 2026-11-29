@@ -31,6 +31,8 @@ type View struct {
 	Flow  scene.Flow
 	State sim.State
 	Fx    view.Fx
+	// Paused hides the cinematic's text so the pause panel never overlaps it.
+	Paused bool
 }
 
 // Draw paints one frame.
@@ -43,10 +45,15 @@ func (r *Renderer) Draw(dst *ebiten.Image, v View) {
 	case scene.SceneSettings:
 		dst.DrawImage(r.Art.Court, nil)
 		overlay(dst, settingsBackdrop)
-		r.drawSettings(dst, v.Flow)
+		r.drawSettingsMenu(dst, v.Flow)
+	case scene.SceneRules:
+		dst.DrawImage(r.Art.Court, nil)
+		overlay(dst, settingsBackdrop)
+		r.drawRules(dst, v.Flow)
 	case scene.ScenePlay:
 		r.drawWorld(dst, v)
 	case scene.ScenePause:
+		v.Paused = true
 		r.drawWorld(dst, v)
 		overlay(dst, menuBackdrop)
 		r.drawPause(dst, v.Flow)

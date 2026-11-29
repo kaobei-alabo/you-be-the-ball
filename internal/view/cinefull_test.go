@@ -167,19 +167,27 @@ func TestSettingsPagesFit(t *testing.T) {
 
 func TestHeroScale(t *testing.T) {
 	tests := []struct {
+		name string
 		w, h int
 		d    float64
 		want float64
 	}{
-		{48, 48, 72, 1.5},
-		{48, 48, 20, 1}, // never below 1
-		{32, 24, 70, 2}, // Run[0] fallback is scaled up
-		{0, 0, 70, 1},   // empty image is harmless
-		{16, 16, 64, 4},
+		{"64px hero in a 72px ring shows 1x", 64, 64, 72, 1},
+		{"64px hero in a huge area shows 2x", 64, 64, 130, 2},
+		{"48px hero stays 1x when 2x would overflow", 48, 48, 72, 1},
+		{"48px hero 2x when it fits", 48, 48, 96, 2},
+		{"never below 1", 48, 48, 20, 1},
+		{"longer side decides", 32, 24, 70, 2},
+		{"empty image is harmless", 0, 0, 70, 1},
+		{"small sprite grows", 16, 16, 64, 4},
+		{"result is always whole", 40, 40, 100, 2},
 	}
 	for _, tt := range tests {
-		if got := HeroScale(tt.w, tt.h, tt.d); got != tt.want {
-			t.Errorf("HeroScale(%d,%d,%v) = %v, want %v", tt.w, tt.h, tt.d, got, tt.want)
-		}
+		t.Run(tt.name, func(t *testing.T) {
+			got := HeroScale(tt.w, tt.h, tt.d)
+			if got != tt.want || got != math.Trunc(got) {
+				t.Errorf("HeroScale(%d,%d,%v) = %v, want %v", tt.w, tt.h, tt.d, got, tt.want)
+			}
+		})
 	}
 }

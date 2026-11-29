@@ -35,6 +35,12 @@ const (
 	cineTitleGap   = 6.0 // ring bottom → title top
 	cineSubGap     = 4.0
 	cineLetterPop  = 1.8 // initial extra scale of a dropping letter
+
+	haloSize     = 128                        // px of the radial gradient texture
+	cineHeroArea = 2 * cineR * cineInnerRatio // hero must fit inside the inner ring
+	haloReach    = 0.75                       // halo radius / hero longer side
+	haloBase     = 0.55                       // halo alpha without the pulse
+	haloPulse    = 0.35                       // extra halo alpha at the pulse peak
 )
 
 var (
@@ -52,8 +58,8 @@ var (
 
 // cineState holds lazily built images used by the cinematic.
 type cineState struct {
-	white       *ebiten.Image
-	silhouettes map[*ebiten.Image]*ebiten.Image
+	white *ebiten.Image
+	halo  *ebiten.Image
 }
 
 func (c *cineState) whitePixel() *ebiten.Image {
@@ -64,25 +70,26 @@ func (c *cineState) whitePixel() *ebiten.Image {
 	return c.white
 }
 
-// silhouette returns img with every visible pixel turned white (alpha kept).
-func (c *cineState) silhouette(img *ebiten.Image) *ebiten.Image {
-	if s, ok := c.silhouettes[img]; ok {
-		return s
+// haloImage is a white radial gradient (opaque centre, transparent edge)
+// of haloSize px, tinted and scaled when drawn.
+func (c *cineState) haloImage() *ebiten.Image {
+	if c.halo != nil {
+		return c.halo
 	}
-	b := img.Bounds()
-	pix := make([]byte, 4*b.Dx()*b.Dy())
-	img.ReadPixels(pix)
-	for i := 0; i < len(pix); i += 4 {
-		a := pix[i+3]
-		pix[i], pix[i+1], pix[i+2] = a, a, a // premultiplied white
+	pix := make([]byte, 4*haloSize*haloSize)
+	mid := float64(haloSize-1) / 2
+	for y := 0; y < haloSize; y++ {
+		for x := 0; x < haloSize; x++ {
+			d := math.Hypot(float64(x)-mid, float64(y)-mid) / mid
+			a := math.Pow(math.Max(0, 1-d), 2) // smooth falloff
+			v := byte(255 * a)
+			o := 4 * (y*haloSize + x)
+			pix[o], pix[o+1], pix[o+2], pix[o+3] = v, v, v, v // premultiplied
+		}
 	}
-	out := ebiten.NewImage(b.Dx(), b.Dy())
-	out.WritePixels(pix)
-	if c.silhouettes == nil {
-		c.silhouettes = map[*ebiten.Image]*ebiten.Image{}
-	}
-	c.silhouettes[img] = out
-	return out
+	c.halo = ebiten.NewImage(haloSize, haloSize)
+	c.halo.WritePixels(pix)
+	return c.halo
 }
 
 // heroImage is the dog's cinematic image, or its first run frame when the
@@ -103,7 +110,7 @@ func (r *Renderer) heroImage(dog int) *ebiten.Image {
 
 // drawCineFull paints the full-screen part: darkness, rays, ring, hero and
 // title. f.Dark is also applied during the carry part by the caller.
-func (r *Renderer) drawCineFull(dst *ebiten.Image, f view.CineFrame, hit sim.HitInfo) {
+func (r *Renderer) drawCineFull(dst *ebiten.Image, f view.CineFrame, hit sim.HitInfo, paused bool) {
 	if f.RayAlpha > 0 {
 		r.drawRays(dst, f)
 	}
@@ -113,7 +120,7 @@ func (r *Renderer) drawCineFull(dst *ebiten.Image, f view.CineFrame, hit sim.Hit
 	if f.HeroAlpha > 0 {
 		r.drawHero(dst, f, hit.Dog)
 	}
-	if f.TitleAlpha > 0 {
+	if f.TitleAlpha > 0 && !paused {
 		r.drawCineTitle(dst, f, r.Chars[hit.Victim].NameZH)
 	}
 }
@@ -205,32 +212,46 @@ func drawPaw(dst *ebiten.Image, cx, cy, ang, k float64, col color.NRGBA) {
 	}
 }
 
-// drawHero paints the glowing white silhouette in the ring centre.
+// drawHero paints the dog in its real colours at an integer scale, over a
+// soft gold/white glow halo that pulses.
 func (r *Renderer) drawHero(dst *ebiten.Image, f view.CineFrame, dog int) {
 	img := r.heroImage(dog)
 	if img == nil {
 		return
 	}
-	sil := r.cine.silhouette(img)
 	b := img.Bounds()
-	sc := view.HeroScale(b.Dx(), b.Dy(), cineR*cineHeroFill)
+	sc := view.HeroScale(b.Dx(), b.Dy(), cineHeroArea)
 	w, h := float64(b.Dx())*sc, float64(b.Dy())*sc
-	x := cineCX - w/2
-	y := cineCY - h/2 + f.HeroRise*cineR*cineHeroRise
-	draw := func(dx, dy float64, col color.RGBA, a float64) {
+	// Whole-pixel position keeps the scaled pixel art crisp.
+	x := math.Round(cineCX - w/2)
+	y := math.Round(cineCY - h/2 + f.HeroRise*cineR*cineHeroRise)
+
+	halo := r.cine.haloImage()
+	reach := math.Max(w, h) * haloReach
+	hs := 2 * reach / haloSize
+	ha := f.HeroAlpha * (haloBase + haloPulse*f.Glow)
+	for _, layer := range []struct {
+		k   float64
+		col color.RGBA
+		a   float64
+	}{
+		{1.0, colGold, 0.8},
+		{0.6, colCream, 0.7},
+	} {
 		op := &ebiten.DrawImageOptions{}
-		op.GeoM.Scale(sc, sc)
-		op.GeoM.Translate(x+dx, y+dy)
-		op.ColorScale.ScaleWithColor(col)
-		op.ColorScale.ScaleAlpha(float32(a))
-		dst.DrawImage(sil, op)
+		op.GeoM.Translate(-haloSize/2, -haloSize/2)
+		op.GeoM.Scale(hs*layer.k, hs*layer.k)
+		op.GeoM.Translate(cineCX, y+h/2)
+		op.ColorScale.ScaleWithColor(layer.col)
+		op.ColorScale.ScaleAlpha(float32(ha * layer.a))
+		dst.DrawImage(halo, op)
 	}
-	glow := f.HeroAlpha * (0.2 + 0.3*f.Glow)
-	reach := 2 + 2*f.Glow
-	for _, d := range [][2]float64{{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-.7, -.7}, {.7, -.7}, {-.7, .7}, {.7, .7}} {
-		draw(d[0]*reach, d[1]*reach, colGold, glow)
-	}
-	draw(0, 0, color.RGBA{0xff, 0xff, 0xff, 0xff}, f.HeroAlpha)
+
+	op := &ebiten.DrawImageOptions{}
+	op.GeoM.Scale(sc, sc)
+	op.GeoM.Translate(x, y)
+	op.ColorScale.ScaleAlpha(float32(f.HeroAlpha))
+	dst.DrawImage(img, op)
 }
 
 // drawCineTitle paints 「魔塔斯的狗」 letter by letter, then the subtitle.

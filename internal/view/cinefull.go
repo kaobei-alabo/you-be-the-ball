@@ -118,13 +118,13 @@ func clamp01(v float64) float64 { return math.Max(0, math.Min(1, v)) }
 
 func easeOutCubic(t float64) float64 { u := 1 - t; return 1 - u*u*u }
 
-// HeroScale picks the scale of the cinematic dog so its longer side fills
-// about diameter pixels: whole or half steps (never below 1) keep the pixel
-// art crisp.
+// HeroScale picks the integer scale of the cinematic dog: the largest whole
+// number that keeps its longer side within diameter pixels, never below 1.
+// Whole steps keep the pixel art crisp.
 func HeroScale(w, h int, diameter float64) float64 {
 	side := math.Max(float64(w), float64(h))
 	if side <= 0 {
 		return 1
 	}
-	return math.Max(1, math.Round(diameter/side*2)/2)
+	return math.Max(1, math.Floor(diameter/side))
 }

@@ -95,6 +95,8 @@ func CueSound(c scene.Cue) (audio.Sound, bool) {
 		return audio.SoundMenuBack, true
 	case scene.CuePause:
 		return audio.SoundPause, true
+	case scene.CueVolume:
+		return audio.SoundMenuMove, true
 	}
 	return 0, false
 }
