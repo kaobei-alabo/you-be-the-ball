@@ -2,6 +2,7 @@ package audio
 
 import (
 	"fmt"
+	"math"
 	"sync"
 	"time"
 
@@ -61,18 +62,22 @@ type musicEngine struct {
 	mixer *music.Mixer
 	loops [themeCount]loop
 
+	pl *ebaudio.Player // nil when the stream could not start
+
 	mu     sync.Mutex
 	wanted Theme
+	user   float64 // user music volume 0..1
 }
 
 // newMusicEngine starts the (initially silent) music stream and pre-renders
 // both themes in background goroutines so New returns immediately.
 func newMusicEngine(c *ebaudio.Context) *musicEngine {
 	frames := int(crossfade.Seconds() * synth.SampleRate)
-	e := &musicEngine{mixer: music.NewMixer(frames)}
+	e := &musicEngine{mixer: music.NewMixer(frames), user: 1}
 	pl, err := c.NewPlayer(e.mixer)
 	if err == nil {
-		pl.SetVolume(musicVolume)
+		e.pl = pl
+		pl.SetVolume(gain(musicVolume, 1))
 		pl.Play()
 	}
 	for t := range themeSong {
@@ -120,4 +125,24 @@ func (p *Player) PlayMusic(t Theme) {
 		return
 	}
 	p.mus.set(t)
+}
+
+// SetMusicVolume sets the user music volume (0..1) on top of the master
+// music gain. It takes effect immediately, also while music plays, and is
+// safe to call concurrently.
+func (p *Player) SetMusicVolume(v float64) {
+	if p == nil || p.mus == nil {
+		return
+	}
+	p.mus.setUserVolume(v)
+}
+
+func (e *musicEngine) setUserVolume(v float64) {
+	e.mu.Lock()
+	e.user = math.Max(0, math.Min(1, v))
+	g := gain(musicVolume, e.user)
+	e.mu.Unlock()
+	if e.pl != nil {
+		e.pl.SetVolume(g)
+	}
 }

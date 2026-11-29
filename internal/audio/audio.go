@@ -5,6 +5,7 @@ package audio
 
 import (
 	"fmt"
+	"math"
 	"sync"
 	"time"
 
@@ -106,6 +107,7 @@ type Player struct {
 	mu   sync.Mutex
 	lim  *limiter
 	mus  *musicEngine
+	sfx  float64 // user effects volume 0..1, guarded by mu
 }
 
 // New creates the audio player and pre-renders every sound.
@@ -114,7 +116,7 @@ func New() (*Player, error) {
 	if c.SampleRate() != synth.SampleRate {
 		return nil, fmt.Errorf("audio: context sample rate %d, want %d", c.SampleRate(), synth.SampleRate)
 	}
-	p := &Player{ctx: c, bufs: renderAll(), lim: newLimiter(minGap), mus: newMusicEngine(c)}
+	p := &Player{ctx: c, bufs: renderAll(), lim: newLimiter(minGap), mus: newMusicEngine(c), sfx: 1}
 	for s := Sound(0); s < soundCount; s++ {
 		if len(p.bufs[s]) == 0 {
 			return nil, fmt.Errorf("audio: no samples rendered for sound %d", s)
@@ -131,12 +133,13 @@ func (p *Player) Play(s Sound) {
 	}
 	p.mu.Lock()
 	ok := p.lim.allow(s, time.Now())
+	user := p.sfx
 	p.mu.Unlock()
 	if !ok {
 		return
 	}
 	pl := p.ctx.NewPlayerFromBytes(p.bufs[s])
-	pl.SetVolume(masterVolume)
+	pl.SetVolume(gain(masterVolume, user))
 	pl.Play()
 }
 
@@ -150,3 +153,21 @@ const (
 	ThemeMatch              // during a match
 	themeCount
 )
+
+// gain is a master gain scaled by a user volume; the user volume is clamped
+// into 0..1.
+func gain(master, user float64) float64 {
+	return master * math.Max(0, math.Min(1, user))
+}
+
+// SetSFXVolume sets the user effects volume (0..1) on top of the master
+// gain. It applies to effects started afterwards and is safe to call
+// concurrently with Play.
+func (p *Player) SetSFXVolume(v float64) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	p.sfx = math.Max(0, math.Min(1, v))
+	p.mu.Unlock()
+}

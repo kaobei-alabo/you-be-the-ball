@@ -56,6 +56,16 @@ const (
 	SettingsTitle   = "設定"
 	SettingsHint    = "上下鍵翻頁　空白鍵／ESC 返回"
 	SettingsPageFmt = "%d / %d"
+	RulesTitle      = "遊戲說明"
+)
+
+// Settings menu: volume bars, rules, back.
+const (
+	SettingsMusic    = "背景音樂"
+	SettingsSFX      = "音效"
+	SettingsRules    = "遊戲說明"
+	SettingsBack     = "返回"
+	SettingsMenuHint = "上下鍵選擇　左右鍵調整　ESC 返回"
 )
 
 // SettingsPage is one readable page of the settings screen.

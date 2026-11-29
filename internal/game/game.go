@@ -4,6 +4,7 @@ package game
 
 import (
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -14,6 +15,7 @@ import (
 	"you-be-the-ball-cpn/internal/render"
 	"you-be-the-ball-cpn/internal/roster"
 	"you-be-the-ball-cpn/internal/scene"
+	"you-be-the-ball-cpn/internal/settings"
 	"you-be-the-ball-cpn/internal/sim"
 	"you-be-the-ball-cpn/internal/view"
 )
@@ -26,6 +28,8 @@ type Game struct {
 	flow   scene.Flow
 	match  match
 	seedFn func() uint64
+	// settingsPath is where the volumes are saved; empty disables saving.
+	settingsPath string
 }
 
 // New loads assets and opens the title screen. debug, when not empty, skips
@@ -44,13 +48,23 @@ func New(debug string) (*Game, error) {
 	if err != nil {
 		return nil, fmt.Errorf("game: init audio: %w", err)
 	}
-	g := &Game{
-		chars:  chars,
-		sound:  snd,
-		rnd:    &render.Renderer{Art: a, Chars: chars},
-		flow:   scene.New(),
-		seedFn: func() uint64 { return uint64(time.Now().UnixNano()) },
+	path, err := settings.DefaultPath()
+	if err != nil {
+		log.Printf("game: settings will not be saved: %v", err)
 	}
+	vol := settings.Default()
+	if path != "" {
+		vol = settings.Load(path)
+	}
+	g := &Game{
+		chars:        chars,
+		sound:        snd,
+		rnd:          &render.Renderer{Art: a, Chars: chars},
+		flow:         scene.NewWith(vol),
+		seedFn:       func() uint64 { return uint64(time.Now().UnixNano()) },
+		settingsPath: path,
+	}
+	g.applyVolumes()
 	if debug != "" {
 		if err := g.enterDebug(debug); err != nil {
 			return nil, err
@@ -64,9 +78,12 @@ func (g *Game) Update() error {
 	wasPlaying := g.flow.Running()
 	flow, out := g.flow.Update(readKeys())
 	g.flow = flow
+	g.applyVolumes() // before the cue, so a changed effect level is heard at once
 	g.playCue(out.Cue)
 	g.sound.PlayMusic(view.ThemeFor(g.flow.Scene)) // no-op while the theme is unchanged
 	switch out.Cmd {
+	case scene.CmdSaveSettings:
+		g.saveSettings()
 	case scene.CmdQuit:
 		return ebiten.Termination
 	case scene.CmdNewMatch:
@@ -82,6 +99,22 @@ func (g *Game) Update() error {
 		g.advance(wasPlaying && inpututil.IsKeyJustPressed(ebiten.KeySpace))
 	}
 	return nil
+}
+
+// applyVolumes pushes the flow's volume levels to the audio player.
+func (g *Game) applyVolumes() {
+	g.sound.SetMusicVolume(settings.Gain(g.flow.Vol.Music))
+	g.sound.SetSFXVolume(settings.Gain(g.flow.Vol.SFX))
+}
+
+// saveSettings persists the volumes; a failure is logged, never fatal.
+func (g *Game) saveSettings() {
+	if g.settingsPath == "" {
+		return
+	}
+	if err := settings.Save(g.settingsPath, g.flow.Vol); err != nil {
+		log.Printf("game: %v", err)
+	}
 }
 
 // advance steps the match once, plays its sounds and ends the game when
@@ -118,6 +151,8 @@ func readKeys() scene.Keys {
 	return scene.Keys{
 		Up:      inpututil.IsKeyJustPressed(ebiten.KeyArrowUp),
 		Down:    inpututil.IsKeyJustPressed(ebiten.KeyArrowDown),
+		Left:    inpututil.IsKeyJustPressed(ebiten.KeyArrowLeft),
+		Right:   inpututil.IsKeyJustPressed(ebiten.KeyArrowRight),
 		Confirm: inpututil.IsKeyJustPressed(ebiten.KeySpace),
 		Esc:     inpututil.IsKeyJustPressed(ebiten.KeyEscape),
 	}
