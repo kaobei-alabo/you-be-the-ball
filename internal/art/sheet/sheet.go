@@ -2,21 +2,21 @@
 // avatar tool (writer), internal/art (loader) and the tests. It has no
 // ebiten dependency so plain Go code can decode sheets with image/png.
 //
-// Character sheet: assets/sprites/<id>.png, 148×140 px, transparent bg.
+// Character sheet: assets/sprites/<id>.png, 296×280 px, transparent bg.
 //
-//	row 0 (y=0):   idle down @x=0, up @20, left @40, right @60   (20×28 each)
-//	               carried @x=80 (20×28), ball @x=100 (28×20, head → right),
-//	               portrait @x=128 (20×20)
+//	row 0 (y=0):   idle down @x=0, up @40, left @80, right @120   (40×56 each)
+//	               carried @x=160 (40×56), ball @x=200 (56×40, head → right),
+//	               portrait @x=256 (40×40)
 //	rows 1–4:      walk frames, 3 per direction (down,up,left,right = rows
-//	               1..4), frame i @x=20*i, y=28*(1+dir)   (20×28 each).
+//	               1..4), frame i @x=40*i, y=56*(1+dir)   (40×56 each).
 //	               Play 0,1,2,1 for a smooth cycle (frame 1 is the passing pose).
 //
-// Dog sheet: assets/sprites/<dog id>.png, 148×60 px: row 0 (y=0) = 4 run
-// frames, row 1 (y=18) = 4 carry frames, 24×18 each, facing right; the
-// 52×60 front-facing hero pose is at x=96, y=0.
+// Dog sheet: assets/sprites/<dog id>.png, 296×120 px: row 0 (y=0) = 4 run
+// frames, row 1 (y=36) = 4 carry frames, 48×36 each, facing right; the
+// 104×120 front-facing hero pose is at x=192, y=0.
 //
-// Overlay sheet: assets/sprites/overlays.png, 40×20 px: crown @x=0,
-// collar @x=20 (20×20 each, drawn over a 20×20 portrait).
+// Overlay sheet: assets/sprites/overlays.png, 80×40 px: crown @x=0,
+// collar @x=40 (40×40 each, drawn over a 40×40 portrait).
 package sheet
 
 import (
@@ -26,11 +26,11 @@ import (
 
 // Frame sizes; internal/art asserts these equal art.CharW etc.
 const (
-	CharW, CharH         = 20, 28
+	CharW, CharH         = 40, 56
 	BallW, BallH         = CharH, CharW // the idle pose turned on its side
-	DogW, DogH           = 24, 18
-	HeroW, HeroH         = 52, 60
-	PortraitW, PortraitH = 20, 20
+	DogW, DogH           = 48, 36
+	HeroW, HeroH         = 104, 120
+	PortraitW, PortraitH = 40, 40
 	WalkFrames           = 3
 	DogFrames            = 4
 )

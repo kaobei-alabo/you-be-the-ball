@@ -28,8 +28,8 @@ type Ink struct {
 	Col, Outline color.RGBA
 }
 
-// InkOf returns tone t of r.
-func InkOf(r Ramp, t Tone) Ink { return Ink{r.At(t), r.Outline} }
+// InkOf returns tone t of m.
+func InkOf(m Mat, t Tone) Ink { return Ink{m.At(t), m.Line} }
 
 // Put paints one pixel; out-of-bounds writes are ignored so parts may
 // overhang the frame edge.
@@ -41,8 +41,8 @@ func (c *Canvas) Put(x, y int, k Ink) {
 	c.ol[y*c.W+x] = k.Outline
 }
 
-// Set paints tone t of ramp r at (x, y).
-func (c *Canvas) Set(x, y int, r Ramp, t Tone) { c.Put(x, y, InkOf(r, t)) }
+// Set paints tone t of material m at (x, y).
+func (c *Canvas) Set(x, y int, m Mat, t Tone) { c.Put(x, y, InkOf(m, t)) }
 
 // Erase clears one pixel.
 func (c *Canvas) Erase(x, y int) {
@@ -71,48 +71,26 @@ func (c *Canvas) Rect(x0, y0, x1, y1 int, k Ink) {
 	}
 }
 
-// Legend maps a mask character to an ink. The character '#' is special: it
-// takes the light, mid or dark tone of Auto by its position in the mask.
-type Legend struct {
-	Inks map[rune]Ink
-	Auto *Ramp
-}
+// Legend maps a mask character to an ink.
+type Legend map[rune]Ink
 
 // Mask paints rows of characters with their top-left at (x0, y0). '.' and
-// ' ' are transparent. '#' cells are shaded from the top-left: light where
-// the mask has no cell above or to the left, dark where it has none below
-// or to the right.
-func (c *Canvas) Mask(x0, y0 int, rows []string, lg Legend) {
-	filled := func(x, y int) bool {
-		if y < 0 || y >= len(rows) || x < 0 || x >= len(rows[y]) {
-			return false
-		}
-		ch := rows[y][x]
-		return ch != '.' && ch != ' '
-	}
+// ' ' are transparent. If only is non-nil, a cell is painted only where
+// only(x, y) is true (e.g. eyes only over the face, not over bangs).
+func (c *Canvas) Mask(x0, y0 int, rows []string, lg Legend, only func(x, y int) bool) {
 	for y, row := range rows {
 		for x, ch := range []rune(row) {
-			switch {
-			case ch == '.' || ch == ' ':
+			if ch == '.' || ch == ' ' {
 				continue
-			case ch == '#' && lg.Auto != nil:
-				t := ToneMid
-				switch {
-				case !filled(x, y-1) || !filled(x-1, y):
-					t = ToneLight
-				case !filled(x, y-2) && x < len(row)/2 && filled(x, y+1):
-					t = ToneLight // sheen band on the lit side
-				case !filled(x, y+1) || !filled(x+1, y):
-					t = ToneDark
-				}
-				c.Set(x0+x, y0+y, *lg.Auto, t)
-			default:
-				k, ok := lg.Inks[ch]
-				if !ok {
-					panic(fmt.Sprintf("mask: no ink for %q in row %q", ch, row))
-				}
-				c.Put(x0+x, y0+y, k)
 			}
+			k, ok := lg[ch]
+			if !ok {
+				panic(fmt.Sprintf("mask: no ink for %q in row %q", ch, row))
+			}
+			if only != nil && !only(x0+x, y0+y) {
+				continue
+			}
+			c.Put(x0+x, y0+y, k)
 		}
 	}
 }
@@ -164,8 +142,6 @@ func (c *Canvas) Image() *image.RGBA {
 	}
 	return img
 }
-
-func luma(c color.RGBA) int { return 299*int(c.R) + 587*int(c.G) + 114*int(c.B) }
 
 // FlipH returns img mirrored left-to-right.
 func FlipH(img *image.RGBA) *image.RGBA {

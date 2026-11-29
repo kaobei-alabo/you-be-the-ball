@@ -5,42 +5,45 @@ import (
 	"math"
 )
 
-// Ramp is one material's 3-tone shading plus its outline. Light is lit from
-// the top-left; Outline is a dark, hue-shifted version of the fill, never
-// pure black [spec 15.2].
-type Ramp struct {
-	Light, Mid, Dark, Outline color.RGBA
+// Mat is one material's shading: three lit tones (Hi, Base, Shade) shifted
+// warm-to-cool, a Deep tone for creases, strand gaps and folds, and the
+// dark hue-shifted Line its outline takes (never pure black) [spec 16.2].
+type Mat struct {
+	Hi, Base, Shade, Deep, Line color.RGBA
 }
 
-// Tone indexes a Ramp.
+// Tone indexes a Mat.
 type Tone int
 
 const (
-	ToneLight Tone = iota
-	ToneMid
-	ToneDark
-	ToneOutline
+	ToneHi Tone = iota
+	ToneBase
+	ToneShade
+	ToneDeep
+	ToneLine
 )
 
 // At returns the colour for tone t.
-func (r Ramp) At(t Tone) color.RGBA {
+func (m Mat) At(t Tone) color.RGBA {
 	switch t {
-	case ToneLight:
-		return r.Light
-	case ToneDark:
-		return r.Dark
-	case ToneOutline:
-		return r.Outline
+	case ToneHi:
+		return m.Hi
+	case ToneShade:
+		return m.Shade
+	case ToneDeep:
+		return m.Deep
+	case ToneLine:
+		return m.Line
 	}
-	return r.Mid
+	return m.Base
 }
 
 func rgb(hex uint32) color.RGBA {
 	return color.RGBA{uint8(hex >> 16), uint8(hex >> 8), uint8(hex), 0xff}
 }
 
-func ramp(light, mid, dark, outline uint32) Ramp {
-	return Ramp{rgb(light), rgb(mid), rgb(dark), rgb(outline)}
+func mat(hi, base, shade, deep, line uint32) Mat {
+	return Mat{rgb(hi), rgb(base), rgb(shade), rgb(deep), rgb(line)}
 }
 
 // Hue targets for shading: highlights drift warm, shadows drift cool, the
@@ -51,33 +54,40 @@ const (
 	sheenHue = 215.0 // blue-grey gloss on black hair
 )
 
-// RampFrom derives a hue-shifted ramp whose Mid is base (or, for near-white
-// bases, whose Light is base so whites stay white).
-func RampFrom(base color.RGBA) Ramp {
+// MatFrom derives a hue-shifted material whose Base is base. Near-white
+// bases keep white as the highlight; near-black bases (black hair, black
+// clothes) get a cool sheen above them so they still read as shaded.
+func MatFrom(base color.RGBA) Mat {
 	h, s, l := toHSL(base)
-	if l > 0.88 {
-		return Ramp{
-			Light:   base,
-			Mid:     fromHSL(towards(h, coolHue, 0.3), s+0.06, l-0.10),
-			Dark:    fromHSL(towards(h, coolHue, 0.5), s+0.10, l-0.24),
-			Outline: fromHSL(towards(h, coolHue, 0.6), s+0.12, 0.36),
+	switch {
+	case l > 0.86:
+		return Mat{
+			Hi:    fromHSL(h, s, math.Min(1, l+0.06)),
+			Base:  base,
+			Shade: fromHSL(towards(h, coolHue, 0.1), s*0.55+0.03, l-0.11),
+			Deep:  fromHSL(towards(h, coolHue, 0.15), s*0.5+0.05, l-0.24),
+			Line:  fromHSL(towards(h, coolHue, 0.2), s+0.08, 0.34),
 		}
-	}
-	if l < 0.2 { // black hair: base is the shadow; mid and a cool sheen sit above it
+	case l < 0.2:
+		sheen := 0.6
+		if s > 0.25 { // a coloured dark (brown hair): keep its own hue
+			sheen = 0.05
+		}
 		s = math.Max(s, 0.12)
-		return Ramp{
-			Light:   fromHSL(towards(h, sheenHue, 0.6), s+0.04, l+0.26),
-			Mid:     fromHSL(towards(h, sheenHue, 0.3), s, l+0.09),
-			Dark:    base,
-			Outline: fromHSL(towards(h, coolHue, 0.2), math.Min(1, s+0.1), l*0.45),
+		return Mat{
+			Hi:    fromHSL(towards(h, sheenHue, sheen), s+0.04, l+0.24),
+			Base:  fromHSL(towards(h, sheenHue, sheen/2), s, l+0.10),
+			Shade: base,
+			Deep:  fromHSL(towards(h, coolHue, 0.2), s+0.05, l*0.7),
+			Line:  fromHSL(towards(h, coolHue, 0.2), math.Min(1, s+0.1), l*0.42),
 		}
 	}
-	lift, lightHue := 0.14, towards(h, warmHue, 0.12)
-	return Ramp{
-		Light:   fromHSL(lightHue, s+0.04, l+lift),
-		Mid:     base,
-		Dark:    fromHSL(towards(h, coolHue, 0.12), s+0.06, l-math.Min(0.12, l*0.45)),
-		Outline: fromHSL(towards(h, coolHue, 0.2), math.Min(1, s+0.1), math.Max(0.05, l*0.35)),
+	return Mat{
+		Hi:    fromHSL(towards(h, warmHue, 0.12), s+0.04, l+math.Min(0.13, (1-l)*0.5)),
+		Base:  base,
+		Shade: fromHSL(towards(h, coolHue, 0.10), s+0.05, l-math.Min(0.11, l*0.3)),
+		Deep:  fromHSL(towards(h, coolHue, 0.18), s+0.08, l-math.Min(0.22, l*0.5)),
+		Line:  fromHSL(towards(h, coolHue, 0.22), math.Min(1, s+0.1), math.Max(0.06, l*0.3)),
 	}
 }
 
@@ -137,33 +147,38 @@ func fromHSL(h, s, l float64) color.RGBA {
 
 func clamp01(v float64) float64 { return math.Max(0, math.Min(1, v)) }
 
-// Hand-picked ramps for parts whose colour is not taken from the roster.
-var (
-	skinRamps = map[string]Ramp{
-		"light":  ramp(0xffe4cc, 0xf6c7a2, 0xdc9a78, 0x8a4c3c),
-		"medium": ramp(0xf6cfa4, 0xe2a878, 0xbf7d56, 0x7a412e),
-		"tan":    ramp(0xe6b386, 0xc98d5e, 0xa0663f, 0x5c321f),
-		"brown":  ramp(0xc88c60, 0xa06940, 0x7a4a2a, 0x46261a),
-	}
-	pantsRamp  = ramp(0x40465f, 0x40465f, 0x2e3248, 0x1c1622) // 2 tones; outline shared with eyes
-	shoeRamp   = ramp(0x3c2c28, 0x3c2c28, 0x1c1622, 0x1c1622)
-	whiteRamp  = ramp(0xffffff, 0xdcdeea, 0xdcdeea, 0x5a5a72)
-	tieRamp    = ramp(0xd0303a, 0xd0303a, 0x8a1a2e, 0x50101c)
-	eyeDark    = rgb(0x1c1622)
-	glassFrame = rgb(0x2c2a3a)
-	lensTint   = rgb(0xa8c4d4)
-	lensDark   = eyeDark
-	lensShine  = rgb(0xffffff) // shared with whiteRamp.Light
+func luma(c color.RGBA) int { return 299*int(c.R) + 587*int(c.G) + 114*int(c.B) }
 
-	furRamp     = ramp(0xffffff, 0xf2ece2, 0xd8c8b0, 0x7c6a5c)
-	furCream    = ramp(0xf8ead8, 0xead2b4, 0xcaa884, 0x7c6a5c) // apricot ear tips
-	noseRamp    = ramp(0x4a4250, 0x1c1820, 0x1c1820, 0x14101a)
-	tongueRamp  = ramp(0xffa8b8, 0xf07890, 0xc04a68, 0x7a2a3c)
-	dogTieBlue  = ramp(0x9cd4ff, 0x4aa0f0, 0x2c6cc0, 0x183a70)
-	dogTieRed   = ramp(0xff8a7a, 0xe8403c, 0xa82430, 0x5a1420)
-	goldRamp    = ramp(0xfff0a0, 0xf8c840, 0xc88a20, 0x6a3a10)
-	collarRamp  = ramp(0xf06060, 0xc8282e, 0x8a1824, 0x4a0c14)
-	studRamp    = ramp(0xffffff, 0xd8dce8, 0x9aa0b8, 0x4a4c60)
-	gemRamp     = ramp(0xff9aa8, 0xe0304a, 0xa01830, 0x5a0c1c)
-	floorColour = rgb(0xb8a890)
+func blend(a, b color.RGBA, f float64) color.RGBA {
+	mix := func(x, y uint8) uint8 { return uint8(float64(x)*(1-f) + float64(y)*f + 0.5) }
+	return color.RGBA{mix(a.R, b.R), mix(a.G, b.G), mix(a.B, b.B), 0xff}
+}
+
+// Hand-picked materials for parts whose colour is not taken from the roster.
+var (
+	skinMats = map[string]Mat{
+		"light":  mat(0xffeadb, 0xfdd5bb, 0xeeb294, 0xd18e74, 0x7c4536),
+		"medium": mat(0xfbdcbc, 0xeebc92, 0xd69a6e, 0xb77a52, 0x6c3a26),
+		"tan":    mat(0xf0c49a, 0xd9a173, 0xbb8054, 0x99613c, 0x55301c),
+		"brown":  mat(0xd29a6c, 0xb07a4e, 0x8e5c36, 0x704426, 0x3e2214),
+	}
+	eyeMat     = mat(0xffffff, 0x4a3a40, 0x2a2026, 0x1c1622, 0x1c1622) // Hi = catch-light, Base = iris
+	mouthMat   = mat(0xffffff, 0xc0505a, 0x9a3444, 0x6a2030, 0x4a1824) // Hi = teeth
+	blushCol   = rgb(0xf6a8a0)
+	whiteMat   = MatFrom(rgb(0xf8f8fc))
+	tieMat     = mat(0xf0605a, 0xd0303a, 0xa8202e, 0x80182a, 0x4c0e1a)
+	goldMat    = mat(0xfff2a8, 0xf8c840, 0xd89a28, 0xa86a18, 0x5a3010)
+	silverMat  = mat(0xffffff, 0xd8dce8, 0xaab0c4, 0x7a8098, 0x3a3e52)
+	glassFrame = rgb(0x2c2a3a)
+	lensTint   = rgb(0xc4dce8)
+	lensShine  = rgb(0xffffff)
+	shadeLens  = mat(0x8a7058, 0x5a4434, 0x46342a, 0x2c2420, 0x1c1622) // brown aviator tint
+
+	tongueMat  = mat(0xffb8c4, 0xf27e96, 0xd25a76, 0xa8405a, 0x6a2438)
+	noseMat    = mat(0x6a6070, 0x2a2430, 0x1c1820, 0x141018, 0x14101a)
+	dogTieBlue = mat(0xa8dcff, 0x3c9cf0, 0x2462c0, 0x1a4890, 0x162a60)
+	dogTieRed  = mat(0xffa090, 0xe83c40, 0xa82030, 0x801828, 0x4a1018)
+	collarMat  = mat(0xf87070, 0xd0303a, 0xa02030, 0x781826, 0x4a0c14)
+	studMat    = silverMat
+	gemMat     = mat(0xffb0bc, 0xe0304a, 0xb01c36, 0x801028, 0x5a0c1c)
 )
