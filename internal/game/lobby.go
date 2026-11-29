@@ -6,6 +6,7 @@ import (
 
 	"github.com/kaobei-alabo/you-be-the-ball/internal/art"
 	"github.com/kaobei-alabo/you-be-the-ball/internal/lobby"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/netplay"
 	"github.com/kaobei-alabo/you-be-the-ball/internal/render"
 	"github.com/kaobei-alabo/you-be-the-ball/internal/roster"
 	"github.com/kaobei-alabo/you-be-the-ball/internal/scene"
@@ -133,6 +134,12 @@ func (g *Game) openLobby() error {
 
 // adjustLobbyCmd handles CmdLobbyAdjust and plays the move or denied cue.
 func (g *Game) adjustLobbyCmd(dir int) {
+	if g.net.guest != nil {
+		// a guest only cycles its own character; the host decides [spec 18.5]
+		g.net.guest.SendLobby(netplay.LobbyCmd{Op: netplay.OpCycle, Dir: dir})
+		g.playCue(scene.CueMove)
+		return
+	}
 	next, changed := adjustLobby(g.lobby, g.flow.Cursor, dir)
 	if !changed {
 		g.playCue(scene.CueBack)

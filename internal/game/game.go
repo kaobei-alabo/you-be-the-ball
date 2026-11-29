@@ -12,6 +12,7 @@ import (
 
 	"github.com/kaobei-alabo/you-be-the-ball/internal/art"
 	"github.com/kaobei-alabo/you-be-the-ball/internal/audio"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/control"
 	"github.com/kaobei-alabo/you-be-the-ball/internal/lobby"
 	"github.com/kaobei-alabo/you-be-the-ball/internal/render"
 	"github.com/kaobei-alabo/you-be-the-ball/internal/roster"
@@ -35,6 +36,8 @@ type Game struct {
 	seedFn   func() uint64
 	// settingsPath is where the volumes are saved; empty disables saving.
 	settingsPath string
+	// net is the LAN room this player hosts, joins or browses for [spec 19].
+	net lan
 }
 
 // New loads assets and opens the title screen. debug, when not empty, skips
@@ -80,18 +83,41 @@ func New(debug string) (*Game, error) {
 	return g, nil
 }
 
-// Update runs one 60 Hz tick: menus first, then the sim when playing.
+// Update runs one 60 Hz tick: menus first, then the sim when playing,
+// then the LAN room (guests' messages and the broadcast, or the host's
+// picture on a guest).
 func (g *Game) Update() error {
 	wasPlaying := g.flow.Running()
+	g.refreshRooms()
 	flow, out := g.flow.Update(readKeys())
 	g.flow = flow
 	g.applyVolumes() // before the cue, so a changed effect level is heard at once
 	g.playCue(out.Cue)
 	g.sound.PlayMusic(view.ThemeFor(g.flow.Scene)) // no-op while the theme is unchanged
+	if err := g.handleCmd(out); err != nil {
+		return err
+	}
+	g.pollJoin()
+	var evs []sim.Event
+	if g.flow.Running() {
+		// Space confirms menu items too; only a press made while already
+		// playing may skip the cinematic.
+		evs = g.advance(wasPlaying && inpututil.IsKeyJustPressed(ebiten.KeySpace))
+	}
+	g.hostTick(evs)
+	return g.guestTick()
+}
+
+// handleCmd performs the side effect a scene transition asked for.
+func (g *Game) handleCmd(out scene.Out) error {
+	if g.handleLANCmd(out) {
+		return nil
+	}
 	switch out.Cmd {
 	case scene.CmdSaveSettings:
 		g.saveSettings()
 	case scene.CmdQuit:
+		g.leaveRoom()
 		return ebiten.Termination
 	case scene.CmdOpenLobby:
 		if err := g.openLobby(); err != nil {
@@ -104,16 +130,11 @@ func (g *Game) Update() error {
 			return err
 		}
 	}
-	if g.flow.Scene == scene.SceneLobby && len(g.lobby.Slots) == 0 {
+	if g.flow.Scene == scene.SceneLobby && g.flow.Role != scene.RoleGuest && len(g.lobby.Slots) == 0 {
 		// e.g. 再玩一次 from a debug results scene: no room exists yet
 		if err := g.openLobby(); err != nil {
 			return fmt.Errorf("game: %w", err)
 		}
-	}
-	if g.flow.Running() {
-		// Space confirms menu items too; only a press made while already
-		// playing may skip the cinematic.
-		g.advance(wasPlaying && inpututil.IsKeyJustPressed(ebiten.KeySpace))
 	}
 	return nil
 }
@@ -135,17 +156,23 @@ func (g *Game) saveSettings() {
 }
 
 // advance steps the match once, plays its sounds and ends the game when
-// the sim says so.
-func (g *Game) advance(skip bool) {
+// the sim says so. It returns the step's events for the LAN broadcast.
+func (g *Game) advance(skip bool) []sim.Event {
 	next, evs := g.match.advance(skip)
 	g.match = next
+	g.playEvents(evs)
+	if g.match.over() {
+		g.flow = g.flow.MatchOver()
+	}
+	return evs
+}
+
+// playEvents plays the sound of each sim event.
+func (g *Game) playEvents(evs []sim.Event) {
 	for _, ev := range evs {
 		if snd, ok := view.SoundFor(ev); ok {
 			g.sound.Play(snd)
 		}
-	}
-	if g.match.over() {
-		g.flow = g.flow.MatchOver()
 	}
 }
 
@@ -161,20 +188,26 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	if g.flow.Scene == scene.SceneLobby {
 		r = g.lobbyRnd
 	}
-	r.Draw(screen, render.View{Flow: g.flow, State: g.match.state, Fx: g.match.fx, Lobby: g.lobby})
+	r.Draw(screen, g.lanView(render.View{Flow: g.flow, State: g.match.state, Fx: g.match.fx, Lobby: g.lobby, Me: g.match.state.P1}))
 }
 
 // Layout fixes the logical resolution; ebiten scales it to the window.
 func (g *Game) Layout(int, int) (int, int) { return sim.ScreenW, sim.ScreenH }
 
-// readKeys samples the just-pressed menu keys [spec 5.4, 8.3].
+// readKeys samples the just-pressed menu keys [spec 5.4, 8.3], plus typed
+// characters for the IP entry [spec 19.2].
 func readKeys() scene.Keys {
 	return scene.Keys{
-		Up:      inpututil.IsKeyJustPressed(ebiten.KeyArrowUp),
-		Down:    inpututil.IsKeyJustPressed(ebiten.KeyArrowDown),
-		Left:    inpututil.IsKeyJustPressed(ebiten.KeyArrowLeft),
-		Right:   inpututil.IsKeyJustPressed(ebiten.KeyArrowRight),
-		Confirm: inpututil.IsKeyJustPressed(ebiten.KeySpace),
-		Esc:     inpututil.IsKeyJustPressed(ebiten.KeyEscape),
+		Up:        inpututil.IsKeyJustPressed(ebiten.KeyArrowUp),
+		Down:      inpututil.IsKeyJustPressed(ebiten.KeyArrowDown),
+		Left:      inpututil.IsKeyJustPressed(ebiten.KeyArrowLeft),
+		Right:     inpututil.IsKeyJustPressed(ebiten.KeyArrowRight),
+		Confirm:   inpututil.IsKeyJustPressed(ebiten.KeySpace) || inpututil.IsKeyJustPressed(ebiten.KeyEnter),
+		Esc:       inpututil.IsKeyJustPressed(ebiten.KeyEscape),
+		Text:      ebiten.AppendInputChars(nil),
+		Backspace: inpututil.IsKeyJustPressed(ebiten.KeyBackspace),
 	}
 }
+
+// readInput samples the held keys for a guest's actor.
+func readInput() sim.Input { return control.Keyboard{}.Next(sim.State{}) }

@@ -41,6 +41,7 @@ const (
 	RejectUnreachable = "連不上房間"
 	RejectHostClosed  = "房主已關閉房間"
 	RejectHostLost    = "房主已離開"
+	LANHostFailed     = "無法建立房間（埠 42043 可能被占用）"
 	// Guest lobby hints: Esc leaves the room instead of going back.
 	HintGuestCard   = HintPickChar + "　↑↓ 移動　ESC 離開房間"
 	HintGuestButton = "空白鍵 確認　↑↓ 移動　ESC 離開房間"
