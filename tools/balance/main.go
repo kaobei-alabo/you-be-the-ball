@@ -2,7 +2,7 @@
 // inner (employee) win rate, how many survive, and whether outfielders throw
 // independently or in lockstep. Use it to tune sim/ai constants:
 //
-//	go run ./tools/balance -games 200 -employees 13
+//	go run ./tools/balance -games 200 -employees 13 -speed 6 -slowdown 1
 package main
 
 import (
@@ -32,10 +32,18 @@ type stats struct {
 func main() {
 	games := flag.Int("games", 100, "matches to play")
 	employees := flag.Int("employees", 13, "employees besides the boss")
+	def := sim.DefaultRules()
+	speed := flag.Float64("speed", def.BallSpeed, "Rules.BallSpeed")
+	slowdown := flag.Float64("slowdown", def.BallSlowdown, "Rules.BallSlowdown")
 	flag.Parse()
+	rules := sim.Rules{BallSpeed: *speed, BallSlowdown: *slowdown}
+	if err := rules.Validate(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
 	var st stats
 	for seed := 1; seed <= *games; seed++ {
-		if err := play(uint64(seed), *employees, &st); err != nil {
+		if err := play(uint64(seed), *employees, rules, &st); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -43,12 +51,12 @@ func main() {
 	report(st)
 }
 
-func play(seed uint64, employees int, st *stats) error {
+func play(seed uint64, employees int, rules sim.Rules, st *stats) error {
 	roles := []sim.Role{sim.RoleBoss}
 	for i := 0; i < employees; i++ {
 		roles = append(roles, sim.RoleEmployee)
 	}
-	s, err := sim.New(sim.Setup{Seed: seed, Roles: roles, P1: 1})
+	s, err := sim.New(sim.Setup{Seed: seed, Roles: roles, P1: 1, Rules: rules})
 	if err != nil {
 		return err
 	}
