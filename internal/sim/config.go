@@ -12,7 +12,7 @@ const (
 
 	CountdownTicks = 3 * TPS      // [3.2] 3-2-1 before play resumes
 	HitStopTicks   = TPS / 5      // [6.1] 0.2 s freeze on hit
-	CinematicTicks = TPS * 5 / 2  // [6.2] 2.5 s dog cinematic
+	CinematicTicks = TPS * 9 / 2  // [15.5] 4.5 s: 3 s full-screen + 1.5 s carry
 	WindUpTicks    = TPS * 3 / 10 // [5.2] 0.3 s aim telegraph before launch
 	RecoverTicks   = TPS / 2      // [5.3] 0.5 s stun after landing/respawn
 
