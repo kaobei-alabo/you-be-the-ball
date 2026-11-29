@@ -25,7 +25,7 @@ const (
 //
 // ThemeMenu is pokesurvivor's calm "village". ThemeMatch is "forest": D minor
 // at 122 bpm with a driving bass/kick/snare/hat groove and a 16-bar (about
-// 31 s) loop that repeats ~4 times in a 135 s match; it is energetic and
+// 31 s) loop that repeats about once or twice in a 45 s match; it is energetic and
 // slightly tense without the manic 164 bpm of "rift" or the short 8-bar
 // "volcano" loop that would grate over a whole match.
 var themeSong = map[Theme]string{

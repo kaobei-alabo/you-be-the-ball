@@ -5,9 +5,9 @@ const (
 	TPS = 60 // simulation ticks per second
 
 	TotalDays     = 45 // [3.3] deadline counts down from this
-	SecondsPerDay = 3  // [3.3] one in-game day lasts this many seconds
+	SecondsPerDay = 1  // [3.3] one in-game day lasts this many seconds
 	TicksPerDay   = SecondsPerDay * TPS
-	GameTicks     = TotalDays * TicksPerDay // 135 s of Playing time
+	GameTicks     = TotalDays * TicksPerDay // 45 s of Playing time
 	WarningDays   = 5                       // [8.1] timer turns red at or below
 
 	CountdownTicks = 3 * TPS      // [3.2] 3-2-1 before play resumes
