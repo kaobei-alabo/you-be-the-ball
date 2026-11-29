@@ -1,0 +1,74 @@
+package render
+
+import (
+	"github.com/hajimehoshi/ebiten/v2"
+
+	"you-be-the-ball-cpn/internal/art"
+	"you-be-the-ball-cpn/internal/roster"
+	"you-be-the-ball-cpn/internal/scene"
+	"you-be-the-ball-cpn/internal/sim"
+	"you-be-the-ball-cpn/internal/view"
+)
+
+// Backdrop opacity under menus and the results panel.
+const (
+	menuBackdrop    = 0.6
+	resultsBackdrop = 0.82
+)
+
+// Renderer paints a View onto the 480×270 logical screen.
+type Renderer struct {
+	Art   *art.Art
+	Chars []roster.Character
+}
+
+// View is everything one frame needs. State is meaningless on the title
+// screen.
+type View struct {
+	Flow  scene.Flow
+	State sim.State
+	Fx    view.Fx
+}
+
+// Draw paints one frame.
+func (r *Renderer) Draw(dst *ebiten.Image, v View) {
+	switch v.Flow.Scene {
+	case scene.SceneTitle:
+		dst.DrawImage(r.Art.Court, nil)
+		overlay(dst, menuBackdrop)
+		r.drawTitle(dst, v.Flow)
+	case scene.ScenePlay:
+		r.drawWorld(dst, v)
+	case scene.ScenePause:
+		r.drawWorld(dst, v)
+		overlay(dst, menuBackdrop)
+		r.drawPause(dst, v.Flow)
+	case scene.SceneResults:
+		r.drawWorld(dst, v)
+		overlay(dst, resultsBackdrop)
+		r.drawResults(dst, v)
+	}
+}
+
+// drawWorld paints the court, actors, HUD, roster and the phase overlays.
+func (r *Renderer) drawWorld(dst *ebiten.Image, v View) {
+	s := v.State
+	dst.DrawImage(r.Art.Court, nil)
+	skip := sim.ActorID(-1)
+	if s.Phase == sim.PhaseCinematic {
+		skip = s.LastHit.Victim
+	}
+	r.drawActors(dst, s, skip)
+	r.drawHUD(dst, s)
+	r.drawRoster(dst, s)
+	switch s.Phase {
+	case sim.PhaseCountdown:
+		r.drawCountdown(dst, s)
+	case sim.PhaseHitStop:
+		r.drawImpact(dst, v)
+	case sim.PhaseCinematic:
+		r.drawCinematic(dst, v)
+	case sim.PhasePlaying:
+		r.drawGo(dst, v.Fx)
+	}
+}

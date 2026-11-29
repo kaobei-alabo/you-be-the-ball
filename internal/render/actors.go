@@ -1,0 +1,120 @@
+package render
+
+import (
+	"math"
+
+	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/vector"
+
+	"github.com/hajimehoshi/ebiten/v2/text/v2"
+	"you-be-the-ball-cpn/internal/art"
+	"you-be-the-ball-cpn/internal/sim"
+	"you-be-the-ball-cpn/internal/ui"
+
+	"you-be-the-ball-cpn/internal/view"
+)
+
+// Animation and effect constants.
+const (
+	walkFrameTicks   = 8    // ticks per walk frame
+	recoverFlashTick = 4    // ticks per flash phase while stunned
+	recoverAlpha     = 0.45 // opacity on the "off" flash phase
+	aimLineWidth     = 2.0
+	aimDashLen       = 6.0
+	aimGapLen        = 4.0
+	labelRaise       = 3.0 // px between the sprite top and the P1 label
+)
+
+// feetY is the screen Y of an actor's feet: sprites are bottom-anchored.
+func feetY(a sim.Actor) float64 { return a.Pos.Y + sim.BodyRadius }
+
+// drawActors paints telegraphs, then every actor back to front. skip is an
+// actor drawn elsewhere (the cinematic victim); pass -1 for none.
+func (r *Renderer) drawActors(dst *ebiten.Image, s sim.State, skip sim.ActorID) {
+	for _, a := range s.Actors {
+		if a.Act == sim.ActWindUp {
+			drawAimLine(dst, a)
+		}
+	}
+	for _, id := range view.DrawOrder(s.Actors) {
+		if id == skip {
+			continue
+		}
+		r.drawActor(dst, s, id)
+	}
+}
+
+func (r *Renderer) drawActor(dst *ebiten.Image, s sim.State, id sim.ActorID) {
+	a := s.Actors[id]
+	sprites := r.Art.Characters[id]
+	if a.Act == sim.ActFlying {
+		drawBall(dst, sprites.Ball, a)
+	} else {
+		img := pickFrame(sprites, a, s)
+		op := &ebiten.DrawImageOptions{}
+		b := img.Bounds()
+		op.GeoM.Translate(a.Pos.X-float64(b.Dx())/2, feetY(a)-float64(b.Dy()))
+		if a.Act == sim.ActRecover && (a.ActTicks/recoverFlashTick)%2 == 1 {
+			op.ColorScale.ScaleAlpha(recoverAlpha)
+		}
+		dst.DrawImage(img, op)
+	}
+	if id == s.P1 {
+		r.drawP1Label(dst, a)
+	}
+}
+
+// pickFrame chooses idle or a walk frame. Walking only animates while the
+// clock runs (countdown and play), so hit-stop freezes everyone.
+func pickFrame(c art.Character, a sim.Actor, s sim.State) *ebiten.Image {
+	face := view.Facing4For(a.Facing)
+	clockRuns := s.Phase == sim.PhaseCountdown || s.Phase == sim.PhasePlaying
+	if frames := c.Walk[face]; a.Moving && clockRuns && len(frames) > 0 {
+		return frames[(s.Tick/walkFrameTicks)%len(frames)]
+	}
+	return c.Idle[face]
+}
+
+// drawBall paints the flying pose rotated to the velocity, head first.
+func drawBall(dst *ebiten.Image, img *ebiten.Image, a sim.Actor) {
+	angle := math.Atan2(a.Facing.Vec().Y, a.Facing.Vec().X)
+	if a.Vel.Len() > 0 {
+		angle = math.Atan2(a.Vel.Y, a.Vel.X)
+	}
+	b := img.Bounds()
+	op := &ebiten.DrawImageOptions{}
+	op.GeoM.Translate(-float64(b.Dx())/2, -float64(b.Dy())/2)
+	op.GeoM.Rotate(angle)
+	op.GeoM.Translate(a.Pos.X, a.Pos.Y)
+	dst.DrawImage(img, op)
+}
+
+// drawAimLine paints the wind-up telegraph across the inner court [spec 5.2].
+func drawAimLine(dst *ebiten.Image, a sim.Actor) {
+	dir := a.Facing.Vec()
+	end := view.RayExit(sim.Court.Inner, a.Pos, dir)
+	total := end.Sub(a.Pos).Len()
+	alpha := 0.5 + 0.5*float64((a.ActTicks/recoverFlashTick+1)%2)
+	col := colAimLine
+	col.A = uint8(alpha * 0xff)
+	for d := 0.0; d < total; d += aimDashLen + aimGapLen {
+		p0 := a.Pos.Add(dir.Scale(d))
+		p1 := a.Pos.Add(dir.Scale(math.Min(d+aimDashLen, total)))
+		vector.StrokeLine(dst, float32(p0.X), float32(p0.Y), float32(p1.X), float32(p1.Y), aimLineWidth, col, false)
+	}
+}
+
+// drawP1Label paints 「P1」 above the player's head.
+func (r *Renderer) drawP1Label(dst *ebiten.Image, a sim.Actor) {
+	h := float64(art.CharH)
+	if a.Act == sim.ActFlying {
+		h = float64(art.CharW)
+	}
+	y := feetY(a) - h - float64(textLineHeight(r.Art.Font)) - labelRaise
+	drawShadowed(dst, r.Art.Font, ui.LabelP1, a.Pos.X, y, style(colGold))
+}
+
+func textLineHeight(face text.Face) int {
+	m := face.Metrics()
+	return int(math.Ceil(m.HAscent + m.HDescent))
+}
