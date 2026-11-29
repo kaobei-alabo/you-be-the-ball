@@ -22,6 +22,8 @@ type match struct {
 	ctrls []control.Controller
 	fx    view.Fx
 	step  stepFunc
+	// cast is who plays whom: Chars and Players per ActorID (lobby.Match).
+	cast lobby.Match
 }
 
 // matchChars resolves the lobby's character ids against the roster, in
@@ -43,7 +45,8 @@ func matchChars(all []roster.Character, ids []string) ([]roster.Character, error
 }
 
 // newMatch starts the game the lobby decided on: the local host's actor is
-// the keyboard player, everyone else is an AI.
+// the keyboard player, every LAN guest's actor follows that guest's keys
+// (see remote), everyone else is an AI.
 func newMatch(all []roster.Character, seed uint64, lm lobby.Match) (match, error) {
 	chars, err := matchChars(all, lm.Chars)
 	if err != nil {
@@ -59,13 +62,21 @@ func newMatch(all []roster.Character, seed uint64, lm lobby.Match) (match, error
 	}
 	ctrls := make([]control.Controller, len(chars))
 	for i := range ctrls {
-		if sim.ActorID(i) == st.P1 {
+		switch {
+		case sim.ActorID(i) == st.P1:
 			ctrls[i] = control.Keyboard{}
-		} else {
-			ctrls[i] = ai.New(sim.ActorID(i), seed+uint64(i)+1)
+		case lm.Players[i] != 0:
+			ctrls[i] = &remote{}
+		default:
+			ctrls[i] = aiFor(sim.ActorID(i), seed)
 		}
 	}
-	return match{state: st, ctrls: ctrls, step: sim.Step}, nil
+	return match{state: st, ctrls: ctrls, step: sim.Step, cast: lm}, nil
+}
+
+// aiFor is the computer player of actor id, seeded per actor.
+func aiFor(id sim.ActorID, seed uint64) control.Controller {
+	return ai.New(id, seed+uint64(id)+1)
 }
 
 // advance runs one tick and returns the new match plus the events it
