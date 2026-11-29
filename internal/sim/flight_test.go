@@ -45,28 +45,33 @@ func TestWindUpThenLaunch(t *testing.T) {
 }
 
 func TestFlightOutcomes(t *testing.T) {
+	// Positions derive from Court (left / middle-gap / right thirds) so the
+	// cases stay meaningful when the layout is rescaled.
+	in := Court.Inner
+	leftX, midX, rightX := in.X+Court.Third/2, in.Center().X, in.Right()-Court.Third/2
+	cy := in.Center().Y
 	tests := []struct {
 		name     string
 		ball     Actor
 		want     Event
 		wantSide Side
 	}{
-		{"lands on the far side", ball(SideLeft, Vec{400, 100}, Vec{1, 0}, true),
+		{"lands on the far side", ball(SideLeft, Vec{midX, cy}, Vec{1, 0}, true),
 			EvLand{Actor: 0, Side: SideRight}, SideRight},
-		{"lands back on own side", ball(SideLeft, Vec{60, 100}, Vec{-1, 0}, true),
+		{"lands back on own side", ball(SideLeft, Vec{in.X + 12, cy}, Vec{-1, 0}, true),
 			EvLand{Actor: 0, Side: SideLeft}, SideLeft},
-		{"lands via top edge in a side third", ball(SideRight, Vec{420, 60}, Vec{0, -1}, true),
+		{"lands via top edge in a side third", ball(SideRight, Vec{rightX, in.Y + 4}, Vec{0, -1}, true),
 			EvLand{Actor: 0, Side: SideRight}, SideRight},
-		{"out of bounds respawns on the other side", ball(SideLeft, Vec{240, 180}, Vec{0, 1}, true),
+		{"out of bounds respawns on the other side", ball(SideLeft, Vec{midX, in.Bottom() - 4}, Vec{0, 1}, true),
 			EvOutOfBounds{Actor: 0, Respawn: SideRight}, SideRight},
-		{"out of bounds from right respawns left", ball(SideRight, Vec{240, 60}, Vec{0, -1}, true),
+		{"out of bounds from right respawns left", ball(SideRight, Vec{midX, in.Y + 4}, Vec{0, -1}, true),
 			EvOutOfBounds{Actor: 0, Respawn: SideLeft}, SideLeft},
-		{"ball that never enters is out of bounds", ball(SideLeft, Vec{20, 30}, Vec{-1, -1}, false),
+		{"ball that never enters is out of bounds", ball(SideLeft, Vec{in.X - bandW + 4, in.Y - bandW + 2}, Vec{-1, -1}, false),
 			EvOutOfBounds{Actor: 0, Respawn: SideRight}, SideRight},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := playing(tt.ball, emp(240, 120))
+			s := playing(tt.ball, emp(leftX, cy)) // bystander off every path
 			s, e, _ := runUntil(t, s, Frame{}, 300, func(e Event) bool {
 				return isType[EvLand](e) || isType[EvOutOfBounds](e) || isType[EvHit](e)
 			})
@@ -109,12 +114,16 @@ func TestBallMissesEmployeeOutOfLine(t *testing.T) {
 
 func TestBossAndBallsAreNeverHit(t *testing.T) {
 	// Two balls cross each other and fly over the boss on the right end line.
+	// Positions derive from Court so the test survives layout changes: ball
+	// 2 drops through the right third, where the bottom edge is outfield.
+	in := Court.Inner
 	p := Court.Out[SideRight].Path
-	boss := outerAt(RoleBoss, SideRight, p.Nearest(Vec{452, 100}))
+	boss := outerAt(RoleBoss, SideRight, p.Nearest(Vec{in.Right() + bandW/2, in.Center().Y}))
+	crossX := in.Right() - Court.Third/2
 	s := playing(
 		boss,
-		ball(SideLeft, Vec{300, 100}, Vec{1, 0}, true),
-		ball(SideLeft, Vec{348, 52}, Vec{0, 1}, true),
+		ball(SideLeft, Vec{crossX - Court.Third/2, in.Center().Y}, Vec{1, 0}, true),
+		ball(SideLeft, Vec{crossX, in.Y + 1}, Vec{0, 1}, true),
 	)
 	s, evs := run(s, 60, Frame{})
 	if n := countType[EvHit](evs); n != 0 {

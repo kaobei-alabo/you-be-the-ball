@@ -4,18 +4,20 @@ import "math"
 
 // Screen and court dimensions in logical pixels [spec 4.1].
 const (
-	// 384×216 art pixels: the same pixel size as pokesurvivor (768 world
-	// px wide at 2 world px per art pixel), so the art reads as chunky.
-	ScreenW = 384
-	ScreenH = 216
+	// 768×432 art pixels [spec 16]: the court keeps pokesurvivor's
+	// proportions (characters and court take the same share of the screen
+	// as at 384×216) but with twice the pixel density, for Gather-Town-like
+	// detail. Every length below is exactly 2× the 384×216 layout.
+	ScreenW = 768
+	ScreenH = 432
 
-	hudH    = 14  // top HUD strip (deadline)
-	rosterH = 40  // bottom roster strip (portrait + name + tag)
-	bandW   = 16  // thickness of an outfield desk band = one 16 px tile
-	courtX0 = 8   // outer-left edge of the court
-	courtY0 = 16  // outer-top edge of the court
-	courtX1 = 376 // outer-right edge of the court
-	courtY1 = 174 // outer-bottom edge of the court
+	hudH    = 28  // top HUD strip (deadline)
+	rosterH = 80  // bottom roster strip (portrait + name + tag)
+	bandW   = 32  // thickness of an outfield desk band = one 32 px tile
+	courtX0 = 16  // outer-left edge of the court
+	courtY0 = 32  // outer-top edge of the court
+	courtX1 = 752 // outer-right edge of the court
+	courtY1 = 348 // outer-bottom edge of the court
 )
 
 // Side identifies the left or right outfield.
