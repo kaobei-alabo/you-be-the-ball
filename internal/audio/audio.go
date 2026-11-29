@@ -3,6 +3,16 @@
 // (PolyForm Noncommercial — see CREDITS.md); there are no audio files.
 package audio
 
+import (
+	"fmt"
+	"sync"
+	"time"
+
+	ebaudio "github.com/hajimehoshi/ebiten/v2/audio"
+
+	"you-be-the-ball-cpn/internal/audio/synth"
+)
+
 // Sound names a sound effect. The comment gives the pokesurvivor effect it
 // is ported from.
 type Sound int
@@ -23,18 +33,106 @@ const (
 	soundCount
 )
 
-// Player plays sound effects.
-type Player struct{}
+const (
+	// masterVolume scales every effect (0..1).
+	masterVolume = 0.8
+	// minGap is the minimum time between two plays of the same sound.
+	minGap = 40 * time.Millisecond
+	// noiseSeed makes the pre-rendered noise deterministic.
+	noiseSeed = 1
+)
 
-// New creates the audio player.
-//
-// TODO(agent-audio): create the ebiten audio context, pre-render every
-// Sound to PCM with the ported synth, and return any setup error.
-func New() (*Player, error) {
-	return &Player{}, nil
+var recipes = map[Sound]synth.Recipe{
+	SoundCountdown: synth.Select,
+	SoundGo:        synth.Confirm,
+	SoundLaunch:    synth.Ball,
+	SoundHit:       synth.Hurt,
+	SoundDog:       synth.Boss,
+	SoundLand:      synth.Shake,
+	SoundWin:       synth.LevelUp,
+	SoundLose:      synth.GameOver,
+	SoundMenuMove:  synth.Click,
+	SoundMenuOK:    synth.Confirm,
+	SoundMenuBack:  synth.Back,
+	SoundPause:     synth.Pause,
 }
 
-// Play starts s without blocking. Unknown sounds are ignored.
-//
-// TODO(agent-audio): play the pre-rendered buffer; rate-limit repeats.
-func (p *Player) Play(s Sound) {}
+// renderAll pre-renders every sound to 16-bit stereo LE PCM.
+func renderAll() [soundCount][]byte {
+	var out [soundCount][]byte
+	for s, r := range recipes {
+		out[s] = synth.PCM(synth.Render(r, noiseSeed))
+	}
+	return out
+}
+
+// limiter drops repeats of the same sound that arrive too quickly.
+type limiter struct {
+	gap  time.Duration
+	last [soundCount]time.Time
+}
+
+func newLimiter(gap time.Duration) *limiter { return &limiter{gap: gap} }
+
+// allow reports whether s may play at now, recording it if so.
+func (l *limiter) allow(s Sound, now time.Time) bool {
+	if s < 0 || s >= soundCount {
+		return false
+	}
+	if !l.last[s].IsZero() && now.Sub(l.last[s]) < l.gap {
+		return false
+	}
+	l.last[s] = now
+	return true
+}
+
+var (
+	ctxOnce sync.Once
+	ctx     *ebaudio.Context
+)
+
+// sharedContext returns the process-wide audio context (ebiten allows one).
+func sharedContext() *ebaudio.Context {
+	ctxOnce.Do(func() { ctx = ebaudio.NewContext(synth.SampleRate) })
+	return ctx
+}
+
+// Player plays sound effects.
+type Player struct {
+	ctx  *ebaudio.Context
+	bufs [soundCount][]byte
+	mu   sync.Mutex
+	lim  *limiter
+}
+
+// New creates the audio player and pre-renders every sound.
+func New() (*Player, error) {
+	c := sharedContext()
+	if c.SampleRate() != synth.SampleRate {
+		return nil, fmt.Errorf("audio: context sample rate %d, want %d", c.SampleRate(), synth.SampleRate)
+	}
+	p := &Player{ctx: c, bufs: renderAll(), lim: newLimiter(minGap)}
+	for s := Sound(0); s < soundCount; s++ {
+		if len(p.bufs[s]) == 0 {
+			return nil, fmt.Errorf("audio: no samples rendered for sound %d", s)
+		}
+	}
+	return p, nil
+}
+
+// Play starts s without blocking. Unknown sounds are ignored, as are repeats
+// of the same sound within 40 ms.
+func (p *Player) Play(s Sound) {
+	if p == nil || p.ctx == nil || s < 0 || s >= soundCount {
+		return
+	}
+	p.mu.Lock()
+	ok := p.lim.allow(s, time.Now())
+	p.mu.Unlock()
+	if !ok {
+		return
+	}
+	pl := p.ctx.NewPlayerFromBytes(p.bufs[s])
+	pl.SetVolume(masterVolume)
+	pl.Play()
+}
