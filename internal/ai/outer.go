@@ -16,8 +16,7 @@ type outerMem struct {
 	hasGoal   bool
 	goal      spot
 	replanAt  int
-	waiting   bool
-	fireAt    int
+	fireAt    int // earliest tick to fire, fixed when the target is locked
 	lastFire  bool
 }
 
@@ -57,6 +56,9 @@ func (b *Brain) ensureTarget(s sim.State, me sim.Actor) (sim.Actor, bool) {
 	ang := b.rng.Range(0, 2*math.Pi)
 	rad := AimErrorPx * math.Sqrt(b.rng.Float64())
 	m.hasTarget, m.target = true, id
+	// The pause before shooting [spec 7.2] counts from the lock, so chasing a
+	// moving firing spot never restarts it.
+	m.fireAt = s.Tick + ticks(b.rng.Range(WaitMinSec, WaitMaxSec))
 	m.aimErr = sim.Vec{X: rad * math.Cos(ang), Y: rad * math.Sin(ang)}
 	return s.Actors[id], true
 }
@@ -69,7 +71,7 @@ func (b *Brain) replan(s sim.State, me, tgt sim.Actor) {
 	}
 	m.replanAt = s.Tick + ReplanTicks
 	if m.hasGoal {
-		sp, ok := evalSpot(me.Side, m.goal.s, m.goal.move, tgt, m.aimErr)
+		sp, ok := evalSpot(me.Side, m.goal.s, m.goal.move, tgt, m.aimErr, walkTicksTo(me.PathS, m.goal.s))
 		if ok && sp.perp <= AimTolerancePx*StickyFactor {
 			sp.ok = true
 			m.goal = sp
@@ -79,7 +81,7 @@ func (b *Brain) replan(s sim.State, me, tgt sim.Actor) {
 	m.goal, m.hasGoal = findSpot(me, tgt, m.aimErr)
 }
 
-// act walks to the goal, waits, then fires.
+// act walks to the goal and fires once the lock-time pause has elapsed.
 func (b *Brain) act(s sim.State, me, tgt sim.Actor) sim.Input {
 	m := &b.outer
 	if !m.hasGoal || !m.goal.ok {
@@ -90,26 +92,38 @@ func (b *Brain) act(s sim.State, me, tgt sim.Actor) sim.Input {
 	if !m.hasGoal {
 		return sim.Input{}
 	}
+	ready := s.Phase == sim.PhasePlaying && s.Tick >= m.fireAt && !me.PrevFire
+	if ready {
+		// Fire from wherever we are as soon as any key choice lines up: the
+		// planned spot drifts with a moving target and may never be reached.
+		if sp, ok := shotFromHere(me, tgt, m.aimErr); ok {
+			m.lastFire = true
+			in := sp.keys
+			in.Fire = true
+			return in
+		}
+	}
 	if diff := m.goal.s - me.PathS; math.Abs(diff) > arriveTolPx {
-		m.waiting = false
 		return walkKeys(me.Side, me.PathS, sign(diff))
 	}
-	if !m.waiting {
-		m.waiting = true
-		m.fireAt = s.Tick + ticks(b.rng.Range(WaitMinSec, WaitMaxSec))
+	if ready {
+		m.hasGoal = false // at the spot but misaligned: re-plan next tick
 	}
-	if s.Phase != sim.PhasePlaying || s.Tick < m.fireAt || me.PrevFire {
-		return sim.Input{}
+	return sim.Input{}
+}
+
+// shotFromHere returns the best-aimed key choice at the current position, if
+// one passes within FireTolerancePx of the predicted target (the same check
+// used before pressing Fire at a planned spot).
+func shotFromHere(me, tgt sim.Actor, aimErr sim.Vec) (spot, bool) {
+	best, found := spot{}, false
+	for mv := -1; mv <= 1; mv++ {
+		sp, ok := evalSpot(me.Side, me.PathS, mv, tgt, aimErr, 0)
+		if ok && sp.perp <= FireTolerancePx && (!found || sp.perp < best.perp) {
+			best, found = sp, true
+		}
 	}
-	sp, ok := evalSpot(me.Side, me.PathS, m.goal.move, tgt, m.aimErr)
-	if !ok || sp.perp > FireTolerancePx {
-		m.hasGoal, m.waiting = false, false
-		return sim.Input{}
-	}
-	m.lastFire = true
-	in := sp.keys
-	in.Fire = true
-	return in
+	return best, found
 }
 
 func sign(x float64) int {

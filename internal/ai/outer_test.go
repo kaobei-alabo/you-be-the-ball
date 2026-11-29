@@ -143,8 +143,8 @@ func TestOuterMovingTargetPrediction(t *testing.T) {
 	moving := still
 	moving.Moving, moving.Facing = true, sim.DirRight
 	from := sim.Vec{X: 40, Y: 36}
-	p0 := predictPos(still, from, sim.Vec{})
-	p1 := predictPos(moving, from, sim.Vec{})
+	p0 := predictPos(still, from, sim.Vec{}, 0)
+	p1 := predictPos(moving, from, sim.Vec{}, 0)
 	if p1.X <= p0.X {
 		t.Errorf("moving target not led: %v vs %v", p1, p0)
 	}
@@ -160,6 +160,34 @@ func TestWalkKeysAreHonouredBySim(t *testing.T) {
 					t.Fatalf("side %v s=%.0f m=%d: sim moves %d", side, s, m, mv)
 				}
 			}
+		}
+	}
+}
+
+// TestOuterFiresAtPacingTarget: a target that never stops walking must still
+// be shot at promptly. Regression for the wait timer restarting every time
+// the firing spot moved (bosses stalled 20+ s at the start of a match).
+func TestOuterFiresAtPacingTarget(t *testing.T) {
+	const limitSec = 4
+	for seed := uint64(1); seed <= 20; seed++ {
+		s, err := sim.New(sim.Setup{Seed: seed, Roles: []sim.Role{sim.RoleBoss, sim.RoleEmployee}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		boss := New(0, seed)
+		fired := false
+		for tick := 0; tick < sim.CountdownTicks+limitSec*sim.TPS && !fired; tick++ {
+			pace := sim.Input{Left: (tick/60)%2 == 0, Right: (tick/60)%2 == 1}
+			var evs []sim.Event
+			s, evs = sim.Step(s, sim.Frame{Inputs: []sim.Input{boss.Next(s), pace}})
+			for _, e := range evs {
+				if l, ok := e.(sim.EvLaunch); ok && l.Actor == 0 {
+					fired = true
+				}
+			}
+		}
+		if !fired {
+			t.Errorf("seed %d: boss did not launch within %ds of play at a pacing target", seed, limitSec)
 		}
 	}
 }
