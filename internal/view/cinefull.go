@@ -104,10 +104,10 @@ func (f CineFrame) LetterAt(i int) float64 {
 }
 
 // ThemeFor is the background music of a scene [spec 15.6]. Pause keeps the
-// match theme playing.
+// match theme playing, and so does a guest's menu (the match runs on).
 func ThemeFor(s scene.Scene) audio.Theme {
 	switch s {
-	case scene.ScenePlay, scene.ScenePause:
+	case scene.ScenePlay, scene.ScenePause, scene.SceneGuestMenu:
 		return audio.ThemeMatch
 	default:
 		return audio.ThemeMenu

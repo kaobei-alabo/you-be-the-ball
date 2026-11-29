@@ -12,19 +12,19 @@ var colRosterBG = colShadow
 
 // drawRoster paints one cell per character at the bottom [spec 8.2, 15.1].
 // Up to 14 characters get portrait, name and tag in one row; more switch to
-// the compact two-row cells (name wrapped beside the portrait, only P1
-// tagged, over the portrait foot).
-func (r *Renderer) drawRoster(dst *ebiten.Image, s sim.State) {
+// the compact two-row cells (name wrapped beside the portrait, only the
+// local player tagged, over the portrait foot). me is highlighted in gold.
+func (r *Renderer) drawRoster(dst *ebiten.Image, s sim.State, tags []Tag, me sim.ActorID) {
 	area := sim.Court.Roster
 	fillRect(dst, area.X, area.Y, area.W, area.H, colRosterBG)
 	order := view.RosterOrder(s)
 	face := r.Art.Font
 	for i, cell := range view.RosterLayout(len(order), area) {
 		id := order[i]
-		isP1 := id == s.P1
+		isMe := id == me
 		r.drawPortrait(dst, s, id, cell.Portrait)
 		nameCol := colText
-		if cell.Compact && isP1 {
+		if cell.Compact && isMe {
 			nameCol = colGold
 		}
 		for li, line := range view.NameLines(r.Chars[id].NameZH, cell) {
@@ -32,14 +32,14 @@ func (r *Renderer) drawRoster(dst *ebiten.Image, s sim.State) {
 			box.Y += float64(li) * view.FontPx
 			drawInBox(dst, face, line, box, cell.Centered, style(nameCol).scaled(textBody))
 		}
-		if !cell.ShowTag || (cell.TagP1Only && !isP1) {
+		if !cell.ShowTag || (cell.TagP1Only && !isMe) {
 			continue
 		}
 		tagCol := colDim
-		if isP1 {
+		if isMe {
 			tagCol = colGold
 		}
-		drawInBox(dst, face, view.RosterTag(s, id), cell.Tag, cell.Centered || cell.Compact, style(tagCol))
+		drawInBox(dst, face, rosterTag(s, tags, id), cell.Tag, cell.Centered || cell.Compact, style(tagCol))
 	}
 }
 

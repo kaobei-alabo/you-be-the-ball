@@ -1,6 +1,7 @@
 package render
 
 import (
+	"image/color"
 	"math"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -9,7 +10,6 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 	"github.com/kaobei-alabo/you-be-the-ball/internal/art"
 	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
-	"github.com/kaobei-alabo/you-be-the-ball/internal/ui"
 
 	"github.com/kaobei-alabo/you-be-the-ball/internal/view"
 )
@@ -28,9 +28,10 @@ const (
 // feetY is the screen Y of an actor's feet: sprites are bottom-anchored.
 func feetY(a sim.Actor) float64 { return a.Pos.Y + sim.BodyRadius }
 
-// drawActors paints telegraphs, then every actor back to front. skip is an
-// actor drawn elsewhere (the cinematic victim); pass -1 for none.
-func (r *Renderer) drawActors(dst *ebiten.Image, s sim.State, skip sim.ActorID) {
+// drawActors paints telegraphs, then every actor back to front with the
+// humans' head labels (me in gold, others white). skip is an actor drawn
+// elsewhere (the cinematic victim); pass -1 for none.
+func (r *Renderer) drawActors(dst *ebiten.Image, s sim.State, skip sim.ActorID, tags []Tag, me sim.ActorID) {
 	for _, a := range s.Actors {
 		if a.Act == sim.ActWindUp {
 			drawAimLine(dst, a)
@@ -40,11 +41,19 @@ func (r *Renderer) drawActors(dst *ebiten.Image, s sim.State, skip sim.ActorID) 
 		if id == skip {
 			continue
 		}
-		r.drawActor(dst, s, id)
+		curled := r.drawActor(dst, s, id)
+		if label, ok := tagFor(tags, id); ok {
+			col := colText
+			if id == me {
+				col = colGold
+			}
+			r.drawHeadLabel(dst, id, s.Actors[id], curled, label, col)
+		}
 	}
 }
 
-func (r *Renderer) drawActor(dst *ebiten.Image, s sim.State, id sim.ActorID) {
+// drawActor paints one actor and reports whether it was drawn curled up.
+func (r *Renderer) drawActor(dst *ebiten.Image, s sim.State, id sim.ActorID) bool {
 	a := s.Actors[id]
 	sprites := r.Art.Characters[id]
 	sx, sy, curled := 1.0, 1.0, a.Act == sim.ActFlying
@@ -66,9 +75,7 @@ func (r *Renderer) drawActor(dst *ebiten.Image, s sim.State, id sim.ActorID) {
 		}
 		dst.DrawImage(img, op)
 	}
-	if id == s.P1 {
-		r.drawP1Label(dst, id, a, curled)
-	}
+	return curled
 }
 
 // pickFrame chooses idle or a walk frame. Walking only animates while the
@@ -112,8 +119,8 @@ func drawAimLine(dst *ebiten.Image, a sim.Actor) {
 	}
 }
 
-// drawP1Label paints 「P1」 above the player's head.
-func (r *Renderer) drawP1Label(dst *ebiten.Image, id sim.ActorID, a sim.Actor, curled bool) {
+// drawHeadLabel paints a player's label (「P1」…) above its head.
+func (r *Renderer) drawHeadLabel(dst *ebiten.Image, id sim.ActorID, a sim.Actor, curled bool, label string, col color.Color) {
 	sprites := r.Art.Characters[id]
 	h := float64(sprites.Idle[art.FaceDown].Bounds().Dy())
 	x, base := a.Pos.X, feetY(a)
@@ -124,7 +131,7 @@ func (r *Renderer) drawP1Label(dst *ebiten.Image, id sim.ActorID, a sim.Actor, c
 		base = a.Pos.Y
 	}
 	y := base - h - float64(textLineHeight(r.Art.Font)) - labelRaise
-	drawShadowed(dst, r.Art.Font, ui.LabelP1, x, y, style(colGold))
+	drawShadowed(dst, r.Art.Font, label, x, y, style(col))
 }
 
 func textLineHeight(face text.Face) int {

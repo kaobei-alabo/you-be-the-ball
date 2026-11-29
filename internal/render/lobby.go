@@ -1,6 +1,7 @@
 package render
 
 import (
+	"fmt"
 	"image/color"
 	"strconv"
 
@@ -24,24 +25,42 @@ const (
 // colDisabled greys out menu entries that cannot be chosen yet.
 var colDisabled = color.RGBA{0x62, 0x68, 0x78, 0xff}
 
-// drawLobby paints the character-select room [spec 18.4].
+// drawLobby paints the character-select room [spec 18.4, 19.2]. A guest
+// sees the settings read-only and has 準備／取消準備 and 離開房間.
 func (r *Renderer) drawLobby(dst *ebiten.Image, v View) {
 	dst.DrawImage(r.Art.Court, nil)
 	overlay(dst, lobbyBackdrop)
 	cx := float64(sim.ScreenW) / 2
+	guest := v.Flow.Role == scene.RoleGuest
+	onCard := v.Flow.Cursor == scene.LobbyCard // == scene.GuestCard
 	drawShadowed(dst, r.Art.Font, ui.LobbyTitle, cx, view.LobbyTitleY, style(colGold).scaled(textHeading))
-	r.drawSeatCards(dst, v.Lobby, v.Flow.Cursor == scene.LobbyCard)
-	r.drawLobbyRows(dst, v.Lobby, v.Flow.Cursor)
-	btn := v.Flow.Cursor - scene.LobbyStart
-	if btn < 0 {
-		btn = -1
+	r.drawSeatCards(dst, v.Lobby, v.myPlayer(), onCard)
+	buttons, first, hint := []string{ui.LobbyStart, ui.LobbyBack}, scene.LobbyStart, view.LobbyHintFor(v.Flow.Cursor)
+	if guest {
+		r.drawLobbyRows(dst, v.Lobby, -1, true)
+		buttons, first, hint = []string{readyLabel(v.Lobby, v.myPlayer()), ui.LeaveRoom}, scene.GuestReady, view.GuestLobbyHintFor(v.Flow.Cursor)
+	} else {
+		r.drawLobbyRows(dst, v.Lobby, v.Flow.Cursor, false)
 	}
-	r.drawButtons(dst, []string{ui.LobbyStart, ui.LobbyBack}, btn, view.LobbyButtonY)
+	r.drawButtons(dst, buttons, max(-1, v.Flow.Cursor-first), view.LobbyButtonY)
+	if v.HostIP != "" {
+		drawShadowed(dst, r.Art.Font, fmt.Sprintf(ui.HostIPFmt, v.HostIP), view.LobbyHostIPCX, view.LobbyHostIPY, style(colGreen))
+	}
 	hintCol := colText
-	if v.Flow.Cursor == scene.LobbyCard {
+	if onCard {
 		hintCol = colGold
 	}
-	drawShadowed(dst, r.Art.Font, view.LobbyHintFor(v.Flow.Cursor), cx, view.LobbyHintY, style(hintCol))
+	drawShadowed(dst, r.Art.Font, hint, cx, view.LobbyHintY, style(hintCol))
+}
+
+// readyLabel is the guest's ready button: 準備, or 取消準備 once ready.
+func readyLabel(st lobby.State, me lobby.PlayerNo) string {
+	for _, sl := range st.Slots {
+		if sl.Player == me && sl.Ready {
+			return ui.LobbyUnready
+		}
+	}
+	return ui.LobbyReady
 }
 
 // charIndex maps a character id to its roster index (= art index).
@@ -54,11 +73,12 @@ func (r *Renderer) charIndex(id string) int {
 	return -1
 }
 
-func (r *Renderer) drawSeatCards(dst *ebiten.Image, st lobby.State, focused bool) {
+// drawSeatCards paints the seats; me's card is the framed, selectable one.
+func (r *Renderer) drawSeatCards(dst *ebiten.Image, st lobby.State, me lobby.PlayerNo, focused bool) {
 	for i, card := range view.LobbyCards(len(st.Slots)) {
 		slot := st.Slots[i]
 		rc := card.Rect
-		own := slot.Player == lobby.Host
+		own := slot.Player == me
 		fillRect(dst, rc.X, rc.Y, rc.W, rc.H, colPanel)
 		var frame color.Color = colBevelHi
 		if own {
@@ -118,7 +138,9 @@ func drawFrame(dst *ebiten.Image, rc sim.Rect, c color.Color, t float64) {
 	fillRect(dst, rc.X+rc.W-t, rc.Y, t, rc.H, c)
 }
 
-func (r *Renderer) drawLobbyRows(dst *ebiten.Image, st lobby.State, focus int) {
+// drawLobbyRows paints the setting rows; readOnly (a guest) drops the
+// arrows and keeps every row dim.
+func (r *Renderer) drawLobbyRows(dst *ebiten.Image, st lobby.State, focus int, readOnly bool) {
 	rows := [view.LobbyRowCount]struct{ label, value string }{
 		{ui.LobbyHeadCount, strconv.Itoa(st.HeadCount())},
 		{ui.LobbyDifficulty, difficultyName(lobby.DifficultyOf(st.Rules))},
@@ -135,6 +157,10 @@ func (r *Renderer) drawLobbyRows(dst *ebiten.Image, st lobby.State, focus int) {
 		drawShadowedLeft(dst, face, label, view.LobbyLabelX-textWidth(face, cursorMark), y, style(col))
 		val := textWidth(face, row.value)
 		vx := view.LobbyValueCX
+		if readOnly {
+			drawShadowed(dst, face, row.value, vx, y, style(colDim))
+			continue
+		}
 		drawShadowed(dst, face, row.value, vx, y, style(colText))
 		drawShadowed(dst, face, arrowLeft, vx-val/2-lobbyArrowGap, y, style(col))
 		drawShadowed(dst, face, arrowRight, vx+val/2+lobbyArrowGap, y, style(col))
