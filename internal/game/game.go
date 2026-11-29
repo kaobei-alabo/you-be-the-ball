@@ -12,6 +12,7 @@ import (
 
 	"you-be-the-ball-cpn/internal/art"
 	"you-be-the-ball-cpn/internal/audio"
+	"you-be-the-ball-cpn/internal/lobby"
 	"you-be-the-ball-cpn/internal/render"
 	"you-be-the-ball-cpn/internal/roster"
 	"you-be-the-ball-cpn/internal/scene"
@@ -22,12 +23,16 @@ import (
 
 // Game implements ebiten.Game.
 type Game struct {
-	chars  []roster.Character
-	sound  *audio.Player
-	rnd    *render.Renderer
-	flow   scene.Flow
-	match  match
-	seedFn func() uint64
+	chars []roster.Character
+	sound *audio.Player
+	// rnd paints matches (indexed by ActorID); lobbyRnd paints everything
+	// else and indexes art by roster position.
+	rnd      *render.Renderer
+	lobbyRnd *render.Renderer
+	lobby    lobby.State
+	flow     scene.Flow
+	match    match
+	seedFn   func() uint64
 	// settingsPath is where the volumes are saved; empty disables saving.
 	settingsPath string
 }
@@ -56,10 +61,12 @@ func New(debug string) (*Game, error) {
 	if path != "" {
 		vol = settings.Load(path)
 	}
+	base := &render.Renderer{Art: a, Chars: chars}
 	g := &Game{
 		chars:        chars,
 		sound:        snd,
-		rnd:          &render.Renderer{Art: a, Chars: chars},
+		rnd:          base,
+		lobbyRnd:     &render.Renderer{Art: a, Chars: chars},
 		flow:         scene.NewWith(vol),
 		seedFn:       func() uint64 { return uint64(time.Now().UnixNano()) },
 		settingsPath: path,
@@ -86,12 +93,22 @@ func (g *Game) Update() error {
 		g.saveSettings()
 	case scene.CmdQuit:
 		return ebiten.Termination
-	case scene.CmdNewMatch:
-		m, err := newMatch(g.chars, g.seedFn())
-		if err != nil {
+	case scene.CmdOpenLobby:
+		if err := g.openLobby(); err != nil {
 			return fmt.Errorf("game: %w", err)
 		}
-		g.match = m
+	case scene.CmdLobbyAdjust:
+		g.adjustLobbyCmd(out.Dir)
+	case scene.CmdLobbyStart:
+		if err := g.startFromLobby(); err != nil {
+			return err
+		}
+	}
+	if g.flow.Scene == scene.SceneLobby && len(g.lobby.Slots) == 0 {
+		// e.g. 再玩一次 from a debug results scene: no room exists yet
+		if err := g.openLobby(); err != nil {
+			return fmt.Errorf("game: %w", err)
+		}
 	}
 	if g.flow.Running() {
 		// Space confirms menu items too; only a press made while already
@@ -140,7 +157,11 @@ func (g *Game) playCue(c scene.Cue) {
 
 // Draw renders the current scene.
 func (g *Game) Draw(screen *ebiten.Image) {
-	g.rnd.Draw(screen, render.View{Flow: g.flow, State: g.match.state, Fx: g.match.fx})
+	r := g.rnd
+	if g.flow.Scene == scene.SceneLobby {
+		r = g.lobbyRnd
+	}
+	r.Draw(screen, render.View{Flow: g.flow, State: g.match.state, Fx: g.match.fx, Lobby: g.lobby})
 }
 
 // Layout fixes the logical resolution; ebiten scales it to the window.

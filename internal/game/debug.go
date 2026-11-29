@@ -36,6 +36,7 @@ var debugBuilders = map[string]debugBuilder{
 	"cinematic":   {scene.ScenePlay, buildCinematic},
 	"cinecarry":   {scene.ScenePlay, buildCineCarry},
 	"settings":    {scene.SceneSettings, func(*sim.State, *view.Fx) {}},
+	"lobby":       {scene.SceneLobby, func(*sim.State, *view.Fx) {}},
 	"roster20":    {scene.ScenePlay, buildHUD},
 	"results":     {scene.SceneResults, func(s *sim.State, _ *view.Fx) { buildResults(s, sim.ResultInnerWin) }},
 	"resultslose": {scene.SceneResults, func(s *sim.State, _ *view.Fx) { buildResults(s, sim.ResultOuterWin) }},

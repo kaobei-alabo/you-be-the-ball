@@ -5,6 +5,7 @@ import (
 
 	"you-be-the-ball-cpn/internal/ai"
 	"you-be-the-ball-cpn/internal/control"
+	"you-be-the-ball-cpn/internal/lobby"
 	"you-be-the-ball-cpn/internal/roster"
 	"you-be-the-ball-cpn/internal/sim"
 	"you-be-the-ball-cpn/internal/view"
@@ -23,15 +24,36 @@ type match struct {
 	step  stepFunc
 }
 
-// newMatch starts a game with the given seed: P1 is a keyboard, everyone
-// else is an AI.
-func newMatch(chars []roster.Character, seed uint64) (match, error) {
-	emps := roster.Employees(chars)
-	if len(emps) == 0 {
-		return match{}, fmt.Errorf("new match: no employees")
+// matchChars resolves the lobby's character ids against the roster, in
+// Match.Chars order (actor i plays the i-th id).
+func matchChars(all []roster.Character, ids []string) ([]roster.Character, error) {
+	byID := make(map[string]roster.Character, len(all))
+	for _, c := range all {
+		byID[c.ID] = c
 	}
-	p1 := emps[seed%uint64(len(emps))] // until the lobby picks P1 [spec 18]
-	st, err := sim.New(roster.SetupFor(chars, seed, p1, sim.DefaultRules()))
+	out := make([]roster.Character, len(ids))
+	for i, id := range ids {
+		c, ok := byID[id]
+		if !ok {
+			return nil, fmt.Errorf("match: unknown character %q", id)
+		}
+		out[i] = c
+	}
+	return out, nil
+}
+
+// newMatch starts the game the lobby decided on: the local host's actor is
+// the keyboard player, everyone else is an AI.
+func newMatch(all []roster.Character, seed uint64, lm lobby.Match) (match, error) {
+	chars, err := matchChars(all, lm.Chars)
+	if err != nil {
+		return match{}, fmt.Errorf("new match: %w", err)
+	}
+	p1, ok := lm.ActorOf(lobby.Host)
+	if !ok {
+		return match{}, fmt.Errorf("new match: the host has no seat")
+	}
+	st, err := sim.New(roster.SetupFor(chars, seed, p1, lm.Rules))
 	if err != nil {
 		return match{}, fmt.Errorf("new match: %w", err)
 	}
