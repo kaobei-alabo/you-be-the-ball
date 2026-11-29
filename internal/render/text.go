@@ -4,6 +4,7 @@ package render
 
 import (
 	"image/color"
+	"math"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
@@ -26,7 +27,7 @@ var (
 
 // fitSlack is how many pixels a name may overflow its box before it is
 // scaled down to fit.
-const fitSlack = 4
+const fitSlack = 4 * u
 
 // textStyle is how one piece of text is painted.
 type textStyle struct {
@@ -50,7 +51,7 @@ func textWidth(face text.Face, s string) float64 {
 func drawText(dst *ebiten.Image, face text.Face, s string, x, y float64, st textStyle) {
 	op := &text.DrawOptions{}
 	op.GeoM.Scale(st.scale, st.scale)
-	op.GeoM.Translate(x, y)
+	op.GeoM.Translate(math.Round(x), math.Round(y)) // whole pixels keep glyphs crisp
 	op.ColorScale.ScaleWithColor(st.col)
 	op.ColorScale.ScaleAlpha(st.alpha)
 	text.Draw(dst, s, face, op)

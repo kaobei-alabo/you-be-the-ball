@@ -12,8 +12,11 @@ const (
 	PickupAt  = 0.45 // the dog's mouth reaches the victim
 	fadeInEnd = 0.12 // screen finishes darkening
 	fadeOutAt = 0.88 // screen starts to lighten again
-	mouthDist = 12.0 // px from the dog's anchor to the carried body
 )
+
+// mouthDist is the distance from the dog's anchor to the carried body: half
+// the dog's length, so it scales with the art.
+const mouthDist = float64(art.DogW) / 2
 
 // Pose is where everything is at one moment of the cinematic. Positions of
 // Dog are the feet (bottom-centre, same Y reference as an actor's Pos).

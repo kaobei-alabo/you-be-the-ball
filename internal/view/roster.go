@@ -8,17 +8,17 @@ import (
 	"you-be-the-ball-cpn/internal/ui"
 )
 
-// Roster layout constants [spec 8.2, 15.1]. The strip is sim.Court.Roster
-// (40 px high): one row of 20×20 portraits with an 8 px name and tag under
+// Roster layout constants [spec 8.2, 16.1]. The strip is sim.Court.Roster
+// (80 px high): one row of 40×40 portraits with a 12 px name and tag under
 // each, or — above singleRowMax characters — a compact two-row grid.
 const (
 	singleRowMax = 14 // up to this many characters fit one row
-	singleMaxW   = 32 // widest single-row cell (few characters)
-	FontSmallH   = 8  // pixel height of art.Art.FontSmall
-	singlePadTop = 1  // gap above the portrait
-	singleGap    = 1  // gap between portrait, name and tag
-	compactPadX  = 1  // portrait inset in a compact cell
-	compactGapX  = 1  // portrait → name in a compact cell
+	singleMaxW   = 64 // widest single-row cell (few characters)
+	FontPx       = 12 // pixel height and CJK glyph width of art.Art.Font at 1×
+	singlePadTop = 2  // gap above the portrait
+	singleGap    = 2  // gap between portrait, name and tag
+	compactPadX  = 2  // portrait inset in a compact cell
+	compactGapX  = 2  // portrait → name in a compact cell
 	compactLines = 2  // name lines in a compact cell
 )
 
@@ -75,6 +75,11 @@ func RosterOverlays(s sim.State, id sim.ActorID) (crown, collar bool) {
 // RosterLayout places n cells inside area: one row up to 14 characters,
 // else a compact two-row grid filled left to right, top to bottom.
 func RosterLayout(n int, area sim.Rect) []Cell {
+	return RosterLayoutFor(n, area, art.PortraitW, art.PortraitH)
+}
+
+// RosterLayoutFor is RosterLayout for portraits of size pw×ph.
+func RosterLayoutFor(n int, area sim.Rect, pw, ph int) []Cell {
 	if n <= 0 {
 		return nil
 	}
@@ -92,34 +97,33 @@ func RosterLayout(n int, area sim.Rect) []Cell {
 	cells := make([]Cell, n)
 	for i := range cells {
 		r := sim.Rect{X: x0 + w*float64(i%cols), Y: area.Y + h*float64(i/cols), W: w, H: h}
-		cells[i] = layoutCell(r, rows == 1)
+		cells[i] = layoutCell(r, rows == 1, float64(pw), float64(ph))
 	}
 	return cells
 }
 
-func layoutCell(r sim.Rect, single bool) Cell {
-	pw := float64(art.PortraitW)
+func layoutCell(r sim.Rect, single bool, pw, ph float64) Cell {
 	if single {
 		y := r.Y + singlePadTop
-		nameY := y + float64(art.PortraitH) + singleGap
+		nameY := y + ph + singleGap
 		return Cell{
 			Rect:      r,
 			Portrait:  sim.Vec{X: r.X + float64(int(r.W-pw)/2), Y: y},
-			Name:      sim.Rect{X: r.X, Y: nameY, W: r.W, H: FontSmallH},
-			Tag:       sim.Rect{X: r.X, Y: nameY + FontSmallH + singleGap, W: r.W, H: FontSmallH},
+			Name:      sim.Rect{X: r.X, Y: nameY, W: r.W, H: FontPx},
+			Tag:       sim.Rect{X: r.X, Y: nameY + FontPx + singleGap, W: r.W, H: FontPx},
 			Centered:  true,
 			NameLines: 1,
 			ShowTag:   true,
 		}
 	}
 	px := r.X + compactPadX
-	py := r.Y + float64(int(r.H-float64(art.PortraitH))/2)
+	py := r.Y + float64(int(r.H-ph)/2)
 	tx := px + pw + compactGapX
 	return Cell{
 		Rect:      r,
 		Portrait:  sim.Vec{X: px, Y: py},
-		Name:      sim.Rect{X: tx, Y: r.Y, W: r.Right() - tx, H: compactLines * FontSmallH},
-		Tag:       sim.Rect{X: px, Y: py + float64(art.PortraitH) - FontSmallH, W: pw, H: FontSmallH},
+		Name:      sim.Rect{X: tx, Y: r.Y, W: r.Right() - tx, H: compactLines * FontPx},
+		Tag:       sim.Rect{X: px, Y: py + ph - FontPx, W: pw, H: FontPx},
 		Compact:   true,
 		NameLines: compactLines,
 		ShowTag:   true,
@@ -148,7 +152,7 @@ func NameLines(name string, c Cell) []string {
 	if c.NameLines <= 1 {
 		return []string{name}
 	}
-	m := func(s string) float64 { return EstimateWidth(s, FontSmallH) }
+	m := func(s string) float64 { return EstimateWidth(s, FontPx) }
 	return WrapLines(name, c.Name.W, m)
 }
 

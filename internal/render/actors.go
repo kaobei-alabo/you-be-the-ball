@@ -19,10 +19,10 @@ const (
 	walkFrameTicks   = 8    // ticks per walk frame
 	recoverFlashTick = 4    // ticks per flash phase while stunned
 	recoverAlpha     = 0.45 // opacity on the "off" flash phase
-	aimLineWidth     = 2.0
-	aimDashLen       = 6.0
-	aimGapLen        = 4.0
-	labelRaise       = 3.0 // px between the sprite top and the P1 label
+	aimLineWidth     = 2.0 * u
+	aimDashLen       = 6.0 * u
+	aimGapLen        = 4.0 * u
+	labelRaise       = 3.0 * u // px between the sprite top and the P1 label
 )
 
 // feetY is the screen Y of an actor's feet: sprites are bottom-anchored.
@@ -100,7 +100,7 @@ func drawAimLine(dst *ebiten.Image, a sim.Actor) {
 	for d := 0.0; d < total; d += aimDashLen + aimGapLen {
 		p0 := a.Pos.Add(dir.Scale(d))
 		p1 := a.Pos.Add(dir.Scale(math.Min(d+aimDashLen, total)))
-		vector.StrokeLine(dst, float32(p0.X), float32(p0.Y), float32(p1.X), float32(p1.Y), aimLineWidth, col, false)
+		vector.StrokeLine(dst, float32(p0.X), float32(p0.Y), float32(p1.X), float32(p1.Y), float32(aimLineWidth), col, false)
 	}
 }
 
@@ -115,8 +115,8 @@ func (r *Renderer) drawP1Label(dst *ebiten.Image, id sim.ActorID, a sim.Actor) {
 		h = float64(max(b.Dx(), b.Dy())) / 2
 		base = a.Pos.Y
 	}
-	y := base - h - float64(textLineHeight(r.Art.FontSmall)) - labelRaise
-	drawShadowed(dst, r.Art.FontSmall, ui.LabelP1, x, y, style(colGold))
+	y := base - h - float64(textLineHeight(r.Art.Font)) - labelRaise
+	drawShadowed(dst, r.Art.Font, ui.LabelP1, x, y, style(colGold))
 }
 
 func textLineHeight(face text.Face) int {

@@ -18,7 +18,7 @@ func (r *Renderer) drawRoster(dst *ebiten.Image, s sim.State) {
 	area := sim.Court.Roster
 	fillRect(dst, area.X, area.Y, area.W, area.H, colRosterBG)
 	order := view.RosterOrder(s)
-	face := r.Art.FontSmall
+	face := r.Art.Font
 	for i, cell := range view.RosterLayout(len(order), area) {
 		id := order[i]
 		isP1 := id == s.P1
@@ -29,8 +29,8 @@ func (r *Renderer) drawRoster(dst *ebiten.Image, s sim.State) {
 		}
 		for li, line := range view.NameLines(r.Chars[id].NameZH, cell) {
 			box := cell.Name
-			box.Y += float64(li) * view.FontSmallH
-			drawInBox(dst, face, line, box, cell.Centered, style(nameCol))
+			box.Y += float64(li) * view.FontPx
+			drawInBox(dst, face, line, box, cell.Centered, style(nameCol).scaled(textBody))
 		}
 		if !cell.ShowTag || (cell.TagP1Only && !isP1) {
 			continue

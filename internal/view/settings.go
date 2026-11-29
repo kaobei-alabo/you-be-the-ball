@@ -1,16 +1,61 @@
 package view
 
-import "you-be-the-ball-cpn/internal/ui"
+import (
+	"math"
 
-// Settings page layout [spec 15.4] on the 384×216 screen with the 12 px font.
-const (
-	SettingsTextX    = 20.0 // left edge of the text column
-	SettingsBulletW  = 10.0 // indent of paragraph text behind the bullet
-	SettingsTextW    = 344.0
-	SettingsLineH    = 14.0
-	SettingsTopY     = 34.0 // first body line
-	SettingsMaxLines = 11   // body lines that fit above the footer
+	"you-be-the-ball-cpn/internal/sim"
+	"you-be-the-ball-cpn/internal/ui"
 )
+
+// Settings page layout [spec 15.4, 16.1] on the 768×432 screen with the
+// 12 px font drawn at 1×.
+const (
+	SettingsTextX    = 40.0 // left edge of the text column
+	SettingsBulletW  = 20.0 // indent of paragraph text behind the bullet
+	SettingsTextW    = sim.ScreenW - 2*SettingsTextX
+	SettingsLineH    = 20.0 // body line pitch
+	SettingsTopY     = 68.0 // first body line
+	SettingsFooterY  = sim.ScreenH - 36.0
+	SettingsMaxLines = 16 // whole lines between SettingsTopY and SettingsFooterY
+)
+
+// Settings menu (volume rows) layout.
+const (
+	SettingsRowY   = 92.0 // first row
+	SettingsPitch  = 40.0 // row pitch
+	SettingsLabelX = 128.0
+	SettingsBarX   = 352.0
+)
+
+// SettingsRowYs returns the top Y of each of n settings menu rows.
+func SettingsRowYs(n int) []float64 {
+	ys := make([]float64, n)
+	for i := range ys {
+		ys[i] = SettingsRowY + float64(i)*SettingsPitch
+	}
+	return ys
+}
+
+// Results screen: three equal columns between side margins.
+const (
+	ResultsMarginX = 32.0
+	ResultsGapX    = 24.0
+	ResultsCols    = 3
+	ResultsRowY    = 104.0 // first row
+	ResultsPitch   = 18.0  // body rows (1× font)
+	ResultsMaxRows = 13    // rows that fit above the buttons
+	ResultsButtonY = sim.ScreenH - 44.0
+)
+
+// ResultsColW is the width of one results column.
+func ResultsColW() float64 {
+	return math.Floor((sim.ScreenW - 2*ResultsMarginX - (ResultsCols-1)*ResultsGapX) / ResultsCols)
+}
+
+// ResultsColX is the left edge of results column idx.
+func ResultsColX(idx int) float64 {
+	return ResultsMarginX + float64(idx)*(ResultsColW()+ResultsGapX)
+}
 
 // SettingsLine is one wrapped line; Bullet marks the first line of a
 // paragraph.

@@ -15,13 +15,13 @@ import (
 // Hit-stop impact burst and cinematic constants.
 const (
 	impactSpokes   = 8
-	impactInner    = 6.0 // px, burst start radius
-	impactGrow     = 12.0
-	impactSpokeLen = 7.0
-	impactWidth    = 2.0
-	dogFrameTicks  = 4   // ticks per dog run frame
-	hintMargin     = 6.0 // px from the screen edge to the skip hint
-	hintLift       = 14.0
+	impactInner    = 6.0 * u // px, burst start radius
+	impactGrow     = 12.0 * u
+	impactSpokeLen = 7.0 * u
+	impactWidth    = 2.0 * u
+	dogFrameTicks  = 4       // ticks per dog run frame
+	hintMargin     = 6.0 * u // px from the screen edge to the skip hint
+	hintLift       = 14.0 * u
 )
 
 // victimPos is where the hit employee stood, from Fx when known.
@@ -46,7 +46,7 @@ func (r *Renderer) drawImpact(dst *ebiten.Image, v View) {
 		vector.StrokeLine(dst,
 			float32(c.X+dx*inner), float32(c.Y+dy*inner),
 			float32(c.X+dx*(inner+impactSpokeLen)), float32(c.Y+dy*(inner+impactSpokeLen)),
-			impactWidth, colGold, false)
+			float32(impactWidth), colGold, false)
 	}
 }
 

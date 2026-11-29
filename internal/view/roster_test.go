@@ -94,64 +94,71 @@ func TestRosterLayoutRows(t *testing.T) {
 	}
 }
 
+// portraitSizes covers the art's current size and the 40×40 target.
+var portraitSizes = [][2]int{{art.PortraitW, art.PortraitH}, {40, 40}}
+
 func TestRosterLayoutGeometry(t *testing.T) {
 	area := sim.Court.Roster
-	for n := 1; n <= sim.MaxActors; n++ {
-		cells := RosterLayout(n, area)
-		for i, c := range cells {
-			p := sim.Rect{X: c.Portrait.X, Y: c.Portrait.Y, W: art.PortraitW, H: art.PortraitH}
-			rects := map[string]sim.Rect{"cell": c.Rect, "portrait": p, "name": c.Name}
-			if c.ShowTag {
-				rects["tag"] = c.Tag
-			}
-			for name, r := range rects {
-				if !inside(area, r) {
-					t.Errorf("n=%d cell %d: %s %+v outside area", n, i, name, r)
+	for _, ps := range portraitSizes {
+		for n := 1; n <= sim.MaxActors; n++ {
+			cells := RosterLayoutFor(n, area, ps[0], ps[1])
+			for i, c := range cells {
+				p := sim.Rect{X: c.Portrait.X, Y: c.Portrait.Y, W: float64(ps[0]), H: float64(ps[1])}
+				rects := map[string]sim.Rect{"cell": c.Rect, "portrait": p, "name": c.Name}
+				if c.ShowTag {
+					rects["tag"] = c.Tag
 				}
-				if !inside(c.Rect, r) {
-					t.Errorf("n=%d cell %d: %s %+v outside own cell %+v", n, i, name, r, c.Rect)
+				for name, r := range rects {
+					if !inside(area, r) {
+						t.Errorf("n=%d cell %d: %s %+v outside area", n, i, name, r)
+					}
+					if !inside(c.Rect, r) {
+						t.Errorf("n=%d cell %d: %s %+v outside own cell %+v", n, i, name, r, c.Rect)
+					}
 				}
-			}
-			if overlap(p, c.Name) {
-				t.Errorf("n=%d cell %d: portrait overlaps name", n, i)
-			}
-			if c.ShowTag && !c.Compact && (overlap(p, c.Tag) || overlap(c.Name, c.Tag)) {
-				t.Errorf("n=%d cell %d: tag overlaps", n, i)
-			}
-			for j := i + 1; j < n; j++ {
-				if overlap(c.Rect, cells[j].Rect) {
-					t.Errorf("n=%d: cells %d and %d overlap", n, i, j)
+				if overlap(p, c.Name) {
+					t.Errorf("n=%d cell %d: portrait overlaps name", n, i)
+				}
+				if c.ShowTag && !c.Compact && (overlap(p, c.Tag) || overlap(c.Name, c.Tag)) {
+					t.Errorf("n=%d cell %d: tag overlaps", n, i)
+				}
+				for j := i + 1; j < n; j++ {
+					if overlap(c.Rect, cells[j].Rect) {
+						t.Errorf("n=%d: cells %d and %d overlap", n, i, j)
+					}
 				}
 			}
 		}
 	}
 }
 
-// TestRosterTextFits uses the 8 px FontSmall estimate: 8 px per CJK glyph,
-// 4 px per ASCII character.
+// TestRosterTextFits uses the real 12 px glyph width: 12 px per CJK glyph,
+// 6 px per ASCII character.
 func TestRosterTextFits(t *testing.T) {
 	names := []string{"魔塔斯", "愛麗絲", "冠軍", "美樂蒂", "安森"}
-	for n := 1; n <= sim.MaxActors; n++ {
-		for i, c := range RosterLayout(n, sim.Court.Roster) {
-			name := names[i%len(names)]
-			lines := NameLines(name, c)
-			if len(lines) > c.NameLines {
-				t.Errorf("n=%d cell %d: name %q needs %d lines, cell has %d", n, i, name, len(lines), c.NameLines)
-			}
-			if float64(c.NameLines)*FontSmallH > c.Name.H {
-				t.Errorf("n=%d cell %d: %d name lines of %d px do not fit height %v", n, i, c.NameLines, FontSmallH, c.Name.H)
-			}
-			for _, l := range lines {
-				if w := EstimateWidth(l, FontSmallH); w > c.Name.W {
-					t.Errorf("n=%d cell %d: name line %q is %v px, box %v", n, i, l, w, c.Name.W)
+	for _, ps := range portraitSizes {
+		for n := 1; n <= sim.MaxActors; n++ {
+			for i, c := range RosterLayoutFor(n, sim.Court.Roster, ps[0], ps[1]) {
+				name := names[i%len(names)]
+				lines := NameLines(name, c)
+				if len(lines) > c.NameLines {
+					t.Errorf("n=%d cell %d: name %q needs %d lines, cell has %d", n, i, name, len(lines), c.NameLines)
 				}
-			}
-			if c.ShowTag {
-				if w := EstimateWidth("NPC", FontSmallH); w > c.Tag.W {
-					t.Errorf("n=%d cell %d: tag %v px wider than box %v", n, i, w, c.Tag.W)
+				if float64(c.NameLines)*FontPx > c.Name.H {
+					t.Errorf("n=%d cell %d: %d name lines of %d px do not fit height %v", n, i, c.NameLines, FontPx, c.Name.H)
 				}
-				if c.Tag.H < FontSmallH {
-					t.Errorf("n=%d cell %d: tag box too short", n, i)
+				for _, l := range lines {
+					if w := EstimateWidth(l, FontPx); w > c.Name.W {
+						t.Errorf("n=%d cell %d: name line %q is %v px, box %v", n, i, l, w, c.Name.W)
+					}
+				}
+				if c.ShowTag {
+					if w := EstimateWidth("NPC", FontPx); w > c.Tag.W {
+						t.Errorf("n=%d cell %d: tag %v px wider than box %v", n, i, w, c.Tag.W)
+					}
+					if c.Tag.H < FontPx {
+						t.Errorf("n=%d cell %d: tag box too short", n, i)
+					}
 				}
 			}
 		}

@@ -17,7 +17,7 @@ const (
 	settingsBackdrop = 0.86
 )
 
-// Renderer paints a View onto the 384×216 logical screen.
+// Renderer paints a View onto the 768×432 logical screen.
 type Renderer struct {
 	Art   *art.Art
 	Chars []roster.Character
