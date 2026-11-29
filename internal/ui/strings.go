@@ -5,10 +5,31 @@ package ui
 // Title screen.
 const (
 	GameTitle    = "You be the ball"
-	MenuStart    = "開始"
+	MenuStart    = "開始遊戲"
+	MenuLAN      = "區域連線"
 	MenuSettings = "設定"
 	MenuQuit     = "離開"
 	MenuHint     = "方向鍵選擇　空白鍵確認"
+	ComingSoon   = "即將推出"
+)
+
+// Character-select lobby [spec 18.4].
+const (
+	LobbyTitle      = "選角大廳"
+	LobbyHeadCount  = "總人數"
+	LobbyDifficulty = "難度"
+	LobbyBallSpeed  = "球速"
+	LobbySlowdown   = "後期減速"
+	LobbyStart      = "開始遊戲"
+	LobbyBack       = "返回"
+	LobbyHint       = "上下鍵選擇　左右鍵調整　空白鍵確認　ESC 返回"
+	SeatNPC         = "電腦"
+	SeatPlayerFmt   = "P%d"
+	SeatReady       = "準備"
+	DiffEasy        = "簡單"
+	DiffNormal      = "普通"
+	DiffHard        = "困難"
+	DiffCustom      = "自訂"
 )
 
 // Pause menu.
@@ -39,7 +60,7 @@ const (
 const (
 	ResultInnerWinTitle = "撐過 Deadline！"
 	ResultOuterWinTitle = "全員被魔塔斯同化了…"
-	MenuAgain           = "再一局"
+	MenuAgain           = "再玩一次"
 	ColSurvivors        = "存活者"
 	ColTimeline         = "出局時間軸"
 	ColHits             = "擊中次數"
