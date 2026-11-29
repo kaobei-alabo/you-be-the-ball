@@ -80,7 +80,7 @@ func placeOuter(a Actor, side Side, rng *RNG) Actor {
 	a.PathS = rng.Range(0, path.Len())
 	a.Pos = path.At(a.PathS)
 	a.Facing = facingOf(path.Normal(a.PathS))
-	a.Act, a.ActTicks, a.Vel = ActIdle, 0, Vec{}
+	a.Act, a.ActTicks, a.Vel, a.Entered, a.Moving = ActIdle, 0, Vec{}, false, false
 	return a
 }
 
@@ -124,16 +124,4 @@ func facingOf(v Vec) Dir8 {
 		}
 	}
 	return best
-}
-
-// Step advances the game by one tick. It must not modify s.
-//
-// TODO(agent-sim): implement spec §3–§6 — countdown, movement & collision,
-// outfield path walking and facing, wind-up/launch/flight, the three flight
-// outcomes, hit-stop, cinematic (with skip), reassignment, deadline and
-// game over. Until then it only advances the tick counter.
-func Step(s State, f Frame) (State, []Event) {
-	next := s.Clone()
-	next.Tick++
-	return next, nil
 }
