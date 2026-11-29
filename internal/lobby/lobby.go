@@ -11,6 +11,7 @@ package lobby
 
 import (
 	"errors"
+	"fmt"
 
 	"you-be-the-ball-cpn/internal/sim"
 )
@@ -98,50 +99,215 @@ func (m Match) ActorOf(p PlayerNo) (sim.ActorID, bool) {
 // NPCs; every seat gets a distinct random character. Rules start at
 // Preset(DiffNormal). Errors on a bad Config (no chars, duplicates, boss
 // among chars) or headCount outside [MinPlayers, len(cfg.Chars)].
-func New(cfg Config, headCount int, seed uint64) (State, error) { panic("todo: lobby agent") }
+func New(cfg Config, headCount int, seed uint64) (State, error) {
+	if err := cfg.validate(); err != nil {
+		return State{}, err
+	}
+	if headCount < MinPlayers || headCount > len(cfg.Chars) {
+		return State{}, fmt.Errorf("%w: %d not in [%d, %d]", ErrHeadCount, headCount, MinPlayers, len(cfg.Chars))
+	}
+	cfg.Chars = append([]string(nil), cfg.Chars...)
+	s := State{Cfg: cfg, Rules: Preset(DiffNormal), Next: Host + 1, RNG: sim.NewRNG(seed)}
+	for range headCount {
+		s = s.appendNPC()
+	}
+	s.Slots[0].Player = Host
+	return s, nil
+}
 
 // Join seats the next guest in the first NPC seat (lowest index), keeping
 // that seat's character, and returns the guest's PlayerNo. ErrFull when
 // every seat is human.
-func Join(s State) (State, PlayerNo, error) { panic("todo: lobby agent") }
+func Join(s State) (State, PlayerNo, error) {
+	for i, sl := range s.Slots {
+		if !sl.Human() {
+			p := s.Next
+			out := s.withSlots()
+			out.Slots[i] = Slot{Player: p, Char: sl.Char}
+			out.Next++
+			return out, p, nil
+		}
+	}
+	return s, 0, ErrFull
+}
 
 // Leave turns a guest's seat back into an NPC (keeping the character).
 // ErrHostLeave for the host, ErrUnknownPlayer if p is not seated.
-func Leave(s State, p PlayerNo) (State, error) { panic("todo: lobby agent") }
+func Leave(s State, p PlayerNo) (State, error) {
+	if p == Host {
+		return s, ErrHostLeave
+	}
+	i := s.seatOf(p)
+	if i < 0 {
+		return s, ErrUnknownPlayer
+	}
+	out := s.withSlots()
+	out.Slots[i] = Slot{Char: s.Slots[i].Char}
+	return out, nil
+}
 
 // Pick gives player p character c. ErrTaken if another human has c; if an
 // NPC has c, that NPC switches to a random character nobody uses.
 // ErrUnknownChar if c is not in Cfg.Chars.
-func Pick(s State, p PlayerNo, c string) (State, error) { panic("todo: lobby agent") }
+func Pick(s State, p PlayerNo, c string) (State, error) {
+	i := s.seatOf(p)
+	if i < 0 {
+		return s, ErrUnknownPlayer
+	}
+	if indexOf(s.Cfg.Chars, c) < 0 {
+		return s, ErrUnknownChar
+	}
+	j := s.holder(c)
+	if j == i {
+		return s, nil
+	}
+	if j >= 0 && s.Slots[j].Human() {
+		return s, ErrTaken
+	}
+	out := s.withSlots()
+	out.Slots[i].Char = c
+	if j >= 0 {
+		// Clear the NPC first so the picker's freed character is a candidate
+		// and c (now the picker's) is not.
+		out.Slots[j].Char = ""
+		out.Slots[j].Char = out.randomUnused(&out.RNG)
+	}
+	return out, nil
+}
 
 // Cycle moves player p to the next (dir > 0) or previous (dir < 0)
 // character in Cfg.Chars order, wrapping, skipping characters other humans
 // hold (NPC-held ones are fine: Pick moves the NPC). For ←/→ on the card.
-func Cycle(s State, p PlayerNo, dir int) (State, error) { panic("todo: lobby agent") }
+func Cycle(s State, p PlayerNo, dir int) (State, error) {
+	i := s.seatOf(p)
+	if i < 0 {
+		return s, ErrUnknownPlayer
+	}
+	if dir == 0 {
+		return s, nil
+	}
+	step := 1
+	if dir < 0 {
+		step = -1
+	}
+	n := len(s.Cfg.Chars)
+	at := indexOf(s.Cfg.Chars, s.Slots[i].Char)
+	for k := 1; k < n; k++ {
+		c := s.Cfg.Chars[((at+step*k)%n+n)%n]
+		if h := s.holder(c); h < 0 || !s.Slots[h].Human() {
+			return Pick(s, p, c)
+		}
+	}
+	return s, nil
+}
 
 // SetReady sets a guest's readiness (a no-op for the host).
-func SetReady(s State, p PlayerNo, ready bool) (State, error) { panic("todo: lobby agent") }
+func SetReady(s State, p PlayerNo, ready bool) (State, error) {
+	i := s.seatOf(p)
+	if i < 0 {
+		return s, ErrUnknownPlayer
+	}
+	if p == Host || s.Slots[i].Ready == ready {
+		return s, nil
+	}
+	out := s.withSlots()
+	out.Slots[i].Ready = ready
+	return out, nil
+}
 
 // SetHeadCount changes the number of seats (host only). It never drops a
 // human: n must be in [max(MinPlayers, humans), len(Cfg.Chars)], else
 // ErrHeadCount. Growing appends NPC seats with random unused characters;
 // shrinking removes NPC seats from the end first.
-func SetHeadCount(s State, by PlayerNo, n int) (State, error) { panic("todo: lobby agent") }
+func SetHeadCount(s State, by PlayerNo, n int) (State, error) {
+	if by != Host {
+		return s, ErrNotHost
+	}
+	if lo, hi := s.headRange(); n < lo || n > hi {
+		return s, fmt.Errorf("%w: %d not in [%d, %d]", ErrHeadCount, n, lo, hi)
+	}
+	out := s.withSlots()
+	for out.HeadCount() < n {
+		out = out.appendNPC()
+	}
+	for out.HeadCount() > n {
+		out = out.dropLastNPC()
+	}
+	return out, nil
+}
 
 // SetRules sets the difficulty values (host only); they must pass
 // sim.Rules.Validate.
-func SetRules(s State, by PlayerNo, r sim.Rules) (State, error) { panic("todo: lobby agent") }
+func SetRules(s State, by PlayerNo, r sim.Rules) (State, error) {
+	if by != Host {
+		return s, ErrNotHost
+	}
+	if err := r.Validate(); err != nil {
+		return s, fmt.Errorf("lobby: set rules: %w", err)
+	}
+	s.Rules = r
+	return s, nil
+}
 
 // CanStart reports whether every guest is ready (the host never needs to be).
-func CanStart(s State) bool { panic("todo: lobby agent") }
+func CanStart(s State) bool {
+	for _, sl := range s.Slots {
+		if sl.Human() && sl.Player != Host && !sl.Ready {
+			return false
+		}
+	}
+	return true
+}
 
 // Start is the host's 「開始遊戲」: ErrNotHost / ErrNotReady, else the Match.
-func Start(s State, by PlayerNo) (Match, error) { panic("todo: lobby agent") }
+func Start(s State, by PlayerNo) (Match, error) {
+	if by != Host {
+		return Match{}, ErrNotHost
+	}
+	if !CanStart(s) {
+		return Match{}, ErrNotReady
+	}
+	m := Match{
+		Chars:   make([]string, 0, len(s.Slots)+1),
+		Players: make([]PlayerNo, 0, len(s.Slots)+1),
+		Rules:   s.Rules,
+	}
+	m.Chars = append(m.Chars, s.Cfg.Boss)
+	m.Players = append(m.Players, 0)
+	for _, sl := range s.Slots {
+		m.Chars = append(m.Chars, sl.Char)
+		m.Players = append(m.Players, sl.Player)
+	}
+	return m, nil
+}
 
 // Preset returns the Rules of a named difficulty; DiffNormal is
 // sim.DefaultRules(). Easy/Hard values come from tools/balance sweeps
 // [spec 18.3]. Preset(DiffCustom) returns DefaultRules().
-func Preset(d Difficulty) sim.Rules { panic("todo: lobby agent") }
+func Preset(d Difficulty) sim.Rules {
+	switch d {
+	case DiffEasy:
+		return easyRules
+	case DiffHard:
+		return hardRules
+	default:
+		return sim.DefaultRules()
+	}
+}
 
 // DifficultyOf names r's preset, or DiffCustom if it matches none.
-func DifficultyOf(r sim.Rules) Difficulty { panic("todo: lobby agent") }
+func DifficultyOf(r sim.Rules) Difficulty {
+	for _, d := range []Difficulty{DiffEasy, DiffNormal, DiffHard} {
+		if r == Preset(d) {
+			return d
+		}
+	}
+	return DiffCustom
+}
+
+// Difficulty presets [spec 18.3], chosen with tools/balance sweeps
+// (150 games, 13 employees): easy 66% inner wins, hard 17%.
+var (
+	easyRules = sim.Rules{BallSpeed: 5.0, BallSlowdown: 1.5}
+	hardRules = sim.Rules{BallSpeed: 8.0, BallSlowdown: 1.0}
+)
