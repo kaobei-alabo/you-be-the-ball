@@ -67,6 +67,7 @@ type Actor struct {
 	PrevFire bool // Fire held last tick, for press-edge detection
 	OutDay   int  // days left on the clock when hit; -1 if never hit
 	Hits     int  // employees this actor has hit as the ball
+	Entered  bool // ActFlying: the ball has been inside Court.Inner
 }
 
 // HitInfo describes the most recent hit, for the cinematic and results.
