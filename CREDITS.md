@@ -6,13 +6,18 @@
   - Author: TakWolf, Copyright (c) 2022
   - Licence: SIL Open Font License 1.1 (full text in `assets/fonts/OFL.txt`; licences of the fonts it is derived from — Ark Pixel, Cubic 11, Galmuri, BoutiqueBitmap7x7, Misaki, Miseki Bitmap — in `assets/fonts/LICENSES/`)
   - Source: https://github.com/TakWolf/fusion-pixel-font
+  - Titles use the 12px font drawn at exactly 2× (24 px, `art.TitleFace`); no other font file is involved.
 - **Character and dog sprites, crown, collar**: hand-authored pixel parts assembled by `tools/avatar` from per-character traits in `assets/characters.json` (no photo pixels are used).
-- **Office court and desks**: procedurally generated in this repo (`internal/art/courtgen`).
+- **Office court, desks, furniture and props**: procedurally generated in this repo
+  (`internal/art/courtgen`); every sprite (monitors, screens, keyboards, chairs,
+  plants, sofas, shelves…) is drawn in code here. The look is inspired by
+  Gather Town's office art (32 px tiles, soft palette); none of its tiles or
+  images are used or copied.
   The court painter follows the tile-painting technique of
   [pokesurvivor](https://github.com/JPTER78/pokesurvivor) (`js/world/tiles.js`:
-  16 px tiles, 3-tone palettes, 8-neighbour autotiling), and ports its
+  tone ramps, 8-neighbour autotiling), and ports its
   deterministic hash (`js/core/util.js`) and sprite `outline` routine to Go
-  (`internal/art/courtgen/hash.go`, `canvas.go`). No pokesurvivor images are used.
+  (`internal/art/courtgen/hash.go`, `sprite.go`). No pokesurvivor images are used.
   - Required Notice: Copyright 2026 JPTER78 (https://github.com/JPTER78/pokesurvivor)
   - Licence: [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/)
 

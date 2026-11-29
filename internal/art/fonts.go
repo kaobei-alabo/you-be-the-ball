@@ -55,3 +55,28 @@ func parseFace(raw []byte, size int) (*text.GoTextFace, error) {
 	}
 	return &text.GoTextFace{Source: src, Size: float64(size)}, nil
 }
+
+// FontTitleScale is the integer factor titles are drawn at [spec 16.1]. At
+// 768×432 the 12 px font is small for titles; drawn at exactly 2× (24 px)
+// every design pixel of the pixel font becomes a crisp 2×2 block, whereas a
+// non-integer size would blur or distort the glyphs.
+const FontTitleScale = 2
+
+// TitleFace returns the face for big titles: f at FontTitleScale× its size,
+// e.g. TitleFace(a.Font) is the 12 px font at a crisp 24 px. Draw it at
+// integer positions to keep it sharp.
+func TitleFace(f text.Face) text.Face { return ScaledFace(f, FontTitleScale) }
+
+// ScaledFace returns a copy of f at k× its size (k < 1 is treated as 1). f
+// itself is not modified, so Art.Font keeps working at its design size.
+// Only *text.GoTextFace can be resized; any other face (the bitmapfont
+// fallback when the TTF is missing) is returned unchanged.
+func ScaledFace(f text.Face, k int) text.Face {
+	g, ok := f.(*text.GoTextFace)
+	if !ok || g == nil {
+		return f
+	}
+	scaled := *g
+	scaled.Size = g.Size * float64(max(k, 1))
+	return &scaled
+}

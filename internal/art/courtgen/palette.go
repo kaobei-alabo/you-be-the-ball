@@ -2,8 +2,8 @@ package courtgen
 
 import "image/color"
 
-// Ramp is a 3-tone material palette (pokesurvivor style): light, mid, dark,
-// plus the 1 px outline that separates the material from its surroundings.
+// Ramp is a material palette: light, mid and dark tones plus the outline
+// that separates the material from its surroundings.
 type Ramp struct {
 	Light, Mid, Dark, Edge color.RGBA
 }
@@ -15,35 +15,43 @@ func rgb(v uint32) color.RGBA {
 	return color.RGBA{uint8(v >> 16), uint8(v >> 8), uint8(v), 0xff}
 }
 
-// Palettes. Exported so tests can assert on what lands where.
+// Palettes: soft, bright office colours in the spirit of Gather Town (cream
+// floor, lavender and grey-blue carpets, light wood). Exported so tests can
+// assert on what lands where.
 var (
-	// Office floor: cool grey vinyl tiles; Edge is the grout.
-	Floor      = Ramp{rgb(0xaeabbb), rgb(0xa29fb1), rgb(0x9794a8), rgb(0x84819a)}
-	FloorSpeck = rgb(0x8a879e)
+	// Office floor around the court: cream vinyl planks.
+	Floor = Ramp{rgb(0xf7eedf), rgb(0xefe3cd), rgb(0xe5d6bc), rgb(0xd4c2a4)}
 
-	// Back-wall skirting under the HUD.
-	Wall = Ramp{rgb(0x7b7398), rgb(0x544d72), rgb(0x3a3452), rgb(0x221e33)}
+	// Back wall under the HUD.
+	Wall = Ramp{rgb(0xeeebf5), rgb(0xcfcae2), rgb(0xa9a2c6), rgb(0x5d567a)}
 
-	// Desk wood: top surface ramp, front face ramp.
-	Wood     = Ramp{rgb(0xe8b478), rgb(0xd0945a), rgb(0xae7240), rgb(0x4a2a18)}
-	WoodFace = Ramp{rgb(0xa8683a), rgb(0x8a522c), rgb(0x6a3b1f), rgb(0x4a2a18)}
+	// Grey-blue checker carpet under the outfield desk pods.
+	Pod = Ramp{rgb(0xb8bed3), rgb(0xabb1c8), rgb(0x9fa5bf), rgb(0x7c829f)}
 
-	// Inner-court carpet: two tile tones (A, B), border band, tape line.
-	CarpetA      = Ramp{rgb(0x5876ae), rgb(0x4a689f), rgb(0x425d90), rgb(0x2a3e6a)}
-	CarpetB      = Ramp{rgb(0x5270a8), rgb(0x456298), rgb(0x3e5789), rgb(0x2a3e6a)}
-	CarpetBorder = Ramp{rgb(0x3c5488), rgb(0x34497a), rgb(0x2c3f6c), rgb(0x1e2c50)}
-	Tape         = Ramp{rgb(0xf4eed6), rgb(0xe2d9b8), rgb(0xb8ad88), rgb(0x1e2c50)}
+	// Desk wood: top surface ramp, front face ramp (Edge is the outline).
+	Wood     = Ramp{rgb(0xf4ddb3), rgb(0xe9ca9a), rgb(0xd7b17d), rgb(0x6e4f33)}
+	WoodFace = Ramp{rgb(0xd2a777), rgb(0xbd9060), rgb(0xa2784c), rgb(0x6e4f33)}
 
-	// The woven "M" (Magna).
-	MarkM = Ramp{rgb(0x9fc2f0), rgb(0x86aade), rgb(0x6c8fc6), rgb(0x2a3e6a)}
+	// Inner-court carpet: field, border band and cream trim line.
+	Carpet       = Ramp{rgb(0xd6d2ec), rgb(0xc8c3e3), rgb(0xbab4d9), rgb(0x9a93c4)}
+	CarpetBorder = Ramp{rgb(0xaaa3d3), rgb(0x958dc5), rgb(0x8279b3), rgb(0x5e5690)}
+	Trim         = Ramp{rgb(0xf6f1e6), rgb(0xe8e0d0), rgb(0xd8cdb8), rgb(0x5e5690)}
 
-	// Out-of-bounds hazard tape and door mat.
-	HazardY = rgb(0xf2c230)
-	HazardK = rgb(0x2a2433)
-	Mat     = Ramp{rgb(0x6a6478), rgb(0x585266), rgb(0x48435a), rgb(0x2a2433)}
+	// The "M" (Magna) inlaid in the carpet, and its pinstripe.
+	MarkM      = Ramp{rgb(0x9f98d6), rgb(0x8179c2), rgb(0x675fab), rgb(0x4a4389)}
+	MarkStripe = rgb(0xe6e2f7)
 
-	// HUD / roster panels: pokesurvivor's navy UI boxes with a bevel.
-	Panel = Ramp{rgb(0x3f63b4), rgb(0x1c2f66), rgb(0x142352), rgb(0x0b1838)}
+	// Out-of-bounds hazard tape, entrance mat and door threshold.
+	HazardY   = rgb(0xf5c842)
+	HazardK   = rgb(0x3a3442)
+	Mat       = Ramp{rgb(0x9089bc), rgb(0x716a9c), rgb(0x5d5788), rgb(0x3a3550)}
+	Threshold = Ramp{rgb(0xe2e4ec), rgb(0xc4c7d3), rgb(0x9fa3b3), rgb(0x5f6272)}
+
+	// HUD / roster panels: dark slate UI boxes with a bevel.
+	Panel = Ramp{rgb(0x575b7a), rgb(0x2e3045), rgb(0x26283a), rgb(0x14151e)}
+
+	// shadowTint is what soft shadows blend toward.
+	shadowTint = rgb(0x3b3458)
 )
 
 // DeskColours is every colour only desks use (wood, top and face).

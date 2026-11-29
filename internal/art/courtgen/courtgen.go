@@ -1,11 +1,14 @@
-// Package courtgen paints the 384×216 court background procedurally from
+// Package courtgen paints the 768×432 court background procedurally from
 // sim.Layout, so the art can never drift from the physics geometry
-// [spec 4.3, 15.3]. The technique follows pokesurvivor's js/world/tiles.js:
-// everything is painted at art resolution on a 16 px tile grid, every
-// material uses a 3-tone ramp, and solid regions (the desk runs) are
-// autotiled from their 8 neighbours (rims, front faces, rounded and inner
-// corners, drop shadows). It is plain image/color code (no ebiten) so tests
-// and preview tools can use it directly. Output is deterministic.
+// [spec 4.3, 15.3, 16.3]. The look follows Gather Town's office art (32 px
+// tiles, soft bright palette, finely detailed furniture with clean outlines
+// and 3–4-tone shading) and the technique follows pokesurvivor's
+// js/world/tiles.js: everything is painted at art resolution, materials use
+// small tone ramps, and the desk counters are autotiled from their 8
+// neighbours (outlines, seams, front faces, rounded and inner corners, soft
+// drop shadows). Every sprite is drawn here; no outside art is used. It is
+// plain image/color code (no ebiten) so tests and preview tools can use it
+// directly. Output is deterministic.
 package courtgen
 
 import (
@@ -14,7 +17,8 @@ import (
 	"you-be-the-ball-cpn/internal/sim"
 )
 
-const tile = 16
+// tile is the art grid size, the same as one desk band's thickness.
+const tile = 32
 
 // Generate renders the background for layout l at the screen size.
 func Generate(l sim.Layout) *image.RGBA {
@@ -32,8 +36,15 @@ func Generate(l sim.Layout) *image.RGBA {
 	for _, gap := range l.Gaps {
 		c.paintGap(irect(gap), inner)
 	}
+	var bands []image.Rectangle
+	for _, o := range l.Out {
+		for _, d := range o.Desks {
+			bands = append(bands, irect(d))
+		}
+	}
+	c.paintPods(bands, inner)
 	c.paintCarpet(inner)
-	c.paintDesks(l, g)
+	c.paintDesks(DeskLayout(l))
 	c.paintMargins(l)
 	c.paintPanel(irect(l.HUD))
 	c.paintPanel(irect(l.Roster))

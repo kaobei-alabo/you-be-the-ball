@@ -1,7 +1,7 @@
 // Command courtpreview writes the generated court, scaled up with
 // nearest-neighbour, to a PNG for eyeballing the art.
 //
-//	go run ./internal/art/courtgen/cmd/courtpreview [-o dist/court-preview.png] [-scale 3]
+//	go run ./internal/art/courtgen/cmd/courtpreview [-o dist/court-preview.png] [-scale 2]
 package main
 
 import (
@@ -18,7 +18,7 @@ import (
 
 func main() {
 	out := flag.String("o", "dist/court-preview.png", "output PNG path")
-	scale := flag.Int("scale", 3, "integer upscale factor")
+	scale := flag.Int("scale", 2, "integer upscale factor")
 	flag.Parse()
 	if err := run(*out, *scale); err != nil {
 		fmt.Fprintln(os.Stderr, "courtpreview:", err)

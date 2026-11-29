@@ -50,3 +50,31 @@ func TestLoadFontsSmallFallsBackToLarge(t *testing.T) {
 		t.Error("missing 8 px font should fall back to the 12 px face")
 	}
 }
+
+func TestTitleFaceIsIntegerScaledCopy(t *testing.T) {
+	big, _ := loadFonts(assets.FS)
+	title := TitleFace(big)
+	g, ok := title.(*text.GoTextFace)
+	if !ok || g.Size != FontSize*FontTitleScale {
+		t.Fatalf("TitleFace = %#v, want %d px GoTextFace", title, FontSize*FontTitleScale)
+	}
+	if big.(*text.GoTextFace).Size != FontSize {
+		t.Error("TitleFace modified the original face")
+	}
+	w1, _ := text.Measure("名單", big, 0)
+	w2, _ := text.Measure("名單", title, 0)
+	if w2 != w1*FontTitleScale {
+		t.Errorf("title width %v, want %v", w2, w1*FontTitleScale)
+	}
+}
+
+func TestScaledFaceEdgeCases(t *testing.T) {
+	big, _ := loadFonts(assets.FS)
+	if g := ScaledFace(big, 0).(*text.GoTextFace); g.Size != FontSize {
+		t.Errorf("k=0 size %v, want %d", g.Size, FontSize)
+	}
+	fallback := loadFont(fstest.MapFS{}) // bitmapfont: not resizable
+	if ScaledFace(fallback, 2) != fallback {
+		t.Error("non-GoTextFace should be returned unchanged")
+	}
+}
