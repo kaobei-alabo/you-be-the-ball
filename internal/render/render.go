@@ -4,6 +4,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 
 	"you-be-the-ball-cpn/internal/art"
+	"you-be-the-ball-cpn/internal/lobby"
 	"you-be-the-ball-cpn/internal/roster"
 	"you-be-the-ball-cpn/internal/scene"
 	"you-be-the-ball-cpn/internal/sim"
@@ -31,6 +32,8 @@ type View struct {
 	Flow  scene.Flow
 	State sim.State
 	Fx    view.Fx
+	// Lobby is the room shown on the lobby scene.
+	Lobby lobby.State
 	// Paused hides the cinematic's text so the pause panel never overlaps it.
 	Paused bool
 }
@@ -50,6 +53,8 @@ func (r *Renderer) Draw(dst *ebiten.Image, v View) {
 		dst.DrawImage(r.Art.Court, nil)
 		overlay(dst, settingsBackdrop)
 		r.drawRules(dst, v.Flow)
+	case scene.SceneLobby:
+		r.drawLobby(dst, v)
 	case scene.ScenePlay:
 		r.drawWorld(dst, v)
 	case scene.ScenePause:
