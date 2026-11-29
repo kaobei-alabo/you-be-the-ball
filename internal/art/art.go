@@ -20,12 +20,15 @@ const (
 	FaceRight
 )
 
-// Sizes of the art in pixels [spec 10]. The renderer anchors character
-// sprites at bottom-centre on sim actor positions.
+// Sizes of the art in pixels [spec 15.1]. The renderer anchors character
+// sprites at bottom-centre on sim actor positions. Crown and Collar are
+// PortraitW×PortraitH overlays drawn at the portrait's origin.
 const (
-	CharW, CharH         = 24, 32
-	DogW, DogH           = 32, 24
-	PortraitW, PortraitH = 16, 16
+	CharW, CharH         = 20, 28       // big-head chibi, 4 directions
+	BallW, BallH         = CharH, CharW // flying pose, head pointing right
+	DogW, DogH           = 24, 18       // side view, facing right
+	HeroW, HeroH         = 48, 48       // front-facing dog for the cinematic
+	PortraitW, PortraitH = 20, 20
 )
 
 // Character is one character's sprites.
@@ -33,24 +36,24 @@ type Character struct {
 	Idle     [4]*ebiten.Image   // by Facing4
 	Walk     [4][]*ebiten.Image // by Facing4, 2–3 frames each
 	Ball     *ebiten.Image      // flying pose, head pointing right; rotate to aim
-	Carried  *ebiten.Image      // held in a dog's mouth
-	Portrait *ebiten.Image      // 16×16 head for the roster
+	Carried  *ebiten.Image      // limp, held by the collar in a dog's mouth
+	Portrait *ebiten.Image      // PortraitW×PortraitH head for the roster
 }
 
 // Dog is one of the two dogs. Frames face right; flip for left.
 type Dog struct {
 	Run   []*ebiten.Image // 4 frames
 	Carry []*ebiten.Image // running while holding a character
-	Hero  *ebiten.Image   // ~48×48 front-facing pose for the full-screen cinematic [15.5]
+	Hero  *ebiten.Image   // HeroW×HeroH front-facing pose for the full-screen cinematic [15.5]
 }
 
 // Art is everything the renderer needs.
 type Art struct {
 	Characters []Character   // index = sim.ActorID = roster index
 	Dogs       [2]Dog        // [0] dog1_boss (blue tie), [1] dog2_banwan (red tie)
-	Crown      *ebiten.Image // 16×16 overlay on the boss portrait
-	Collar     *ebiten.Image // 16×16 overlay on outfield employees' portraits
-	Court      *ebiten.Image // full 480×270 background drawn from sim.Court
+	Crown      *ebiten.Image // PortraitW×PortraitH overlay on the boss portrait
+	Collar     *ebiten.Image // PortraitW×PortraitH overlay on outfield employees' portraits
+	Court      *ebiten.Image // full 384×216 background drawn from sim.Court
 	Font       text.Face     // CJK-capable pixel font, ~12 px (HUD, menus)
 	FontSmall  text.Face     // CJK-capable pixel font, ~8 px (roster names, tags)
 }

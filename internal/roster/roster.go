@@ -23,6 +23,7 @@ type Character struct {
 	Boss   bool       `json:"boss"`
 	Shirt  color.RGBA `json:"-"`
 	Photo  string     `json:"photo"` // file name under assets/raw (not embedded)
+	Look   Look       `json:"look"`  // traits for tools/avatar [spec 15.2]
 
 	ShirtHex string `json:"shirt"`
 }
@@ -54,9 +55,14 @@ func LoadFS(fsys fs.FS, name string) ([]Character, error) {
 		seen[c.ID] = true
 		shirt, err := parseHex(c.ShirtHex)
 		if err != nil {
-			return nil, fmt.Errorf("roster: %s: %w", c.ID, err)
+			return nil, fmt.Errorf("roster: %s: shirt: %w", c.ID, err)
 		}
 		c.Shirt = shirt
+		look, err := c.Look.resolve()
+		if err != nil {
+			return nil, fmt.Errorf("roster: %s: %w", c.ID, err)
+		}
+		c.Look = look
 	}
 	if _, err := sim.New(SetupFor(chars, 0)); err != nil {
 		return nil, fmt.Errorf("roster: %w", err)
@@ -77,11 +83,11 @@ func SetupFor(chars []Character, seed uint64) sim.Setup {
 
 func parseHex(s string) (color.RGBA, error) {
 	if len(s) != 7 || s[0] != '#' {
-		return color.RGBA{}, fmt.Errorf("shirt colour %q is not #rrggbb", s)
+		return color.RGBA{}, fmt.Errorf("colour %q is not #rrggbb", s)
 	}
 	v, err := strconv.ParseUint(s[1:], 16, 32)
 	if err != nil {
-		return color.RGBA{}, fmt.Errorf("shirt colour %q: %w", s, err)
+		return color.RGBA{}, fmt.Errorf("colour %q: %w", s, err)
 	}
 	return color.RGBA{uint8(v >> 16), uint8(v >> 8), uint8(v), 0xff}, nil
 }
