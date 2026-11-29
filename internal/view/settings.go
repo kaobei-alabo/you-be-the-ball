@@ -3,8 +3,8 @@ package view
 import (
 	"math"
 
-	"you-be-the-ball-cpn/internal/sim"
-	"you-be-the-ball-cpn/internal/ui"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/ui"
 )
 
 // Settings page layout [spec 15.4, 16.1] on the 768×432 screen with the

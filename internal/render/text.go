@@ -10,7 +10,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 // Palette of the UI.

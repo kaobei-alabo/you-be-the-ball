@@ -3,7 +3,7 @@ package view
 import (
 	"sort"
 
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 // GoShowTicks is how long "GO" stays on screen after the countdown.

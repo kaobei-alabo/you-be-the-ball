@@ -1,6 +1,6 @@
 package ai
 
-import "you-be-the-ball-cpn/internal/sim"
+import "github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 
 // Tunables for the single v1 difficulty [spec 7.3]. Durations are in seconds
 // and converted with ticks().

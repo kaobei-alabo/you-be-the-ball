@@ -4,7 +4,7 @@ import (
 	"math"
 	"math/rand/v2"
 
-	"you-be-the-ball-cpn/internal/audio/synth"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/audio/synth"
 )
 
 // Instruments ported (as approximations of the Web Audio graphs) from

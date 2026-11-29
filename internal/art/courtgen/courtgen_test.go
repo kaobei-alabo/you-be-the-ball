@@ -6,7 +6,7 @@ import (
 	"image/color"
 	"testing"
 
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 func set(cs ...[]color.RGBA) map[color.RGBA]bool {

@@ -3,7 +3,7 @@ package view
 import (
 	"testing"
 
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 func TestSummarize(t *testing.T) {

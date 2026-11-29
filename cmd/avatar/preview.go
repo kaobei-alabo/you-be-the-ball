@@ -6,8 +6,8 @@ import (
 	"image/draw"
 	"path/filepath"
 
-	"you-be-the-ball-cpn/internal/art/sheet"
-	"you-be-the-ball-cpn/internal/roster"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/art/sheet"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/roster"
 )
 
 // Preview layout, in art pixels before scaling.

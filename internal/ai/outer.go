@@ -3,7 +3,7 @@ package ai
 import (
 	"math"
 
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 // outerMem is what an outfield AI remembers.

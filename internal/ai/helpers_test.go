@@ -1,6 +1,6 @@
 package ai
 
-import "you-be-the-ball-cpn/internal/sim"
+import "github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 
 // inner returns an idle employee at p.
 func inner(p sim.Vec) sim.Actor {

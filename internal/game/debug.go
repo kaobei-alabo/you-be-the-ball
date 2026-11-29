@@ -5,10 +5,10 @@ import (
 	"sort"
 	"strings"
 
-	"you-be-the-ball-cpn/internal/roster"
-	"you-be-the-ball-cpn/internal/scene"
-	"you-be-the-ball-cpn/internal/sim"
-	"you-be-the-ball-cpn/internal/view"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/roster"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/scene"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/view"
 )
 
 // Debug scene tunables.

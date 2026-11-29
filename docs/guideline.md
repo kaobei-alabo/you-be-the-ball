@@ -51,7 +51,7 @@
 ## 5. 專案結構（以方案 A 為例）
 
 ```text
-cmd/game/            # 進入點：只負責組裝，不放邏輯
+cmd/dodgeball/            # 進入點：只負責組裝，不放邏輯
 internal/
   sim/               # 純遊戲邏輯：state、command、event、Apply（不碰畫面和網路）
   net/               # 接朋友的 room/session，加上即時通道

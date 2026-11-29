@@ -1,6 +1,6 @@
 package ai
 
-import "you-be-the-ball-cpn/internal/sim"
+import "github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 
 // targetWeight is spec 7.2: w = 1 / (1 + (d/R)^2). Distance 0 weighs 1,
 // R weighs 0.5, 2R weighs 0.2.

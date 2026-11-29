@@ -1,8 +1,8 @@
 package view
 
 import (
-	"you-be-the-ball-cpn/internal/art"
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/art"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 // A launched body curls into a dodgeball [spec 17.1].

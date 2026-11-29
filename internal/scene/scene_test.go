@@ -3,7 +3,7 @@ package scene
 import (
 	"testing"
 
-	"you-be-the-ball-cpn/internal/settings"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/settings"
 )
 
 func TestMenuMoveWraps(t *testing.T) {

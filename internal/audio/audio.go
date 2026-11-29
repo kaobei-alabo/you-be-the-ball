@@ -11,7 +11,7 @@ import (
 
 	ebaudio "github.com/hajimehoshi/ebiten/v2/audio"
 
-	"you-be-the-ball-cpn/internal/audio/synth"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/audio/synth"
 )
 
 // Sound names a sound effect. The comment gives the pokesurvivor effect it

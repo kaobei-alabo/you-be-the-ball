@@ -7,7 +7,7 @@ import (
 	"math"
 	"path/filepath"
 
-	"you-be-the-ball-cpn/internal/art/sheet"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/art/sheet"
 )
 
 // Hero preview mock-up of the cinematic ring (internal/render/cinefull.go),

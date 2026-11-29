@@ -3,8 +3,8 @@ package render
 import (
 	"github.com/hajimehoshi/ebiten/v2"
 
-	"you-be-the-ball-cpn/internal/sim"
-	"you-be-the-ball-cpn/internal/view"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/view"
 )
 
 // colRosterBG backs the bottom strip.

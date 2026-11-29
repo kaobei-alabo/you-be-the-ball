@@ -7,11 +7,11 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 
-	"you-be-the-ball-cpn/internal/scene"
-	"you-be-the-ball-cpn/internal/settings"
-	"you-be-the-ball-cpn/internal/sim"
-	"you-be-the-ball-cpn/internal/ui"
-	"you-be-the-ball-cpn/internal/view"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/scene"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/settings"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/ui"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/view"
 )
 
 // Menu layout constants for the 768×432 screen. Headings and menu items use

@@ -10,7 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 const (

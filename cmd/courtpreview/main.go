@@ -1,7 +1,7 @@
 // Command courtpreview writes the generated court, scaled up with
 // nearest-neighbour, to a PNG for eyeballing the art.
 //
-//	go run ./internal/art/courtgen/cmd/courtpreview [-o dist/court-preview.png] [-scale 2]
+//	go run ./cmd/courtpreview [-o dist/court-preview.png] [-scale 2]
 package main
 
 import (
@@ -12,8 +12,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"you-be-the-ball-cpn/internal/art/courtgen"
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/art/courtgen"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 func main() {

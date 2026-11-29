@@ -7,8 +7,8 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 
-	"you-be-the-ball-cpn/internal/game"
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/game"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 const windowScale = 1 // the logical screen is already 768×432

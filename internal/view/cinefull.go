@@ -3,9 +3,9 @@ package view
 import (
 	"math"
 
-	"you-be-the-ball-cpn/internal/audio"
-	"you-be-the-ball-cpn/internal/scene"
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/audio"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/scene"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 // Full-screen dog cinematic timeline [spec 15.5], ported in technique from

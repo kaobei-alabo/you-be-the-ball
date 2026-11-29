@@ -5,9 +5,9 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 
-	"you-be-the-ball-cpn/internal/sim"
-	"you-be-the-ball-cpn/internal/ui"
-	"you-be-the-ball-cpn/internal/view"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/ui"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/view"
 )
 
 // Results layout constants.

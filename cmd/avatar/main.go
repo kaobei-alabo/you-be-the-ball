@@ -3,9 +3,9 @@
 // the "look" traits in assets/characters.json [spec 15.2]. It reads no
 // photos: likeness comes from exaggerated traits, not downscaled pixels.
 //
-//	go run ./tools/avatar                          # write assets/sprites/*.png
-//	go run ./tools/avatar -preview dist/preview.png  # also write a review sheet
-//	go run ./tools/avatar -hero-preview dist/hero-preview.png  # cinematic dogs
+//	go run ./cmd/avatar                          # write assets/sprites/*.png
+//	go run ./cmd/avatar -preview dist/preview.png  # also write a review sheet
+//	go run ./cmd/avatar -hero-preview dist/hero-preview.png  # cinematic dogs
 //
 // The sprite-sheet layout is documented in internal/art/sheet.
 package main
@@ -18,8 +18,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"you-be-the-ball-cpn/internal/art/sheet"
-	"you-be-the-ball-cpn/internal/roster"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/art/sheet"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/roster"
 )
 
 func main() {

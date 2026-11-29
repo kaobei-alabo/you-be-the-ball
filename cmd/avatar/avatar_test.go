@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"you-be-the-ball-cpn/internal/art/sheet"
-	"you-be-the-ball-cpn/internal/roster"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/art/sheet"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/roster"
 )
 
 // maxFrameColours is the per-frame palette budget [spec 16.2]. At 40×56
@@ -219,13 +219,13 @@ func TestSheetsMatchLayout(t *testing.T) {
 }
 
 // TestCommittedSpritesAreUpToDate fails when parts or traits changed but
-// `go run ./tools/avatar` was not re-run.
+// `go run ./cmd/avatar` was not re-run.
 func TestCommittedSpritesAreUpToDate(t *testing.T) {
 	for name, img := range sheets(t) {
 		path := filepath.Join("..", "..", "assets", "sprites", name)
 		raw, err := os.ReadFile(path)
 		if err != nil {
-			t.Errorf("%s: %v (run go run ./tools/avatar)", name, err)
+			t.Errorf("%s: %v (run go run ./cmd/avatar)", name, err)
 			continue
 		}
 		var buf bytes.Buffer
@@ -238,7 +238,7 @@ func TestCommittedSpritesAreUpToDate(t *testing.T) {
 		}
 		fresh, _ := png.Decode(&buf)
 		if !samePixels(disk, fresh) {
-			t.Errorf("%s is stale; run go run ./tools/avatar", name)
+			t.Errorf("%s is stale; run go run ./cmd/avatar", name)
 		}
 	}
 }

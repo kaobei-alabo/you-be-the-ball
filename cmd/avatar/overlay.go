@@ -3,7 +3,7 @@ package main
 import (
 	"image"
 
-	"you-be-the-ball-cpn/internal/art/sheet"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/art/sheet"
 )
 
 // The overlays are drawn at a portrait's origin. Avatar.Portrait is the top

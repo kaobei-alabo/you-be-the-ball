@@ -10,8 +10,8 @@ import (
 	"io/fs"
 	"strconv"
 
-	"you-be-the-ball-cpn/assets"
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/assets"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 // Character is one roster entry. Index in the slice returned by Load is the
@@ -23,7 +23,7 @@ type Character struct {
 	Boss   bool       `json:"boss"`
 	Shirt  color.RGBA `json:"-"`
 	Photo  string     `json:"photo"` // file name under assets/raw (not embedded)
-	Look   Look       `json:"look"`  // traits for tools/avatar [spec 15.2]
+	Look   Look       `json:"look"`  // traits for cmd/avatar [spec 15.2]
 
 	ShirtHex string `json:"shirt"`
 }

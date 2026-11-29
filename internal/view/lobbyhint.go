@@ -1,9 +1,9 @@
 package view
 
 import (
-	"you-be-the-ball-cpn/internal/scene"
-	"you-be-the-ball-cpn/internal/sim"
-	"you-be-the-ball-cpn/internal/ui"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/scene"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/ui"
 )
 
 // PickArrowW and PickArrowH are the size of the ◀ ▶ marks on a human's

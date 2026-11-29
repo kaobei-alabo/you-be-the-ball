@@ -4,7 +4,7 @@ import (
 	"image"
 	"image/color"
 
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 // Floor props stand in the strips left and right of the court. Each is at

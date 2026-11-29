@@ -4,13 +4,13 @@ import (
 	"fmt"
 	"log"
 
-	"you-be-the-ball-cpn/internal/art"
-	"you-be-the-ball-cpn/internal/lobby"
-	"you-be-the-ball-cpn/internal/render"
-	"you-be-the-ball-cpn/internal/roster"
-	"you-be-the-ball-cpn/internal/scene"
-	"you-be-the-ball-cpn/internal/settings"
-	"you-be-the-ball-cpn/internal/view"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/art"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/lobby"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/render"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/roster"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/scene"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/settings"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/view"
 )
 
 // lobbyConfig lists the boss and every other character in roster order.

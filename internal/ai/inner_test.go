@@ -3,7 +3,7 @@ package ai
 import (
 	"testing"
 
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 func ballAt(p, v sim.Vec) sim.Actor {

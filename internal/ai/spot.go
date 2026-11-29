@@ -3,7 +3,7 @@ package ai
 import (
 	"math"
 
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 // spot is a place on the path plus the keys held when firing from it.

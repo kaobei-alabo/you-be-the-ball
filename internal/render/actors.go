@@ -7,11 +7,11 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/vector"
 
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
-	"you-be-the-ball-cpn/internal/art"
-	"you-be-the-ball-cpn/internal/sim"
-	"you-be-the-ball-cpn/internal/ui"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/art"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/ui"
 
-	"you-be-the-ball-cpn/internal/view"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/view"
 )
 
 // Animation and effect constants.

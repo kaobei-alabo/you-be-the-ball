@@ -3,7 +3,7 @@ package ai
 import (
 	"math"
 
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 // threat is a ball (flying actor) or a ball about to launch (wind-up).

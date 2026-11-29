@@ -3,7 +3,7 @@ package ai
 import (
 	"testing"
 
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 // playAIGame runs a full match with every actor AI-controlled and returns the

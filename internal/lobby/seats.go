@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 // validate rejects a Config the lobby cannot seat.

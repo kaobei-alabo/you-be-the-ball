@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 func TestNewErrors(t *testing.T) {

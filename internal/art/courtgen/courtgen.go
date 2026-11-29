@@ -14,7 +14,7 @@ package courtgen
 import (
 	"image"
 
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 // tile is the art grid size, the same as one desk band's thickness.

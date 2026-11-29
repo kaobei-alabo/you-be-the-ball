@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 func TestTargetWeightFormula(t *testing.T) {

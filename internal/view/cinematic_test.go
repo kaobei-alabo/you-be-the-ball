@@ -4,8 +4,8 @@ import (
 	"math"
 	"testing"
 
-	"you-be-the-ball-cpn/internal/art"
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/art"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 func TestCinematicProgress(t *testing.T) {

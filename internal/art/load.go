@@ -12,11 +12,11 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 
-	"you-be-the-ball-cpn/assets"
-	"you-be-the-ball-cpn/internal/art/courtgen"
-	"you-be-the-ball-cpn/internal/art/sheet"
-	"you-be-the-ball-cpn/internal/roster"
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/assets"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/art/courtgen"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/art/sheet"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/roster"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 // FontFile is the embedded CJK pixel font (Fusion Pixel 12px, Traditional

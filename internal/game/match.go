@@ -3,12 +3,12 @@ package game
 import (
 	"fmt"
 
-	"you-be-the-ball-cpn/internal/ai"
-	"you-be-the-ball-cpn/internal/control"
-	"you-be-the-ball-cpn/internal/lobby"
-	"you-be-the-ball-cpn/internal/roster"
-	"you-be-the-ball-cpn/internal/sim"
-	"you-be-the-ball-cpn/internal/view"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/ai"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/control"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/lobby"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/roster"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/view"
 )
 
 // stepFunc advances the simulation one tick. sim.Step in normal play; the

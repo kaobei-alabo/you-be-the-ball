@@ -5,7 +5,7 @@ import (
 	"math"
 	"sort"
 
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 // Kind is the material of one grid cell.

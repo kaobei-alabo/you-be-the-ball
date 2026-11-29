@@ -3,7 +3,7 @@ package main
 import (
 	"image"
 
-	"you-be-the-ball-cpn/internal/art/sheet"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/art/sheet"
 )
 
 // DogLook is what tells the two Maltese apart: the hair-tie colour on the

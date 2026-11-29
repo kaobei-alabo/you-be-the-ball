@@ -8,8 +8,8 @@ import (
 
 	ebaudio "github.com/hajimehoshi/ebiten/v2/audio"
 
-	"you-be-the-ball-cpn/internal/audio/music"
-	"you-be-the-ball-cpn/internal/audio/synth"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/audio/music"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/audio/synth"
 )
 
 const (

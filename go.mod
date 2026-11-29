@@ -1,4 +1,4 @@
-module you-be-the-ball-cpn
+module github.com/kaobei-alabo/you-be-the-ball
 
 go 1.25.5
 

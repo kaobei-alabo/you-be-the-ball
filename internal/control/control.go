@@ -6,7 +6,7 @@ package control
 import (
 	"github.com/hajimehoshi/ebiten/v2"
 
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 // Controller produces one actor's input for the coming tick.

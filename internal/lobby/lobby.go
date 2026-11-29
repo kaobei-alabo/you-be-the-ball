@@ -13,7 +13,7 @@ import (
 	"errors"
 	"fmt"
 
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 // PlayerNo is a human player's number: 1 is the host (P1), guests are 2, 3,
@@ -282,7 +282,7 @@ func Start(s State, by PlayerNo) (Match, error) {
 }
 
 // Preset returns the Rules of a named difficulty; DiffNormal is
-// sim.DefaultRules(). Easy/Hard values come from tools/balance sweeps
+// sim.DefaultRules(). Easy/Hard values come from cmd/balance sweeps
 // [spec 18.3]. Preset(DiffCustom) returns DefaultRules().
 func Preset(d Difficulty) sim.Rules {
 	switch d {
@@ -305,7 +305,7 @@ func DifficultyOf(r sim.Rules) Difficulty {
 	return DiffCustom
 }
 
-// Difficulty presets [spec 18.3], chosen with tools/balance sweeps
+// Difficulty presets [spec 18.3], chosen with cmd/balance sweeps
 // (150 games, 13 employees): easy 66% inner wins, hard 17%.
 var (
 	easyRules = sim.Rules{BallSpeed: 5.0, BallSlowdown: 1.5}

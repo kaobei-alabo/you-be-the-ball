@@ -1,6 +1,6 @@
 package ai
 
-import "you-be-the-ball-cpn/internal/sim"
+import "github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 
 // stay is the "do not move" candidate of a dodge.
 const stay = -1

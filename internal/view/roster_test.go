@@ -3,9 +3,9 @@ package view
 import (
 	"testing"
 
-	"you-be-the-ball-cpn/internal/art"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/art"
 
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 // stateWith builds a state: actor 0 is the boss, the rest employees.

@@ -3,7 +3,7 @@ package main
 import (
 	"image"
 
-	"you-be-the-ball-cpn/internal/art/sheet"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/art/sheet"
 )
 
 // Ball paints the character curled up into a dodgeball [spec 17.1]: back

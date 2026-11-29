@@ -4,7 +4,7 @@ import (
 	"image"
 	"testing"
 
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 // gridFrom builds a grid of 1×1 cells from a picture: '#' is desk, '.' floor.

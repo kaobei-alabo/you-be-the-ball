@@ -7,7 +7,7 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 
-	"you-be-the-ball-cpn/assets"
+	"github.com/kaobei-alabo/you-be-the-ball/assets"
 )
 
 func TestBothFontsEmbeddedAndParse(t *testing.T) {

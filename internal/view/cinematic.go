@@ -3,8 +3,8 @@ package view
 import (
 	"math"
 
-	"you-be-the-ball-cpn/internal/art"
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/art"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 // Cinematic timeline, as fractions of sim.CinematicTicks [spec 6.2].

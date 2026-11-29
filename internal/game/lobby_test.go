@@ -3,10 +3,10 @@ package game
 import (
 	"testing"
 
-	"you-be-the-ball-cpn/internal/lobby"
-	"you-be-the-ball-cpn/internal/roster"
-	"you-be-the-ball-cpn/internal/settings"
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/lobby"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/roster"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/settings"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 func TestLobbyConfig(t *testing.T) {

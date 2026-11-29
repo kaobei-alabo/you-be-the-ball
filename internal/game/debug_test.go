@@ -3,9 +3,9 @@ package game
 import (
 	"testing"
 
-	"you-be-the-ball-cpn/internal/roster"
-	"you-be-the-ball-cpn/internal/scene"
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/roster"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/scene"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 func TestDebugScenes(t *testing.T) {

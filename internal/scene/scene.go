@@ -3,8 +3,8 @@
 package scene
 
 import (
-	"you-be-the-ball-cpn/internal/settings"
-	"you-be-the-ball-cpn/internal/ui"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/settings"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/ui"
 )
 
 // Scene is which screen is active.

@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"you-be-the-ball-cpn/internal/lobby"
-	"you-be-the-ball-cpn/internal/sim"
-	"you-be-the-ball-cpn/internal/ui"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/lobby"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/ui"
 )
 
 // Lobby layout [spec 18.4] on the 768×432 screen: seat cards on top (one row

@@ -4,7 +4,7 @@
 // RNG so a game stays replayable.
 package ai
 
-import "you-be-the-ball-cpn/internal/sim"
+import "github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 
 // Brain controls one actor. It implements control.Controller.
 type Brain struct {

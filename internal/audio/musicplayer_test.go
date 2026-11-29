@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"you-be-the-ball-cpn/internal/audio/music"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/audio/music"
 )
 
 func newTestEngine() *musicEngine {

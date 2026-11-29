@@ -2,7 +2,7 @@
 // inner (employee) win rate, how many survive, and whether outfielders throw
 // independently or in lockstep. Use it to tune sim/ai constants:
 //
-//	go run ./tools/balance -games 200 -employees 13 -speed 6 -slowdown 1
+//	go run ./cmd/balance -games 200 -employees 13 -speed 6 -slowdown 1
 package main
 
 import (
@@ -12,8 +12,8 @@ import (
 	"os"
 	"sort"
 
-	"you-be-the-ball-cpn/internal/ai"
-	"you-be-the-ball-cpn/internal/sim"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/ai"
+	"github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 )
 
 // syncWindow is how close two throws by different outfielders must be to

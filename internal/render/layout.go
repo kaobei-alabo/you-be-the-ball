@@ -1,6 +1,6 @@
 package render
 
-import "you-be-the-ball-cpn/internal/sim"
+import "github.com/kaobei-alabo/you-be-the-ball/internal/sim"
 
 // Text scales. The pixel fonts only look crisp at whole-number scales, so
 // every size here is an integer (12 px Font at 1× for body text, 2× for
