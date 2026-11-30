@@ -194,3 +194,31 @@ func TestPlayerOfflineAtTheEndLearnsTheResult(t *testing.T) {
 		}
 	}
 }
+
+// A player that misses only the end, such as one a few milliseconds behind
+// when the host drops the log, learns it from the snapshot. It stayed in the
+// game, so its moves file must still hold the whole game: the snapshot says how
+// and at which step the game ended.
+func TestPlayerThatMissesOnlyTheEndKeepsAWholeReplay(t *testing.T) {
+	ps := play(t, room.Config{Players: 3}, fast) // production compaction
+	h := leader(t, ps...)
+	late := without(ps, h)[0]
+	moves(t, ps, "m", 6)
+	converged(t, ps, "6")
+	late.n.SetOffline(true)
+	if err := h.Finish(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range without(ps, late) {
+		waitFor(t, "an empty log", func() bool { _, _, n := span(p); return n == 0 })
+	}
+	late.n.SetOffline(false)
+	waitFor(t, "the late player learns the end", func() bool { return late.Status().Phase == room.Finished })
+	records(t, ps, "6")
+	for _, p := range ps {
+		ms, _, err := replayOf(p)
+		if err != nil || len(ms) != 7 || ms[6].Seq != 8 || ms[6].Kind != room.KindFinish {
+			t.Fatal("replay of", p.n.ID(), len(ms), err)
+		}
+	}
+}

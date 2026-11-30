@@ -307,6 +307,37 @@ func (c *cli) count(prefix string) int {
 	return n
 }
 
+// errNotHostFinish is what finish answers on a player that is not the host.
+const errNotHostFinish = "error: only the host can finish the game"
+
+// finishOnHost types finish on whichever player reports host=me. The host can
+// change between that status and the finish: these tests use 100 ms election
+// timeouts, so a heartbeat delayed by a loaded machine (or -race) moves the
+// host. Finish refuses on a player that is no longer host without changing the
+// game, so the helper looks for the host again until one finishes.
+func finishOnHost(t *testing.T, players []*cli) {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		for _, c := range players {
+			if !strings.Contains(c.do("status"), "host=me") {
+				continue
+			}
+			switch got := c.do("finish"); got {
+			case "Finished":
+				return
+			case errNotHostFinish: // the host moved since status: look again
+			default:
+				t.Fatalf("%s finish: %q", c.name, got)
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no player could finish the game as host")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
 func TestThreePlayersHostChange(t *testing.T) {
 	root := fakeHome(t)
 	fastCLI(t)
@@ -349,13 +380,7 @@ func TestThreePlayersHostChange(t *testing.T) {
 		t.Fatal("the old host is host again:", line)
 	}
 
-	host := bob
-	if !strings.Contains(bob.until("status", "phase=playing"), "host=me") {
-		host = carol
-	}
-	if got := host.do("finish"); got != "Finished" {
-		t.Fatal(got)
-	}
+	finishOnHost(t, all)
 	for _, c := range all {
 		line := c.until("status", "phase=finished", "version=5 counter=3", "record=")
 		rec := line[strings.Index(line, "record=")+len("record="):]

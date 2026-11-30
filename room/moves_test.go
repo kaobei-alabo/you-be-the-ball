@@ -229,3 +229,38 @@ func BenchmarkMovesAdd(b *testing.B) {
 		b.Fatal(err)
 	}
 }
+
+// An end learned from a snapshot is written only when it is the one step the
+// file lacks; a larger gap stays a gap, and a game still playing has no end.
+func TestAnEndFromASnapshotIsWrittenOnlyWhenNothingElseIsMissing(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		phase room.Phase
+		seq   int
+		want  int    // moves in the replay
+		kind  string // of the last move replayed
+	}{
+		{"only the finish missing", room.Finished, 5, 4, room.KindFinish},
+		{"only the expiry missing", room.Expired, 5, 4, room.KindExpire},
+		{"moves missing before the end", room.Finished, 7, 3, ""},
+		{"still playing", room.Playing, 5, 3, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			s := started(t, "host", "bob")
+			m, err := room.OpenMoves(dir, s.Setup())
+			if err != nil {
+				t.Fatal(err)
+			}
+			play(t, s, m, 1, 3) // steps 2 to 4
+			m.AddEnd(c.phase, c.seq)
+			if err := m.Close(); err != nil {
+				t.Fatal(err)
+			}
+			_, moves, err := replay(t, filepath.Join(dir, "games", s.Info().ID+".moves"))
+			if err != nil || len(moves) != c.want || moves[len(moves)-1].Kind != c.kind {
+				t.Fatal(len(moves), err)
+			}
+		})
+	}
+}
