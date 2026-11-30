@@ -121,6 +121,26 @@ func (m *Moves) Add(mv Move) {
 	m.last, m.err = mv.Seq, err
 }
 
+// AddEnd records the end of a game that this player learned from a snapshot,
+// not from the move itself: a host drops its log once the game is over, so a
+// player even slightly behind then is sent the result instead. The snapshot
+// says how the game ended (phase) and at which step (seq), so the end is
+// written when it is the only step the file lacks. With more missing, the file
+// keeps its gap and a replay reports it.
+func (m *Moves) AddEnd(phase Phase, seq int) {
+	kind := KindFinish
+	switch phase {
+	case Finished:
+	case Expired:
+		kind = KindExpire
+	default:
+		return
+	}
+	if seq == m.last+1 {
+		m.Add(Move{Seq: seq, Kind: kind})
+	}
+}
+
 // Flush hands buffered moves to the operating system.
 func (m *Moves) Flush() error {
 	if m.err == nil {

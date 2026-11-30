@@ -291,6 +291,9 @@ func (f *fsm) Restore(rc io.ReadCloser) error {
 	}
 	p.mu.Lock()
 	p.state = st
+	if info := st.Info(); p.moves != nil {
+		p.moves.AddEnd(info.Phase, info.Version) // the end this player missed, if only that
+	}
 	p.changed()
 	p.mu.Unlock()
 	if st.Info().Phase != room.Playing {
