@@ -27,8 +27,8 @@ import (
 const Version = "you-be-the-ball/turn/1"
 
 // ErrNoHost: the move could not reach the host. It may still have been
-// played; retry with the same ID to find out.
-var ErrNoHost = errors.New("turn: no host reachable")
+// played; retry with the same ID to find out. It is game.ErrNoHost.
+var ErrNoHost = game.ErrNoHost
 
 // ReasonFull refuses a guest when every seat of the roster is taken.
 const ReasonFull = play.ReasonGame + 1

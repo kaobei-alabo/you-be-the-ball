@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -76,10 +77,28 @@ func checkSetup(s Setup, g game.Game) error {
 		}
 		seen[m.Peer] = true
 	}
+	if s.Match != nil {
+		if err := s.Match.Validate(); err != nil {
+			return err
+		}
+		humans := s.Match.Humans()
+		if len(humans) != len(s.Roster) {
+			return errors.New("match seats do not match the roster")
+		}
+		for i, h := range humans {
+			if h.Peer != s.Roster[i].Peer {
+				return errors.New("match seats do not match the roster")
+			}
+		}
+	}
 	return nil
 }
 
 func cloneSetup(s Setup) Setup {
+	if s.Match != nil {
+		m := s.MatchSetup()
+		s.Match = &m
+	}
 	s.Roster = slices.Clone(s.Roster)
 	for i := range s.Roster {
 		s.Roster[i].Addrs = slices.Clone(s.Roster[i].Addrs)
@@ -92,12 +111,16 @@ func NewState(s Setup, g game.Game) (*State, error) {
 	if err := checkSetup(s, g); err != nil {
 		return nil, err
 	}
+	first, err := initial(s, g)
+	if err != nil {
+		return nil, err
+	}
 	return &State{
 		setup:    cloneSetup(s),
 		game:     g,
 		phase:    Playing,
 		version:  1,
-		state:    bytes.Clone(g.Initial()),
+		state:    first,
 		receipts: make(map[receipt]int),
 		recent:   make(map[string][]string),
 	}, nil
@@ -125,6 +148,20 @@ func (s *State) end(p Phase) int {
 	s.version++
 	s.receipts, s.recent = make(map[receipt]int), make(map[string][]string)
 	return s.version
+}
+
+// initial is the game's first state: from Start for a game.Starter, which
+// is told the seats, else from Initial.
+func initial(s Setup, g game.Game) ([]byte, error) {
+	st, ok := g.(game.Starter)
+	if !ok {
+		return bytes.Clone(g.Initial()), nil
+	}
+	first, err := st.Start(s.MatchSetup())
+	if err != nil {
+		return nil, fmt.Errorf("start the game: %w", err)
+	}
+	return bytes.Clone(first), nil
 }
 
 // Receipt is the sequence number of a command that was applied, if it is one of

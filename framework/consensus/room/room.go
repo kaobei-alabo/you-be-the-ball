@@ -8,7 +8,10 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"time"
+
+	"github.com/kaobei-alabo/you-be-the-ball/framework/game"
 )
 
 const (
@@ -61,6 +64,24 @@ type Setup struct {
 	Players          int
 	Created, Expires time.Time
 	Roster           []Member
+	// Match is what the game is told at the start: seats (computer ones
+	// too), seed and options. Its players are the Roster, in order. A room
+	// started without one tells a game.Starter the roster as seats.
+	Match *game.MatchSetup `json:",omitempty"`
+}
+
+// MatchSetup is s.Match, or the roster as seats when there is none.
+func (s Setup) MatchSetup() game.MatchSetup {
+	if s.Match != nil {
+		m := *s.Match
+		m.Seats = slices.Clone(m.Seats)
+		return m
+	}
+	m := game.MatchSetup{Game: "room"}
+	for i, r := range s.Roster {
+		m.Seats = append(m.Seats, game.Seat{ID: game.SeatID(i), Peer: r.Peer, Name: r.Peer})
+	}
+	return m
 }
 
 // Token returns a random room ID or invite secret.
