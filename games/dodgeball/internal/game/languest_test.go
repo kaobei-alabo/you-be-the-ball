@@ -25,18 +25,15 @@ func TestGuestViewShowsFirstUpdateAtOnce(t *testing.T) {
 
 func TestGuestViewPacesAndKeepsEvents(t *testing.T) {
 	v, _ := guestView{}.tick([]netplay.Update{playUpdate(1, 1)})
-	// a burst of three: one is shown, two stay queued, no event is lost
+	// a burst of three: two are shown at once to get back to the buffer
+	// [spec D16], one stays queued, and no event is lost
 	v, evs := v.tick([]netplay.Update{
 		playUpdate(2, 2, sim.EvCountdown{N: 3}),
 		playUpdate(3, 3, sim.EvCountdown{N: 2}),
 		playUpdate(4, 4),
 	})
-	if v.state.Tick != 2 || len(v.queue) != 2 || len(evs) != 1 {
+	if v.state.Tick != 3 || len(v.queue) != 1 || len(evs) != 2 || evs[0] != (sim.EvCountdown{N: 3}) || evs[1] != (sim.EvCountdown{N: 2}) {
 		t.Fatalf("after burst: tick %d, queued %d, events %v", v.state.Tick, len(v.queue), evs)
-	}
-	v, evs = v.tick(nil)
-	if v.state.Tick != 3 || len(evs) != 1 || evs[0] != (sim.EvCountdown{N: 2}) {
-		t.Fatalf("next frame: tick %d, events %v", v.state.Tick, evs)
 	}
 	v, _ = v.tick(nil) // only the buffer left: hold
 	if v.state.Tick != 3 {
