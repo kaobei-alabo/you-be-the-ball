@@ -10,9 +10,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/kaobei-alabo/you-be-the-ball/internal/home"
-	"github.com/kaobei-alabo/you-be-the-ball/lan"
-	"github.com/kaobei-alabo/you-be-the-ball/room"
+	"github.com/kaobei-alabo/you-be-the-ball/framework/consensus/lan"
+	"github.com/kaobei-alabo/you-be-the-ball/framework/consensus/room"
+	"github.com/kaobei-alabo/you-be-the-ball/framework/home"
 )
 
 func main() {

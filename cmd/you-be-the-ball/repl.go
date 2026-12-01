@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kaobei-alabo/you-be-the-ball/game"
-	"github.com/kaobei-alabo/you-be-the-ball/game/counter"
-	"github.com/kaobei-alabo/you-be-the-ball/lan"
-	"github.com/kaobei-alabo/you-be-the-ball/room"
+	"github.com/kaobei-alabo/you-be-the-ball/framework/consensus/lan"
+	"github.com/kaobei-alabo/you-be-the-ball/framework/consensus/room"
+	"github.com/kaobei-alabo/you-be-the-ball/framework/game"
+	"github.com/kaobei-alabo/you-be-the-ball/games/counter"
 )
 
 // play is everything game-specific in the CLI. A second game needs its own
