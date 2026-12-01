@@ -102,17 +102,21 @@ To change the defaults, create `~/.you-be-the-ball/config.json` with only the fi
 - Every player, not only the host, must accept incoming connections: allow the program through your firewall, or give it a fixed port with `-listen /ip4/0.0.0.0/tcp/PORT` (or `peer_listen`) and open that port.
 - Builds from before this change cannot join; they are told to upgrade.
 
-## Packages
+## Layout
+
+`framework/` is what every game builds on and imports no game; `games/` holds the games, each in its own folder. CI checks that `framework/` imports nothing from `games/` or Ebitengine, and each game keeps its code under its own `internal/`, so games cannot import each other.
 
 | Package | Responsibility |
 | --- | --- |
-| `game` | The `Game` interface: `Initial`, `Decide` and deterministic `Apply`; optionally `Finisher` (the game ends itself) and `Resulter` (what a record keeps, such as the score). `game/counter` is the test game. To add a game, implement `game.Game` and point `play` in `cmd/you-be-the-ball/repl.go` at it. |
-| `room` | The lobby (admission, private invites, start), the started game's state and its pure `Apply`, retry receipts, expiry, records, moves files and their replay. No network IO. |
-| `lan` | libp2p identities, invites, mDNS discovery, the lobby protocol, and Raft replication (hashicorp/raft) of the game after the start. |
-| `internal/home` | Profiles and `config.json` under `~/.you-be-the-ball`. |
+| `framework/game` | The `Game` interface: `Initial`, `Decide` and deterministic `Apply`; optionally `Finisher` (the game ends itself) and `Resulter` (what a record keeps, such as the score). To add a game to the CLI, implement `game.Game` and point `play` in `cmd/you-be-the-ball/repl.go` at it. |
+| `framework/consensus/room` | The lobby (admission, private invites, start), the started game's state and its pure `Apply`, retry receipts, expiry, records, moves files and their replay. No network IO. |
+| `framework/consensus/lan` | libp2p identities, invites, mDNS discovery, the lobby protocol, and Raft replication (hashicorp/raft) of the game after the start. |
+| `framework/home` | Profiles and `config.json` under `~/.you-be-the-ball`. |
+| `games/counter` | The test game. |
+| `games/dodgeball` | The dodgeball game (see below). |
 | `cmd/you-be-the-ball` | The CLI. `cmd/demo` is the offline demo. |
 
-`game` and `room` use only the standard library.
+`framework/game` and `framework/consensus/room` use only the standard library.
 
 ## Guarantees and limits
 
@@ -126,15 +130,15 @@ To change the defaults, create `~/.you-be-the-ball/config.json` with only the fi
 
 ## Dodgeball game (single-player for now)
 
-`cmd/dodgeball` is the game that will run on these rooms: an office dodgeball game in Go + [Ebitengine](https://ebitengine.org) where the boss launches himself as the ball, and every employee he hits joins the outfield. It plays against AI today; the lobby is already written as replayable host-ordered commands so it can move onto `room`/`lan` next. Rules and design notes are in [`docs/spec.md`](docs/spec.md) (Chinese), coding conventions in [`docs/guideline.md`](docs/guideline.md), and asset/audio licences in [`CREDITS.md`](CREDITS.md).
+`games/dodgeball` is an office dodgeball game in Go + [Ebitengine](https://ebitengine.org) where the boss launches himself as the ball, and every employee he hits joins the outfield. It plays against AI, or with friends on the LAN through `games/dodgeball/internal/netplay` (the host runs the game and sends every guest the picture, 60 times a second). Rules and design notes are in [`games/dodgeball/docs/spec.md`](games/dodgeball/docs/spec.md) (Chinese), coding conventions in [`games/dodgeball/docs/guideline.md`](games/dodgeball/docs/guideline.md), and asset/audio licences in [`games/dodgeball/CREDITS.md`](games/dodgeball/CREDITS.md).
 
 ```sh
-go run ./cmd/dodgeball                 # title screen → 開始遊戲 → character-select lobby
-go run ./cmd/dodgeball -debug=lobby    # jump straight into a scene (see -h for the list)
+go run ./games/dodgeball/cmd/dodgeball               # title screen → 開始遊戲 → character-select lobby
+go run ./games/dodgeball/cmd/dodgeball -debug=lobby  # jump straight into a scene (see -h for the list)
 go test -short ./...                   # the game's long AI matches are skipped with -short
 ```
 
-- **Code:** game packages live under `internal/` (`sim` is the deterministic rules at 60 TPS, `ai`, `lobby`, `scene`, `render`, `art`, `audio`, …). `cmd/avatar` regenerates the character sprites in `assets/sprites` from `assets/characters.json`; `cmd/balance` plays AI-vs-AI matches to tune difficulty; `cmd/courtpreview` renders the court.
+- **Code:** game packages live under `games/dodgeball/internal/` (`sim` is the deterministic rules at 60 TPS, `ai`, `lobby`, `scene`, `render`, `art`, `audio`, `netplay`, …). Its tools are in `games/dodgeball/cmd/`: `avatar` regenerates the character sprites in `assets/sprites` from `assets/characters.json`; `balance` plays AI-vs-AI matches to tune difficulty; `courtpreview` renders the court; `netbench` measures the LAN link over TCP and libp2p.
 - **Saved options:** volumes and the last lobby choices go to `~/.you-be-the-ball/settings.json`, next to the CLI's `config.json`.
-- **Licence note:** the sound effects and music are ported from a PolyForm Noncommercial project, so the game must stay non-commercial; see `CREDITS.md`.
-- **Tests:** `go test -race ./...` also runs the game's sprite, audio and AI suites, which are slow under `-race`. Run on a busy machine, the `lan` timing tests (e.g. `TestThirtyTwoPlayersMoveAtOnce`) can then miss their deadlines; they pass when run alone (`go test -race ./lan ./room`).
+- **Licence note:** the sound effects and music are ported from a PolyForm Noncommercial project, so the game must stay non-commercial; see `games/dodgeball/CREDITS.md`.
+- **Tests:** `go test -race ./...` also runs the game's sprite, audio and AI suites, which are slow under `-race`. Run on a busy machine, the `lan` timing tests (e.g. `TestThirtyTwoPlayersMoveAtOnce`) can then miss their deadlines; they pass when run alone (`go test -race ./framework/...`).

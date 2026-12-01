@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kaobei-alabo/you-be-the-ball/internal/home"
-	"github.com/kaobei-alabo/you-be-the-ball/room"
+	"github.com/kaobei-alabo/you-be-the-ball/framework/consensus/room"
+	"github.com/kaobei-alabo/you-be-the-ball/framework/home"
 )
 
 // replay lists the kept games or plays one back. Without -profile or -dir it

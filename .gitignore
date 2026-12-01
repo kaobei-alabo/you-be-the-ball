@@ -6,7 +6,7 @@
 
 # dodgeball game
 # 同事照片原圖：不進版控，只 commit 像素化後的成品
-assets/raw/
+games/dodgeball/assets/raw/
 # 建置產物
 /dist/
 # OS / 編輯器

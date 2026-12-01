@@ -2,7 +2,7 @@
 
 ## Current design
 
-What is implemented now (see README.md for how to use it):
+What is implemented now (see README.md for how to use it). The packages described here live under `framework/consensus/` (`lan`, `room`) and `framework/game`:
 
 - **Lobby on the creator.** Before the start, only the creator's program holds the room; guests take seats over the lobby protocol.
 - **Raft after the start.** The ordered event log is replicated with Raft (github.com/hashicorp/raft v1.8.0), in memory on every player. The host is the elected leader. A move counts once a majority of voters hold it, so at most one host at a time can get moves committed. It orders every player's moves; it does not limit who may move.
