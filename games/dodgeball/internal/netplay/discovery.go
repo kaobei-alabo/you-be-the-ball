@@ -14,10 +14,11 @@ import (
 )
 
 const (
-	magic       = "ybtb"
-	maxDatagram = 1024 // larger datagrams are ignored
-	maxCharLen  = 64   // bytes of Announce.HostChar
-	maxSeats    = 64
+	defaultBroadcast = "255.255.255.255"
+	magic            = "ybtb"
+	maxDatagram      = 1024 // larger datagrams are ignored
+	maxCharLen       = 64   // bytes of Announce.HostChar
+	maxSeats         = 64
 )
 
 // beacon is one discovery datagram, JSON encoded.
@@ -53,8 +54,8 @@ func decodeBeacon(p []byte) (beacon, bool) {
 // ---- host side -------------------------------------------------------------
 
 // startAnnouncer begins broadcasting unless target is "-".
-func (h *host) startAnnouncer(target string) error {
-	if target == "-" {
+func (h *Host) startAnnouncer(target string) error {
+	if target == "-" || h.tcpPort == 0 {
 		return nil
 	}
 	if target == "" {
@@ -73,10 +74,10 @@ func (h *host) startAnnouncer(target string) error {
 	return nil
 }
 
-func (h *host) announceLoop(pc net.PacketConn, to net.Addr) {
+func (h *Host) announceLoop(pc net.PacketConn, to net.Addr) {
 	defer h.wg.Done()
 	defer pc.Close()
-	port := h.ln.Addr().(*net.TCPAddr).Port
+	port := h.tcpPort
 	t := time.NewTicker(h.tune.announce)
 	defer t.Stop()
 	logged := false
@@ -93,7 +94,7 @@ func (h *host) announceLoop(pc net.PacketConn, to net.Addr) {
 	}
 }
 
-func (h *host) sendBeacon(pc net.PacketConn, to net.Addr, port int) error {
+func (h *Host) sendBeacon(pc net.PacketConn, to net.Addr, port int) error {
 	b, err := encodeBeacon(h.announce(), port)
 	if err != nil {
 		return err

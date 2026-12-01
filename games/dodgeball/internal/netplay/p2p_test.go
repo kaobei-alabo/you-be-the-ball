@@ -60,9 +60,7 @@ func TestRoomOverLibp2p(t *testing.T) {
 			}
 
 			g.SendInput(sim.Input{Left: true})
-			if in, _ := pollUntil(t, h, MsgInput); !in.Input.Left {
-				t.Fatal("keys did not arrive:", in.Input)
-			}
+			waitFor(t, "the keys", 2*time.Second, func() bool { return h.Inputs()[m.Guest].Left })
 
 			st := newState(t, 3)
 			h.Broadcast(Update{Screen: ScreenPlay, Match: &MatchView{State: st, Events: []sim.Event{sim.EvGo{}}}})

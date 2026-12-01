@@ -254,11 +254,11 @@ type hostResult struct {
 	sendNs         []int64 // by Seq
 	measuredFirst  uint64  // first Seq of the measured window
 	measuredLast   uint64
-	inputsReceived int
+	inputsReceived int // guest inputs taken, one per guest per tick
 }
 
 func (r hostResult) print() {
-	fmt.Printf("host  %-9s %d guests, %d ticks in %s: CPU %.1f%% of a core, sent %.0f KB/s, %d left early, %d inputs\n",
+	fmt.Printf("host  %-9s %d guests, %d ticks in %s: CPU %.1f%% of a core, sent %.0f KB/s, %d left early, %d guest-ticks of input\n",
 		r.transport, r.guests, r.ticks, r.wall.Round(time.Millisecond),
 		100*r.cpu.Seconds()/r.wall.Seconds(), float64(r.bytes)/1024/r.wall.Seconds(), r.left, r.inputsReceived)
 }
@@ -326,10 +326,9 @@ func runHost(transport, listen string, want int, delay time.Duration, local bool
 				if !start.IsZero() {
 					r.left++
 				}
-			case netplay.MsgInput:
-				r.inputsReceived++
 			}
 		}
+		r.inputsReceived += len(nh.Inputs())
 		u := m.step()
 		r.sendNs = append(r.sendNs, time.Now().UnixNano())
 		nh.Broadcast(u) // Seq = len(sendNs)-1
@@ -471,7 +470,8 @@ func follow(id int, g *netplay.Guest) guestResult {
 	rng := rand.New(rand.NewPCG(uint64(id), 7))
 	var last time.Time
 	var lastSeq uint64
-	nextKey := time.Now()
+	nextKey, nextFrame := time.Now(), time.Now()
+	var keys sim.Input
 	for {
 		now := time.Now()
 		for _, u := range g.Updates() {
@@ -489,9 +489,13 @@ func follow(id int, g *netplay.Guest) guestResult {
 			r.received++
 			r.recv = append(r.recv, [2]int64{int64(u.Seq), now.UnixNano()})
 		}
-		if now.After(nextKey) {
-			g.SendInput(sim.Input{Left: rng.IntN(2) == 0, Right: rng.IntN(2) == 0, Fire: rng.IntN(4) == 0})
-			nextKey = now.Add(200 * time.Millisecond)
+		if now.After(nextFrame) { // one input per frame, as a game loop sends them
+			if now.After(nextKey) {
+				keys = sim.Input{Left: rng.IntN(2) == 0, Right: rng.IntN(2) == 0, Fire: rng.IntN(4) == 0}
+				nextKey = now.Add(200 * time.Millisecond)
+			}
+			g.SendInput(keys)
+			nextFrame = now.Add(time.Second / sim.TPS)
 		}
 		if err := g.Err(); err != nil {
 			var rej netplay.RejectError

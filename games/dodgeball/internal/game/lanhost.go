@@ -47,7 +47,9 @@ func (h *lanHost) close() {
 	}
 }
 
-// pump applies everything guests did since the last frame, in order.
+// pump applies everything guests did since the last frame, in order, then
+// gives each guest's actor its keys for this frame: the next ones the guest
+// pressed, so a tap between two frames is not lost [spec D15].
 // inLobby says whether the host is on the lobby screen: only then may
 // guests join or send lobby commands. m is the running match (or the zero
 // match); its controllers are replaced, never modified in place, when a
@@ -63,10 +65,11 @@ func (h *lanHost) pump(lb lobby.State, m match, inLobby bool) (lobby.State, matc
 			if p, ok := h.guests[msg.Guest]; ok && inLobby {
 				lb = applyGuestCmd(lb, p, msg.Lobby)
 			}
-		case netplay.MsgInput:
-			if p, ok := h.guests[msg.Guest]; ok {
-				m.setInput(p, msg.Input)
-			}
+		}
+	}
+	for id, in := range h.net.Inputs() {
+		if p, ok := h.guests[id]; ok {
+			m.setInput(p, in)
 		}
 	}
 	return lb, m

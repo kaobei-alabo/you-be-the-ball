@@ -34,15 +34,15 @@ func matchUpdate(t *testing.T, n int, evs []sim.Event) Update {
 func TestUpdateGobRoundTrip(t *testing.T) {
 	u := matchUpdate(t, 14, allEvents())
 	var buf bytes.Buffer
-	if err := gob.NewEncoder(&buf).Encode(toGuest{Kind: gUpdate, Update: &u}); err != nil {
+	if err := gob.NewEncoder(&buf).Encode(&u); err != nil {
 		t.Fatalf("encode: %v", err)
 	}
-	var got toGuest
+	var got Update
 	if err := gob.NewDecoder(&buf).Decode(&got); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if !reflect.DeepEqual(u.Match, got.Update.Match) {
-		t.Fatalf("match differs:\n%+v\n%+v", u.Match, got.Update.Match)
+	if !reflect.DeepEqual(u.Match, got.Match) {
+		t.Fatalf("match differs:\n%+v\n%+v", u.Match, got.Match)
 	}
 }
 
@@ -52,12 +52,12 @@ func TestUpdateWireSize(t *testing.T) {
 	u := matchUpdate(t, 14, allEvents()[:4])
 	var buf bytes.Buffer
 	enc := gob.NewEncoder(&buf)
-	if err := enc.Encode(toGuest{Kind: gUpdate, Update: &u}); err != nil {
+	if err := enc.Encode(&u); err != nil {
 		t.Fatal(err)
 	}
 	first := buf.Len()
 	buf.Reset()
-	if err := enc.Encode(toGuest{Kind: gUpdate, Update: &u}); err != nil {
+	if err := enc.Encode(&u); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("Update with 14 actors and 4 events: first %d bytes, then %d bytes", first, buf.Len())

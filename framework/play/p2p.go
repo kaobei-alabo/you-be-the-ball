@@ -1,4 +1,4 @@
-package netplay
+package play
 
 import (
 	"context"
@@ -12,16 +12,12 @@ import (
 	"github.com/libp2p/go-libp2p/core/protocol"
 )
 
-// P2PProtocol is the libp2p protocol a room is served on. It carries the
-// same gob stream as the TCP transport, so only how a connection is opened
-// differs [spec P1: libp2p at 60 fps].
-const P2PProtocol = protocol.ID("/you-be-the-ball/netplay/" + Version)
-
-// ListenP2P serves rooms on h: each incoming P2PProtocol stream is one
-// guest connection. Pass it as HostConfig.Listener.
-func ListenP2P(h p2phost.Host) net.Listener {
-	l := &p2pListener{h: h, conns: make(chan net.Conn), done: make(chan struct{})}
-	h.SetStreamHandler(P2PProtocol, func(s network.Stream) {
+// ListenP2P serves a room on h: each incoming stream of protocol proto is
+// one guest connection. Pass it to Listen. A game names its protocol with
+// its version, so a guest of another build is not even connected.
+func ListenP2P(h p2phost.Host, proto protocol.ID) net.Listener {
+	l := &p2pListener{h: h, proto: proto, conns: make(chan net.Conn), done: make(chan struct{})}
+	h.SetStreamHandler(proto, func(s network.Stream) {
 		select {
 		case l.conns <- streamConn{s}:
 		case <-l.done:
@@ -31,21 +27,22 @@ func ListenP2P(h p2phost.Host) net.Listener {
 	return l
 }
 
-// DialP2P opens a guest connection to the room served by peer to; pass it
-// to Join.
-func DialP2P(ctx context.Context, h p2phost.Host, to peer.AddrInfo) (net.Conn, error) {
+// DialP2P opens a guest connection to the room peer to serves on proto;
+// pass it to Join.
+func DialP2P(ctx context.Context, h p2phost.Host, to peer.AddrInfo, proto protocol.ID) (net.Conn, error) {
 	if err := h.Connect(ctx, to); err != nil {
-		return nil, fmt.Errorf("netplay: connect %s: %w", to.ID, err)
+		return nil, fmt.Errorf("play: connect %s: %w", to.ID, err)
 	}
-	s, err := h.NewStream(ctx, to.ID, P2PProtocol)
+	s, err := h.NewStream(ctx, to.ID, proto)
 	if err != nil {
-		return nil, fmt.Errorf("netplay: open stream to %s: %w", to.ID, err)
+		return nil, fmt.Errorf("play: open stream to %s: %w", to.ID, err)
 	}
 	return streamConn{s}, nil
 }
 
 type p2pListener struct {
 	h     p2phost.Host
+	proto protocol.ID
 	conns chan net.Conn
 	done  chan struct{}
 	once  sync.Once
@@ -63,7 +60,7 @@ func (l *p2pListener) Accept() (net.Conn, error) {
 // Close stops accepting; the libp2p host itself stays open (its owner closes it).
 func (l *p2pListener) Close() error {
 	l.once.Do(func() {
-		l.h.RemoveStreamHandler(P2PProtocol)
+		l.h.RemoveStreamHandler(l.proto)
 		close(l.done)
 	})
 	return nil
