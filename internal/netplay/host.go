@@ -31,13 +31,16 @@ type host struct {
 }
 
 func listen(cfg HostConfig) (*Host, error) {
-	addr := cfg.Addr
-	if addr == "" {
-		addr = ":" + strconv.Itoa(Port)
-	}
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		return nil, fmt.Errorf("netplay: listen %s: %w", addr, err)
+	ln := cfg.Listener
+	if ln == nil {
+		addr := cfg.Addr
+		if addr == "" {
+			addr = ":" + strconv.Itoa(Port)
+		}
+		var err error
+		if ln, err = net.Listen("tcp", addr); err != nil {
+			return nil, fmt.Errorf("netplay: listen %s: %w", addr, err)
+		}
 	}
 	h := &host{ln: ln, tune: tune, done: make(chan struct{}), conns: map[GuestID]*hconn{}}
 	if err := h.startAnnouncer(cfg.Broadcast); err != nil {
