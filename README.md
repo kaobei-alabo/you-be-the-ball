@@ -123,3 +123,18 @@ To change the defaults, create `~/.you-be-the-ball/config.json` with only the fi
 - **Limits:** 2–32 players, 4 KiB per game payload, any number of moves. There is no internet lobby, NAT traversal, relay or anti-cheat. This is not frame-by-frame action networking.
 
 `DESIGN.md` describes the current design and the original proposal.
+
+## Dodgeball game (single-player for now)
+
+`cmd/dodgeball` is the game that will run on these rooms: an office dodgeball game in Go + [Ebitengine](https://ebitengine.org) where the boss launches himself as the ball, and every employee he hits joins the outfield. It plays against AI today; the lobby is already written as replayable host-ordered commands so it can move onto `room`/`lan` next. Rules and design notes are in [`docs/spec.md`](docs/spec.md) (Chinese), coding conventions in [`docs/guideline.md`](docs/guideline.md), and asset/audio licences in [`CREDITS.md`](CREDITS.md).
+
+```sh
+go run ./cmd/dodgeball                 # title screen → 開始遊戲 → character-select lobby
+go run ./cmd/dodgeball -debug=lobby    # jump straight into a scene (see -h for the list)
+go test -short ./...                   # the game's long AI matches are skipped with -short
+```
+
+- **Code:** game packages live under `internal/` (`sim` is the deterministic rules at 60 TPS, `ai`, `lobby`, `scene`, `render`, `art`, `audio`, …). `cmd/avatar` regenerates the character sprites in `assets/sprites` from `assets/characters.json`; `cmd/balance` plays AI-vs-AI matches to tune difficulty; `cmd/courtpreview` renders the court.
+- **Saved options:** volumes and the last lobby choices go to `~/.you-be-the-ball/settings.json`, next to the CLI's `config.json`.
+- **Licence note:** the sound effects and music are ported from a PolyForm Noncommercial project, so the game must stay non-commercial; see `CREDITS.md`.
+- **Tests:** `go test -race ./...` also runs the game's sprite, audio and AI suites, which are slow under `-race`. Run on a busy machine, the `lan` timing tests (e.g. `TestThirtyTwoPlayersMoveAtOnce`) can then miss their deadlines; they pass when run alone (`go test -race ./lan ./room`).

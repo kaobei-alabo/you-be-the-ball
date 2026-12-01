@@ -5,16 +5,32 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    env:
+      # Room core packages; everything else in the module is the dodgeball game.
+      CORE: ./room/... ./lan/... ./game/... ./internal/home/... ./cmd/you-be-the-ball/... ./cmd/demo/...
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.x'
           cache: false
+      # Ebitengine (the dodgeball game) needs cgo with X11/OpenGL/ALSA headers
+      # on Linux, and a virtual display for its tests.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libc6-dev libgl1-mesa-dev libxcursor-dev libxi-dev libxinerama-dev libxrandr-dev libxxf86vm-dev libasound2-dev pkg-config xvfb
       - run: go mod tidy -diff
       - run: go vet ./...
       - run: test -z "$(gofmt -l .)"
-      - run: go test -race ./...
+      # Room core, race-checked as before. Run on its own so the game's
+      # CPU-heavy suites cannot starve the lan timing tests.
+      # Private repos get 2-vCPU runners (public ones 4): there the 32-player
+      # round test cannot meet its deadlines under -race, so it runs without
+      # the race detector; everything else keeps -race.
+      - run: nproc
+      - run: go test -race -skip '^TestThirtyTwoPlayersMoveAtOnce$' $CORE
+      - run: go test -run '^TestThirtyTwoPlayersMoveAtOnce$' ./lan
+      # Dodgeball game: -short skips the long AI-vs-AI matches.
+      - run: xvfb-run -a go test -short $(go list ./... | grep -v -x -F "$(go list $CORE)")
       - run: go run ./cmd/demo
       - run: go build -o "$RUNNER_TEMP/you-be-the-ball" ./cmd/you-be-the-ball
+      - run: go build -o "$RUNNER_TEMP/dodgeball" ./cmd/dodgeball
