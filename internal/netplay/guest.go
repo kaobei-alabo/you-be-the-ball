@@ -57,6 +57,12 @@ func dial(ctx context.Context, addr string) (*Guest, error) {
 	if err != nil {
 		return nil, fmt.Errorf("netplay: dial %s: %w", target, err)
 	}
+	return joinConn(ctx, c)
+}
+
+func joinConn(ctx context.Context, c net.Conn) (*Guest, error) {
+	ctx, cancel := context.WithTimeout(ctx, tune.timeout)
+	defer cancel()
 	g := &guest{conn: c, enc: gob.NewEncoder(c), dec: gob.NewDecoder(c), tune: tune, wake: make(chan struct{}, 1)}
 	if err := g.handshake(ctx); err != nil {
 		_ = c.Close()

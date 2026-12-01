@@ -154,6 +154,10 @@ type Announce struct {
 type HostConfig struct {
 	Addr      string // TCP listen address, e.g. ":42043" or "127.0.0.1:0"
 	Broadcast string // UDP target for Announce, e.g. "255.255.255.255:42043"; "-" disables
+
+	// Listener, when set, is used instead of listening on Addr, e.g. one
+	// from ListenP2P. Close closes it.
+	Listener net.Listener
 }
 
 // Host is the room owner's end.
@@ -196,6 +200,10 @@ type Guest struct{ impl *guest }
 // Dial connects, exchanges Hello and waits for Welcome. addr is "ip" or
 // "ip:port" (Port when omitted). A refusal returns a RejectError.
 func Dial(ctx context.Context, addr string) (*Guest, error) { return dial(ctx, addr) }
+
+// Join is Dial over an already open connection, e.g. one from DialP2P. On
+// failure c is closed.
+func Join(ctx context.Context, c net.Conn) (*Guest, error) { return joinConn(ctx, c) }
 
 // Player is the lobby number the host gave this guest.
 func (g *Guest) Player() lobby.PlayerNo { return g.impl.player() }
