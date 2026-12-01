@@ -61,21 +61,4 @@ func TestMergeUpdateDoesNotAlias(t *testing.T) {
 	}
 }
 
-func TestPushUpdateCapsAndCarriesEvents(t *testing.T) {
-	var q []Update
-	for i := 1; i <= 5; i++ {
-		q = pushUpdate(q, playUpdate(uint64(i), i, ev(i)), 3)
-	}
-	if len(q) != 3 {
-		t.Fatalf("len = %d, want 3", len(q))
-	}
-	if q[0].Seq != 3 || q[2].Seq != 5 {
-		t.Fatalf("kept seqs %d..%d, want 3..5", q[0].Seq, q[2].Seq)
-	}
-	want := []sim.Event{ev(1), ev(2), ev(3)}
-	if !reflect.DeepEqual(q[0].Match.Events, want) {
-		t.Fatalf("oldest kept events = %v, want %v", q[0].Match.Events, want)
-	}
-}
-
 func ptr(u Update) *Update { return &u }

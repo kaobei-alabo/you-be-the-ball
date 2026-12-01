@@ -22,6 +22,11 @@ func paceCount(queued int) int {
 	switch {
 	case queued > paceCatchUp:
 		return queued - paceBuffer // fell behind: jump to the newest, keep the buffer
+	case queued > paceBuffer+1:
+		// A little behind, e.g. after a burst: one extra per frame until the
+		// buffer is back. Taking only one here would never drain the queue,
+		// since one more arrives each frame [spec D16].
+		return 2
 	case queued > paceBuffer:
 		return 1 // steady: advance in step with the host
 	default:

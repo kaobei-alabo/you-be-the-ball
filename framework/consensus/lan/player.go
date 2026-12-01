@@ -222,6 +222,9 @@ func (p *Player) Status() Status {
 }
 
 // State is the committed game state; nil in the lobby.
+// Player keeps a turn-based game in step with Raft.
+var _ game.Sync = (*Player)(nil)
+
 func (p *Player) State() []byte {
 	p.mu.Lock()
 	defer p.mu.Unlock()

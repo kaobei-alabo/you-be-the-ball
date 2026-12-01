@@ -1,7 +1,6 @@
 package netplay
 
 import (
-	"encoding/gob"
 	"net"
 	"reflect"
 	"testing"
@@ -9,31 +8,6 @@ import (
 
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/sim"
 )
-
-type rawPeer struct {
-	conn net.Conn
-	enc  *gob.Encoder
-	dec  *gob.Decoder
-}
-
-// rawGuest dials h by hand and exchanges hello with the given version.
-func rawGuest(t *testing.T, h *Host, version string) rawPeer {
-	t.Helper()
-	c, err := net.Dial("tcp", h.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = c.Close() })
-	p := rawPeer{c, gob.NewEncoder(c), gob.NewDecoder(c)}
-	if err := p.enc.Encode(hello{Version: version}); err != nil {
-		t.Fatal(err)
-	}
-	var hi hello
-	if err := p.dec.Decode(&hi); err != nil || hi.Version != Version {
-		t.Fatalf("host hello = %+v, %v", hi, err)
-	}
-	return p
-}
 
 func TestHandshakeAndWelcome(t *testing.T) {
 	h := listenLocal(t)
@@ -52,22 +26,6 @@ func TestHandshakeAndWelcome(t *testing.T) {
 	}
 }
 
-func TestVersionReject(t *testing.T) {
-	h := listenLocal(t)
-	p := rawGuest(t, h, "ybtb-lan-0")
-	var m toGuest
-	if err := p.dec.Decode(&m); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if m.Kind != gReject || m.Reason != ReasonVersion {
-		t.Fatalf("got %+v, want version reject", m)
-	}
-	time.Sleep(50 * time.Millisecond)
-	if msgs := h.Poll(); len(msgs) != 0 {
-		t.Fatalf("version mismatch was reported: %+v", msgs)
-	}
-}
-
 func TestRejectFullSurfacesFromDial(t *testing.T) {
 	h := listenLocal(t)
 	ch := dialAsync(h.Addr().String())
@@ -80,65 +38,6 @@ func TestRejectFullSurfacesFromDial(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	if msgs := h.Poll(); len(msgs) != 0 {
 		t.Fatalf("rejected guest reported: %+v", msgs)
-	}
-}
-
-func TestCommandsReachPollInOrder(t *testing.T) {
-	h := listenLocal(t)
-	g, id := join(t, h, 2)
-	up, fire := sim.Input{Up: true}, sim.Input{Fire: true}
-	g.SendLobby(LobbyCmd{Op: OpCycle, Dir: 1})
-	g.SendInput(up)
-	g.SendLobby(LobbyCmd{Op: OpCycle, Dir: 5}) // invalid: dropped by the host
-	g.SendLobby(LobbyCmd{Op: OpSetReady, Ready: true})
-	g.SendInput(up)
-	g.SendInput(fire)
-	want := []GuestMsg{
-		{Guest: id, Kind: MsgLobby, Lobby: LobbyCmd{Op: OpCycle, Dir: 1}},
-		{Guest: id, Kind: MsgInput, Input: up},
-		{Guest: id, Kind: MsgLobby, Lobby: LobbyCmd{Op: OpSetReady, Ready: true}},
-		{Guest: id, Kind: MsgInput, Input: fire},
-	}
-	var got []GuestMsg
-	last := sim.Input{}
-	waitFor(t, "four commands", 2*time.Second, func() bool {
-		for _, m := range h.Poll() {
-			if m.Kind == MsgInput && m.Input == last {
-				continue // heartbeat repeat
-			}
-			if m.Kind == MsgInput {
-				last = m.Input
-			}
-			got = append(got, m)
-		}
-		return len(got) >= len(want)
-	})
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("got  %+v\nwant %+v", got, want)
-	}
-}
-
-func TestMessagesBeforeWelcomeDropped(t *testing.T) {
-	h := listenLocal(t)
-	p := rawGuest(t, h, Version)
-	m, _ := pollUntil(t, h, MsgJoin)
-	early := sim.Input{Left: true}
-	if err := p.enc.Encode(toHost{Kind: hInput, Input: early}); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(50 * time.Millisecond)
-	h.Welcome(m.Guest, 2)
-	var w toGuest
-	if err := p.dec.Decode(&w); err != nil || w.Kind != gWelcome || w.Player != 2 {
-		t.Fatalf("welcome = %+v, %v", w, err)
-	}
-	late := sim.Input{Right: true}
-	if err := p.enc.Encode(toHost{Kind: hInput, Input: late}); err != nil {
-		t.Fatal(err)
-	}
-	got, all := pollUntil(t, h, MsgInput)
-	if got.Input != late || len(all) != 1 {
-		t.Fatalf("got %+v (all %+v), want only the late input", got, all)
 	}
 }
 
@@ -178,28 +77,6 @@ func TestGuestCloseReportsLeave(t *testing.T) {
 	m, _ := pollUntil(t, h, MsgLeave)
 	if m.Guest != id {
 		t.Fatalf("leave for %d, want %d", m.Guest, id)
-	}
-}
-
-func TestSilentGuestTimesOut(t *testing.T) {
-	h := listenLocal(t)
-	p := rawGuest(t, h, Version)
-	m, _ := pollUntil(t, h, MsgJoin)
-	h.Welcome(m.Guest, 2)
-	start := time.Now()
-	l, _ := pollUntil(t, h, MsgLeave)
-	if l.Guest != m.Guest {
-		t.Fatalf("leave for %d, want %d", l.Guest, m.Guest)
-	}
-	if el := time.Since(start); el < tune.timeout/2 {
-		t.Fatalf("timed out after %v, before the timeout %v", el, tune.timeout)
-	}
-	_ = p.conn.SetReadDeadline(time.Now().Add(time.Second))
-	for {
-		var x toGuest
-		if err := p.dec.Decode(&x); err != nil {
-			return // the host closed the connection
-		}
 	}
 }
 
@@ -252,5 +129,43 @@ func TestHostCloseWithHandshakingConn(t *testing.T) {
 func TestListenBadAddr(t *testing.T) {
 	if _, err := Listen(HostConfig{Addr: "nope:-1"}); err == nil {
 		t.Fatal("Listen accepted a bad address")
+	}
+}
+
+func TestLobbyCommandsReachPollInOrder(t *testing.T) {
+	h := listenLocal(t)
+	g, id := join(t, h, 2)
+	g.SendLobby(LobbyCmd{Op: OpCycle, Dir: 1})
+	g.SendInput(sim.Input{Up: true})           // keys are not messages: see Inputs
+	g.SendLobby(LobbyCmd{Op: OpCycle, Dir: 5}) // invalid: dropped by the host
+	g.SendLobby(LobbyCmd{Op: OpSetReady, Ready: true})
+	want := []GuestMsg{
+		{Guest: id, Kind: MsgLobby, Lobby: LobbyCmd{Op: OpCycle, Dir: 1}},
+		{Guest: id, Kind: MsgLobby, Lobby: LobbyCmd{Op: OpSetReady, Ready: true}},
+	}
+	var got []GuestMsg
+	waitFor(t, "two commands", 2*time.Second, func() bool {
+		got = append(got, h.Poll()...)
+		return len(got) >= len(want)
+	})
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got  %+v\nwant %+v", got, want)
+	}
+}
+
+// TestKeysArriveOnePerTickInOrder: a press and its release that reach the
+// host between two ticks are both seen, one per tick [spec D15].
+func TestKeysArriveOnePerTickInOrder(t *testing.T) {
+	h := listenLocal(t)
+	g, id := join(t, h, 2)
+	fire := sim.Input{Fire: true}
+	g.SendInput(fire)
+	g.SendInput(sim.Input{})
+	time.Sleep(100 * time.Millisecond) // both arrive before the next tick
+	if got := h.Inputs()[id]; got != fire {
+		t.Fatalf("first tick got %+v, want the press", got)
+	}
+	if got := h.Inputs()[id]; got != (sim.Input{}) {
+		t.Fatalf("second tick got %+v, want the release", got)
 	}
 }

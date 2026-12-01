@@ -14,7 +14,8 @@ func TestPaceCount(t *testing.T) {
 		{0, 0},   // nothing to show
 		{1, 0},   // only the buffer: hold
 		{2, 1},   // steady state: one in, one out
-		{4, 1},   // a small burst drains one per frame
+		{3, 2},   // a small burst: one extra per frame until the buffer is back
+		{4, 2},   // the same, from further behind
 		{5, 4},   // fell behind: jump, keep one
 		{60, 59}, // a one-second stall
 	}
@@ -67,5 +68,22 @@ func TestConsumeKeepsEveryEvent(t *testing.T) {
 	}
 	if u, _, rest, ok := consume(queue, 99); !ok || u.Seq != 4 || len(rest) != 0 {
 		t.Fatal("consume(n > len) must take everything")
+	}
+}
+
+// TestPacingDrainsBackAfterABurst: after a Wi-Fi burst leaves updates queued,
+// a guest that then receives one update per frame must get back to holding
+// only paceBuffer within half a second; each extra update held is a frame of
+// delay the guest would otherwise keep for good [spec D16].
+func TestPacingDrainsBackAfterABurst(t *testing.T) {
+	for burst := paceBuffer + 1; burst <= paceCatchUp; burst++ {
+		queued := burst
+		for range sim.TPS / 2 {
+			queued++ // this frame's update
+			queued -= paceCount(queued)
+		}
+		if queued > paceBuffer {
+			t.Errorf("after a burst of %d, %d updates are still held half a second later; want %d", burst, queued, paceBuffer)
+		}
 	}
 }

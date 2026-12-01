@@ -4,7 +4,6 @@ import (
 	"encoding/gob"
 	"time"
 
-	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/lobby"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/sim"
 )
 
@@ -17,50 +16,6 @@ type tuning struct {
 }
 
 var tune = tuning{timeout: Timeout, heartbeat: Heartbeat, announce: time.Second}
-
-// maxUpdates is how many Updates a guest buffers between Updates() calls.
-const maxUpdates = 120
-
-// maxConns caps open TCP connections per host, joined or not.
-const maxConns = 32
-
-// hello is the first message in each direction.
-type hello struct{ Version string }
-
-// hostKind tags a guest → host message. The zero value is invalid so an
-// all-zero payload (no keys held) is never mistaken for "nothing".
-type hostKind int
-
-const (
-	hNone hostKind = iota
-	hLobby
-	hInput
-	hLeave
-)
-
-type toHost struct {
-	Kind  hostKind
-	Lobby LobbyCmd
-	Input sim.Input
-}
-
-// guestKind tags a host → guest message.
-type guestKind int
-
-const (
-	gNone guestKind = iota
-	gWelcome
-	gReject
-	gUpdate
-	gClosed
-)
-
-type toGuest struct {
-	Kind   guestKind
-	Player lobby.PlayerNo // gWelcome
-	Reason Reason         // gReject
-	Update *Update        // gUpdate
-}
 
 func init() {
 	for _, e := range []sim.Event{
