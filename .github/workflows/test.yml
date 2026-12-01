@@ -7,8 +7,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      # Room core packages; everything else in the module is the dodgeball game.
-      CORE: ./room/... ./lan/... ./game/... ./internal/home/... ./cmd/you-be-the-ball/... ./cmd/demo/...
+      # Framework packages and the tools built on them; games/ holds the games.
+      CORE: ./framework/... ./games/counter/... ./cmd/you-be-the-ball/... ./cmd/demo/...
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -21,6 +21,12 @@ jobs:
       - run: go mod tidy -diff
       - run: go vet ./...
       - run: test -z "$(gofmt -l .)"
+      # The framework must stay usable by every game: it may not import a
+      # game, the app shell or Ebitengine.
+      - name: framework/ imports no game, shell or Ebitengine
+        run: |
+          bad=$(go list -deps ./framework/... | grep -E '/you-be-the-ball/(games|shell)/|hajimehoshi/ebiten' || true)
+          if [ -n "$bad" ]; then echo "framework/ must not depend on:"; echo "$bad"; exit 1; fi
       # Room core, race-checked as before. Run on its own so the game's
       # CPU-heavy suites cannot starve the lan timing tests.
       # Private repos get 2-vCPU runners (public ones 4): there the 32-player
@@ -28,9 +34,9 @@ jobs:
       # the race detector; everything else keeps -race.
       - run: nproc
       - run: go test -race -skip '^TestThirtyTwoPlayersMoveAtOnce$' $CORE
-      - run: go test -run '^TestThirtyTwoPlayersMoveAtOnce$' ./lan
+      - run: go test -run '^TestThirtyTwoPlayersMoveAtOnce$' ./framework/consensus/lan
       # Dodgeball game: -short skips the long AI-vs-AI matches.
       - run: xvfb-run -a go test -short $(go list ./... | grep -v -x -F "$(go list $CORE)")
       - run: go run ./cmd/demo
       - run: go build -o "$RUNNER_TEMP/you-be-the-ball" ./cmd/you-be-the-ball
-      - run: go build -o "$RUNNER_TEMP/dodgeball" ./cmd/dodgeball
+      - run: go build -o "$RUNNER_TEMP/dodgeball" ./games/dodgeball/cmd/dodgeball
