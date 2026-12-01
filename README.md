@@ -111,6 +111,8 @@ To change the defaults, create `~/.you-be-the-ball/config.json` with only the fi
 | `framework/game` | The `Game` interface: `Initial`, `Decide` and deterministic `Apply`; optionally `Finisher` (the game ends itself) and `Resulter` (what a record keeps, such as the score). To add a game to the CLI, implement `game.Game` and point `play` in `cmd/you-be-the-ball/repl.go` at it. |
 | `framework/consensus/room` | The lobby (admission, private invites, start), the started game's state and its pure `Apply`, retry receipts, expiry, records, moves files and their replay. No network IO. |
 | `framework/consensus/lan` | libp2p identities, invites, mDNS discovery, the lobby protocol, and Raft replication (hashicorp/raft) of the game after the start. |
+| `framework/play` | A host-authoritative link over any `net.Conn` (TCP or libp2p): commands, updates merged for slow guests, timeouts, and one guest input per frame in order. The dodgeball's LAN play runs on it. |
+| `framework/turn` | A turn-based game kept in step without Raft: the host decides each move and sends everyone the whole game. Like `lan.Player`, its ends implement `game.Sync`. |
 | `framework/home` | Profiles and `config.json` under `~/.you-be-the-ball`. |
 | `games/counter` | The test game. |
 | `games/dodgeball` | The dodgeball game (see below). |
