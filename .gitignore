@@ -3,3 +3,15 @@
 .you-be-the-ball/
 /you-be-the-ball
 /you-be-the-ball.exe
+
+# dodgeball game
+# 同事照片原圖：不進版控，只 commit 像素化後的成品
+assets/raw/
+# 建置產物
+/dist/
+# OS / 編輯器
+.DS_Store
+.idea/
+.vscode/
+# Claude Code agent worktrees
+.claude/worktrees/
