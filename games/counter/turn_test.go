@@ -31,7 +31,7 @@ func TestCounterOverTurn(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	bob, err := turn.JoinGuest(ctx, c, counter.Game{}, turn.Options{})
+	bob, err := turn.JoinGuest(ctx, c, counter.Game{}, "bob", turn.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

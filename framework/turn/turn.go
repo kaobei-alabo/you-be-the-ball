@@ -13,6 +13,7 @@ package turn
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"slices"
 	"sync"
@@ -30,39 +31,64 @@ const Version = "you-be-the-ball/turn/1"
 // played; retry with the same ID to find out. It is game.ErrNoHost.
 var ErrNoHost = game.ErrNoHost
 
-// ReasonFull refuses a guest when every seat of the roster is taken.
-const ReasonFull = play.ReasonGame + 1
-
 // Options tunes the link; zero values take framework/play's defaults.
 type Options struct {
+	// Version must match on both ends; Wire names it from the game, so
+	// different games and versions never connect. Empty means Version.
+	Version            string
 	Timeout, Heartbeat time.Duration
 }
 
+// Wire is the link version for a game: the framework's wire, the game's ID
+// and the game's own version.
+func Wire(info game.Info) string { return Version + "/" + info.ID + "/" + info.Version }
+
 func config(o Options) play.Config[update] {
+	v := o.Version
+	if v == "" {
+		v = Version
+	}
 	// No Merge: every update carries the whole game and the recent refusals,
 	// so the newest one says everything a skipped one did.
-	return play.Config[update]{Version: Version, Timeout: o.Timeout, Heartbeat: o.Heartbeat}
+	return play.Config[update]{Version: v, Timeout: o.Timeout, Heartbeat: o.Heartbeat}
 }
 
 // poll is how often both ends look for messages; turns are not frames.
 const poll = 2 * time.Millisecond
 
+// command is a move, or (Claim set) a guest taking its seat.
 type command struct {
-	ID   string
-	Body []byte
+	Claim string // the peer whose seat this guest takes
+	ID    string
+	Body  []byte
 }
 
 type noInput struct{} // turn-based games send no per-frame input
 
 type update struct {
 	Snapshot []byte    // room.State.Snapshot after the latest step
+	Played   []played  // the latest moves played: a game's receipts go when it ends, the move that ended it too
 	Refused  []refusal // the latest refused moves, so a guest learns why
+}
+
+type played struct {
+	Peer, ID string
+	Seq      int
 }
 
 type refusal struct{ Peer, ID, Err string }
 
-// maxRefused bounds the refusals sent with every update.
-const maxRefused = 64
+// maxRecent bounds the played and refused moves sent with every update.
+const maxRecent = 64
+
+// recent appends x to xs, keeping the newest maxRecent.
+func recent[T any](xs []T, x T) []T {
+	xs = append(xs, x)
+	if n := len(xs); n > maxRecent {
+		xs = slices.Clone(xs[n-maxRecent:])
+	}
+	return xs
+}
 
 // signal wakes a reader of a one-slot channel without blocking.
 func signal(c chan struct{}) {
@@ -74,8 +100,9 @@ func signal(c chan struct{}) {
 
 // ---- host ----------------------------------------------------------------
 
-// Host is the end that decides. It plays as the roster's first member and
-// seats guests in roster order as they join.
+// Host is the end that decides. It plays as the roster's first member;
+// guests take their seats by naming their peer when they join (trusted on
+// the LAN until the room layer authenticates peers [spec P5]).
 type Host struct {
 	p       *play.Host[command, noInput, update]
 	me      string
@@ -85,9 +112,8 @@ type Host struct {
 
 	mu      sync.Mutex
 	st      *room.State
-	roster  []string
 	seats   map[play.GuestID]string
-	next    int // roster index of the next guest to seat
+	played  []played
 	refused []refusal
 }
 
@@ -97,11 +123,8 @@ func NewHost(ln net.Listener, s room.Setup, g game.Game, o Options) (*Host, erro
 	if err != nil {
 		return nil, err
 	}
-	h := &Host{st: st, me: s.Roster[0].Peer, next: 1, seats: map[play.GuestID]string{},
+	h := &Host{st: st, me: s.Roster[0].Peer, seats: map[play.GuestID]string{},
 		changes: make(chan struct{}, 1), done: make(chan struct{})}
-	for _, m := range s.Roster {
-		h.roster = append(h.roster, m.Peer)
-	}
 	h.p = play.Listen[command, noInput, update](ln, config(o))
 	h.wg.Add(1)
 	go h.loop()
@@ -121,14 +144,16 @@ func (h *Host) loop() {
 		for _, m := range h.p.Poll() {
 			switch m.Kind {
 			case play.MsgJoin:
-				h.seat(m.Guest)
+				h.p.Welcome(m.Guest, 0) // seated by its claim, which comes next
 			case play.MsgLeave:
 				h.mu.Lock()
 				delete(h.seats, m.Guest)
 				h.mu.Unlock()
 			case play.MsgCmd:
 				h.mu.Lock()
-				if peer, ok := h.seats[m.Guest]; ok {
+				if m.Cmd.Claim != "" {
+					h.seat(m.Guest, m.Cmd.Claim)
+				} else if peer, ok := h.seats[m.Guest]; ok {
 					_, _ = h.play(peer, m.Cmd.ID, m.Cmd.Body)
 				}
 				h.mu.Unlock()
@@ -137,18 +162,29 @@ func (h *Host) loop() {
 	}
 }
 
-// seat gives a joining guest the next roster seat and the game so far.
-func (h *Host) seat(id play.GuestID) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.next >= len(h.roster) {
-		h.p.Reject(id, ReasonFull)
+// seat gives a guest the seat of the peer it names, and the game so far. A
+// peer not in the roster, the host's own, or one already seated is turned
+// away. Callers hold mu.
+func (h *Host) seat(id play.GuestID, peer string) {
+	taken := peer == h.me
+	for _, p := range h.seats {
+		taken = taken || p == peer
+	}
+	if taken || !h.inRoster(peer) {
+		h.p.Kick(id)
 		return
 	}
-	h.seats[id] = h.roster[h.next]
-	h.next++
-	h.p.Welcome(id, h.next) // player numbers count from 1, the host
+	h.seats[id] = peer
 	h.publish()
+}
+
+func (h *Host) inRoster(peer string) bool {
+	for _, m := range h.st.Setup().Roster {
+		if m.Peer == peer {
+			return true
+		}
+	}
+	return false
 }
 
 // play decides and applies one move. Callers hold mu.
@@ -170,15 +206,13 @@ func (h *Host) play(peer, id string, cmd []byte) (int, error) {
 		h.refuse(peer, id, err)
 		return 0, err
 	}
+	h.played = recent(h.played, played{peer, id, r.Seq})
 	h.publish()
 	return r.Seq, nil
 }
 
 func (h *Host) refuse(peer, id string, err error) {
-	h.refused = append(h.refused, refusal{peer, id, err.Error()})
-	if n := len(h.refused); n > maxRefused {
-		h.refused = slices.Clone(h.refused[n-maxRefused:])
-	}
+	h.refused = recent(h.refused, refusal{peer, id, err.Error()})
 	h.publish()
 }
 
@@ -188,7 +222,7 @@ func (h *Host) publish() {
 	if err != nil {
 		return // a state that cannot be encoded cannot be sent either; the next step retries
 	}
-	h.p.Broadcast(update{Snapshot: snap, Refused: slices.Clone(h.refused)})
+	h.p.Broadcast(update{Snapshot: snap, Played: slices.Clone(h.played), Refused: slices.Clone(h.refused)})
 	signal(h.changes)
 }
 
@@ -208,6 +242,22 @@ func (h *Host) State() []byte {
 
 // Changes is signalled after each step.
 func (h *Host) Changes() <-chan struct{} { return h.changes }
+
+// Over reports whether the game has ended, and what its record keeps.
+func (h *Host) Over() (bool, []byte) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return over(h.st)
+}
+
+// over is whether st has ended, and the game's result: its Resulter's, or
+// the final state.
+func over(st *room.State) (bool, []byte) {
+	if p := st.Info().Phase; p != room.Finished && p != room.Expired {
+		return false, nil
+	}
+	return true, st.Record().Result
+}
 
 // Close ends the room for every guest.
 func (h *Host) Close() error {
@@ -235,21 +285,24 @@ type Guest struct {
 
 	mu      sync.Mutex
 	st      *room.State
+	played  []played
 	refused []refusal
 	updated chan struct{} // closed and replaced on every new copy
 }
 
-// JoinGuest joins the host over c and waits for the game so far.
-func JoinGuest(ctx context.Context, c net.Conn, g game.Game, o Options) (*Guest, error) {
+// JoinGuest takes peer's seat in the game the host serves over c, and waits
+// for the game so far.
+func JoinGuest(ctx context.Context, c net.Conn, g game.Game, peer string, o Options) (*Guest, error) {
 	p, err := play.Join[command, noInput, update](ctx, c, config(o))
 	if err != nil {
 		return nil, err
 	}
+	p.Send(command{Claim: peer})
 	gst := &Guest{p: p, g: g, changes: make(chan struct{}, 1), done: make(chan struct{}), updated: make(chan struct{})}
 	for gst.st == nil {
 		gst.take()
 		if err := p.Err(); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("turn: %q was not seated: %w", peer, err)
 		}
 		select {
 		case <-ctx.Done():
@@ -258,12 +311,7 @@ func JoinGuest(ctx context.Context, c net.Conn, g game.Game, o Options) (*Guest,
 		case <-time.After(poll):
 		}
 	}
-	roster := gst.st.Setup().Roster
-	if n := p.Player(); n < 2 || n > len(roster) {
-		_ = p.Close()
-		return nil, errors.New("turn: host gave an invalid seat")
-	}
-	gst.me = roster[p.Player()-1].Peer
+	gst.me = peer
 	gst.wg.Add(1)
 	go gst.loop()
 	return gst, nil
@@ -295,7 +343,7 @@ func (g *Guest) take() {
 		return // an untrusted copy that does not decode is ignored
 	}
 	g.mu.Lock()
-	g.st, g.refused = st, u.Refused
+	g.st, g.played, g.refused = st, u.Played, u.Refused
 	close(g.updated)
 	g.updated = make(chan struct{})
 	g.mu.Unlock()
@@ -312,6 +360,9 @@ func (g *Guest) Submit(ctx context.Context, id string, cmd []byte) (int, error) 
 	for {
 		g.mu.Lock()
 		seq, played := g.st.Receipt(g.me, id)
+		if !played {
+			seq, played = g.playedLocked(id)
+		}
 		refused := g.refusedLocked(id)
 		updated := g.updated
 		g.mu.Unlock()
@@ -335,6 +386,15 @@ func (g *Guest) Submit(ctx context.Context, id string, cmd []byte) (int, error) 
 	}
 }
 
+func (g *Guest) playedLocked(id string) (int, bool) {
+	for _, p := range g.played {
+		if p.Peer == g.me && p.ID == id {
+			return p.Seq, true
+		}
+	}
+	return 0, false
+}
+
 func (g *Guest) refusedLocked(id string) error {
 	for i := len(g.refused) - 1; i >= 0; i-- {
 		if r := g.refused[i]; r.Peer == g.me && r.ID == id {
@@ -353,6 +413,13 @@ func (g *Guest) State() []byte {
 
 // Changes is signalled after each new copy.
 func (g *Guest) Changes() <-chan struct{} { return g.changes }
+
+// Over reports whether the game has ended, and what its record keeps.
+func (g *Guest) Over() (bool, []byte) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return over(g.st)
+}
 
 // Err is nil while the room lasts.
 func (g *Guest) Err() error { return g.p.Err() }
