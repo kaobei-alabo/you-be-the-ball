@@ -309,3 +309,71 @@ func TestAPlayerReleasedWhileCutOffJoinsAgainOnceBack(t *testing.T) {
 		t.Error("Bea does not have the room as it went on:", m.Name)
 	}
 }
+
+func TestARealtimeMatchEndsWhenItsHostLeaves(t *testing.T) {
+	hostNode := openNode(t)
+	host, err := Create(Config{Node: hostNode, App: app, Cast: cast, Games: findGame, Name: "Host"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Close()
+	b := mustEnter(t, host, "Bea", "")
+	until(t, 2*time.Second, "Bea in", func() bool { return len(host.State().Members) == 2 })
+	host.Do(Command{Op: OpGame, Game: "ball"})
+	host.Do(Command{Op: OpStart})
+	until(t, 2*time.Second, "the match starts", func() bool { return b.State().Match != nil })
+	hostNode.Close()
+	until(t, 4*time.Second, "Bea hosts the room and the match is over", func() bool {
+		s := b.State()
+		return s.Host == b.Me() && s.Match == nil
+	})
+}
+
+// A room where nothing happens keeps everyone: nobody is marked away and
+// the host never changes. (The host used to send nothing while the room
+// did not change, so its guests took it for gone every Timeout.)
+func TestAQuietRoomStaysTogether(t *testing.T) {
+	host := create(t, "Host", "")
+	bea := mustEnter(t, host, "Bea", "")
+	until(t, 2*time.Second, "Bea in", func() bool { return len(host.State().Members) == 2 })
+	for end := time.Now().Add(3 * Timeout); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		m, _ := host.State().Member(bea.Me())
+		if m.Away || bea.Host() != host.Me() || bea.m.Hosting() != nil {
+			t.Fatalf("after a quiet %v: Bea away %v, Bea thinks %s hosts", time.Since(end.Add(-3*Timeout)), m.Away, bea.Host())
+		}
+	}
+}
+
+// As a player found it: the host's node was already findable (it had
+// browsed, or hosted before) when the finder first saw it with no room;
+// the room it opens then, and the next one, are still listed.
+func TestARoomOpenedAfterTheFinderSawItsNodeIsListed(t *testing.T) {
+	if testing.Short() || os.Getenv("CI") != "" {
+		t.Skip("mDNS needs a network interface that multicasts, which CI runners may not have")
+	}
+	hostNode, finder := openNode(t), openNode(t)
+	if err := hostNode.Announce(service); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var mu sync.Mutex
+	listed := map[string]bool{}
+	go Browse(ctx, finder, func(l Listing) { mu.Lock(); listed[l.Invite.Room] = true; mu.Unlock() })
+	time.Sleep(2 * time.Second) // the finder has seen the host's node, hosting nothing
+	shown := func(id string) func() bool {
+		return func() bool { mu.Lock(); defer mu.Unlock(); return listed[id] }
+	}
+	first, err := Create(config(hostNode, "Host", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	until(t, 6*time.Second, "the first room is listed", shown(first.ID()))
+	first.Close()
+	second, err := Create(config(hostNode, "Host", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	until(t, 6*time.Second, "the second room is listed", shown(second.ID()))
+}
