@@ -2,6 +2,17 @@
 
 A Go prototype for small, player-hosted game rooms on a LAN. One player creates a room and starts it once everyone is connected. From then on every player can move at any time, and every player keeps an identical copy of the game in memory. One player, the host, only puts the moves into one order: moves made at the same time are agreed on together, and when two conflict under the game's rules, the one that reached the host first wins. If the host drops out of a game of three or more, another player takes over. The bundled counter is a test game, not part of the library.
 
+## Party app
+
+One app for the whole party: open a room or find one nearby, pick a character, and the host chooses the game and who plays. Players on the same LAN find each other by themselves; an invite (copied in the room, pasted on the home screen) works where they do not.
+
+```sh
+go run ./cmd/party                    # you
+go run ./cmd/party -profile second    # a second player on the same computer
+```
+
+Keys are the same in every game: arrows or WASD move, Space or Enter confirms, X or Backspace cancels, ESC goes back (in a match it opens the menu), hold Tab to see who is in the room, F11 for full screen.
+
 ## Offline demo
 
 From the project root. The project needs Go 1.26; an older Go downloads it automatically, along with the modules, on first use:
@@ -118,10 +129,15 @@ To change the defaults, create `~/.you-be-the-ball/config.json` with only the fi
 | `framework/realtime` | Runs a `game.RealtimeGame` between a host and guests over `framework/play`: seats (over libp2p only the player's own, which they take back on a new link), Away and Back, pausing, the end, and the guest's pacing. |
 | `framework/gametest` | Runs a game's rules in a Go test: no screen, no network; checks that a turn game replays. |
 | `framework/home` | Profiles and `config.json` under `~/.you-be-the-ball`. |
+| `shell` | Where a game meets the app: `shell.Register`, the match `Scene` (the ESC menu, pausing, the end) over the room's links. |
+| `shell/ui` | What every screen draws with: the pixel fonts (with Chinese), the palette, text, panels, lists, text fields, and the keys every game shares (ESC, Tab and F11 are the app's; arrows/WASD, Space/Enter, X/Backspace mean the same everywhere). |
+| `shell/sound` | The one audio output and the app's music and effects volumes. |
+| `shell/party` | The party app's screens: home, rooms nearby, invites, settings, the room's lobby (characters, the game, who plays, computer seats, kicking) and its matches. |
 | `characters` | The cast every game shares: a player picks one in the room's lobby and keeps it from game to game; a seat carries it in `Seat.Look`. Each game draws the characters in its own style from their traits. No Ebitengine. |
 | `shell` | Where a game meets the app: `Register`, the screen interfaces, and the `Scene` that runs a match with the ESC menu every game shares. |
 | `games/counter` | The test game; `games/counter/screen` is its screen. |
 | `games/dodgeball` | The dodgeball game (see below). |
+| `cmd/party` | The party app: rooms on the LAN, every registered game. `-profile` picks another identity, to play two on one computer. |
 | `cmd/you-be-the-ball` | The CLI. `cmd/demo` is the offline demo. |
 
 `framework/game` and `framework/consensus/room` use only the standard library. To write a game, see [`docs/developing-a-game.md`](docs/developing-a-game.md).
