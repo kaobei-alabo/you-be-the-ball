@@ -4,7 +4,7 @@
 
 - **Font: Fusion Pixel Font** (12px and 8px, proportional, Traditional Chinese `zh_hant` builds; release 2026.11.10)
   - Author: TakWolf, Copyright (c) 2022
-  - Licence: SIL Open Font License 1.1 (full text in `assets/fonts/OFL.txt`; licences of the fonts it is derived from — Ark Pixel, Cubic 11, Galmuri, BoutiqueBitmap7x7, Misaki, Miseki Bitmap — in `assets/fonts/LICENSES/`)
+  - Licence: SIL Open Font License 1.1 (full text in `shell/ui/fonts/OFL.txt`; licences of the fonts it is derived from — Ark Pixel, Cubic 11, Galmuri, BoutiqueBitmap7x7, Misaki, Miseki Bitmap — in `shell/ui/fonts/LICENSES/`)
   - Source: https://github.com/TakWolf/fusion-pixel-font
   - Titles use the 12px font drawn at exactly 2× (24 px, `art.TitleFace`); no other font file is involved.
 - **Character and dog sprites, crown, collar**: hand-authored pixel parts assembled by `cmd/avatar` from per-character traits in `characters/characters.json` (the shared cast) and `assets/boss.json` (no photo pixels are used).

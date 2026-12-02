@@ -184,11 +184,3 @@ func TestReadSheetFallsBackOnlyWhenMissing(t *testing.T) {
 		t.Error("wrong size: want error")
 	}
 }
-
-func TestFontIsEmbedded(t *testing.T) {
-	for _, f := range []string{FontFile, "fonts/OFL.txt"} {
-		if _, err := fs.Stat(assets.FS, f); err != nil {
-			t.Error(err)
-		}
-	}
-}
