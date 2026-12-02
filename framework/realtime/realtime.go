@@ -5,8 +5,9 @@
 // The game only writes its rules and its screen [spec P4].
 //
 // The link is framework/play. Each player claims their seat by peer name
-// when they join; until the room layer authenticates peers [spec P5], the
-// claim is trusted, as everything on the LAN is [spec Q1].
+// when they join. Over libp2p (framework/node) the link authenticates the
+// peer, so nobody can take another player's seat; over plain TCP (a match
+// played alone, tests) the claim is trusted.
 package realtime
 
 import (
@@ -85,6 +86,7 @@ type Host[S any, I comparable, E any] struct {
 	match game.RealtimeMatch[S, I, E]
 	setup game.MatchSetup
 	seats map[play.GuestID]game.SeatID
+	auth  map[play.GuestID]string // who each link is, as its link authenticated them; "" if it cannot tell
 	away  map[game.SeatID]bool
 	tps   int
 	hold  Hold
@@ -105,7 +107,7 @@ func NewHost[S any, I comparable, E any](ln net.Listener, g game.RealtimeGame[S,
 		_ = ln.Close()
 		return nil, fmt.Errorf("realtime: start the match: %w", err)
 	}
-	h := &Host[S, I, E]{match: m, setup: setup, seats: map[play.GuestID]game.SeatID{}, away: map[game.SeatID]bool{}, tps: g.TPS()}
+	h := &Host[S, I, E]{match: m, setup: setup, seats: map[play.GuestID]game.SeatID{}, auth: map[play.GuestID]string{}, away: map[game.SeatID]bool{}, tps: g.TPS()}
 	// Players who have not joined yet are away until they do.
 	for _, s := range setup.Humans()[1:] {
 		h.away[s.ID] = true
@@ -174,16 +176,12 @@ func (h *Host[S, I, E]) seatGuests() {
 	for _, m := range h.p.Poll() {
 		switch m.Kind {
 		case play.MsgJoin:
+			h.auth[m.Guest] = m.Peer
 			h.p.Welcome(m.Guest, 0) // seated by its claim, which comes next
 		case play.MsgCmd:
-			seat, ok := h.setup.SeatOf(m.Cmd.Peer)
-			if !ok || seat == 0 || !h.away[seat] {
-				h.p.Kick(m.Guest) // no such seat, the host's own, or taken
-				continue
-			}
-			h.seats[m.Guest], h.away[seat] = seat, false
-			h.match.Back(seat)
+			h.claim(m.Guest, m.Cmd.Peer)
 		case play.MsgLeave:
+			delete(h.auth, m.Guest)
 			if seat, ok := h.seats[m.Guest]; ok {
 				delete(h.seats, m.Guest)
 				h.away[seat] = true
@@ -191,6 +189,50 @@ func (h *Host[S, I, E]) seatGuests() {
 			}
 		}
 	}
+}
+
+// claim seats guest id in peer's seat. A link that authenticates its peer
+// may only claim that peer's seat, and takes it over from an older link of
+// the same peer that has not timed out yet: the player came back on a new
+// link before the host noticed the old one drop [spec D14]. A claim the
+// link cannot vouch for only gets a seat nobody holds.
+func (h *Host[S, I, E]) claim(id play.GuestID, peer string) {
+	auth := h.auth[id]
+	seat, ok := h.setup.SeatOf(peer)
+	if !ok || seat == 0 || auth != "" && auth != peer {
+		h.turnAway(id) // no such seat, the host's own, or someone else's
+		return
+	}
+	if !h.away[seat] {
+		old, held := h.holder(seat)
+		if auth == "" || !held || h.auth[old] != peer {
+			h.turnAway(id) // taken
+			return
+		}
+		delete(h.seats, old) // the same player's older link: no Away, they are back already
+		delete(h.auth, old)
+		h.p.Kick(old)
+		h.seats[id] = seat
+		return
+	}
+	h.seats[id], h.away[seat] = seat, false
+	h.match.Back(seat)
+}
+
+// turnAway drops a link that has no seat; a kicked link reports no leave.
+func (h *Host[S, I, E]) turnAway(id play.GuestID) {
+	delete(h.auth, id)
+	h.p.Kick(id)
+}
+
+// holder is the link sitting in seat.
+func (h *Host[S, I, E]) holder(seat game.SeatID) (play.GuestID, bool) {
+	for id, s := range h.seats {
+		if s == seat {
+			return id, true
+		}
+	}
+	return 0, false
 }
 
 // Close ends the match for every guest.

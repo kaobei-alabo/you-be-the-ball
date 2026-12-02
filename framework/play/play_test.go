@@ -430,3 +430,26 @@ func TestDroppedInputsDoNotPlayOut(t *testing.T) {
 		t.Errorf("then %d (seq %d), want 5 held and nothing new", in, seq)
 	}
 }
+
+func TestADismissedGuestIsToldWhy(t *testing.T) {
+	h := listen(t)
+	g, id := join(t, h, 1)
+	h.Dismiss(id, ReasonKicked)
+	waitFor(t, "the guest to be told", func() bool { return g.Err() != nil })
+	var re RejectError
+	if !errors.As(g.Err(), &re) || re.Reason != ReasonKicked {
+		t.Fatalf("err %v, want ReasonKicked", g.Err())
+	}
+}
+
+func TestGuestsGetTheLastUpdateBeforeTheHostCloses(t *testing.T) {
+	h := listen(t)
+	g, _ := join(t, h, 1)
+	h.Broadcast(view{N: 7})
+	_ = h.Close()
+	waitFor(t, "the end", func() bool { return g.Err() != nil })
+	fs := g.Updates()
+	if len(fs) == 0 || fs[len(fs)-1].Update.N != 7 {
+		t.Fatalf("updates %+v: the last one was lost", fs)
+	}
+}

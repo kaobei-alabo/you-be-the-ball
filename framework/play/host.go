@@ -147,7 +147,7 @@ func (h *Host[C, I, U]) handshake(c *hconn[C, I, U]) bool {
 		return false
 	}
 	c.state = csJoining
-	h.inbox = append(h.inbox, Msg[C]{Guest: c.id, Kind: MsgJoin})
+	h.inbox = append(h.inbox, Msg[C]{Guest: c.id, Kind: MsgJoin, Peer: PeerOf(c.conn)})
 	h.wg.Add(1)
 	go h.write(c)
 	return true
@@ -285,6 +285,20 @@ func (h *Host[C, I, U]) Kick(id GuestID) {
 	c.box.finish(nil)
 }
 
+// Dismiss drops a welcomed guest and tells it why (no MsgLeave is reported
+// for it): its Err is a RejectError with r, not ReasonHostLost, so it does
+// not mistake being sent away for the host being gone.
+func (h *Host[C, I, U]) Dismiss(id GuestID, r Reason) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	c := h.conns[id]
+	if c == nil || c.state != csWelcomed {
+		return
+	}
+	c.state, c.silent = csGone, true
+	c.box.finish(&toGuest[U]{Kind: gClosed, Reason: r})
+}
+
 // Broadcast queues u for every welcomed guest. A guest whose writer is still
 // busy gets only the newest update, with the skipped ones folded in by
 // Config.Merge. u must not be changed afterwards.
@@ -299,7 +313,8 @@ func (h *Host[C, I, U]) Broadcast(u U) {
 	}
 }
 
-// Close tells every guest ReasonHostClosed, closes the listener and waits for
+// Close sends every guest the last update not yet sent, then tells them
+// ReasonHostClosed, closes the listener and waits for
 // every goroutine; it is bounded by Timeout for the final messages.
 func (h *Host[C, I, U]) Close() error {
 	h.mu.Lock()
@@ -314,7 +329,7 @@ func (h *Host[C, I, U]) Close() error {
 			_ = c.conn.Close() // no writer yet
 			continue
 		}
-		c.box.finish(&toGuest[U]{Kind: gClosed, Reason: ReasonHostClosed})
+		c.box.close(&toGuest[U]{Kind: gClosed, Reason: ReasonHostClosed})
 	}
 	h.mu.Unlock()
 	err := h.ln.Close()

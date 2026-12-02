@@ -90,9 +90,19 @@ func (m *mailbox[U]) putUpdate(seq uint64, u U) {
 
 // finish queues last (if any) as the final message; a pending update is
 // dropped: the guest is leaving.
-func (m *mailbox[U]) finish(last *toGuest[U]) {
+func (m *mailbox[U]) finish(last *toGuest[U]) { m.end(last, false) }
+
+// close is finish for a room that ends: the pending update goes first, so
+// every guest leaves with the last of the game, which one of them may host
+// on from.
+func (m *mailbox[U]) close(last *toGuest[U]) { m.end(last, true) }
+
+func (m *mailbox[U]) end(last *toGuest[U], keep bool) {
 	m.mu.Lock()
 	if !m.final {
+		if keep && m.upd != nil {
+			m.ctrl = append(m.ctrl, toGuest[U]{Kind: gUpdate, Seq: m.seq, Update: m.upd})
+		}
 		m.final, m.upd = true, nil
 		if last != nil {
 			m.ctrl = append(m.ctrl, *last)

@@ -1,0 +1,249 @@
+package session
+
+import (
+	"encoding/json"
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/kaobei-alabo/you-be-the-ball/framework/game"
+)
+
+var cast = []string{"champion", "ziv", "ted", "mia"}
+
+var games = map[string]game.Info{
+	"ball":  {ID: "ball", Name: "Ball", Version: "1", MinPlayers: 3, MaxPlayers: 4, Bots: true, Mode: game.Realtime},
+	"cards": {ID: "cards", Name: "Cards", Version: "1", MinPlayers: 2, MaxPlayers: 3, Mode: game.Turn},
+}
+
+func findGame(id string) (game.Info, bool) { g, ok := games[id]; return g, ok }
+
+// table is a room's state played through its rules, as the host would:
+// Decide on the host's rules, Apply everywhere.
+type table struct {
+	t     *testing.T
+	host  *rules
+	state []byte
+}
+
+func newTable(t *testing.T, host string) *table {
+	r := &rules{me: host, cast: cast, games: findGame}
+	st, err := r.Start(game.MatchSetup{Seats: []game.Seat{{Peer: host}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &table{t: t, host: r, state: st}
+}
+
+func (tb *table) do(actor string, c Command) error {
+	tb.t.Helper()
+	b, _ := json.Marshal(c)
+	ev, err := tb.host.Decide(tb.state, actor, b)
+	if err != nil {
+		return err
+	}
+	// Any member's rules apply it the same: Apply does not use me.
+	next, err := (&rules{me: "someone else", cast: cast, games: findGame}).Apply(tb.state, ev)
+	if err != nil {
+		tb.t.Fatal(err)
+	}
+	tb.state = next
+	return nil
+}
+
+func (tb *table) must(actor string, c Command) {
+	tb.t.Helper()
+	if err := tb.do(actor, c); err != nil {
+		tb.t.Fatalf("%s %s: %v", actor, c.Op, err)
+	}
+}
+
+func (tb *table) s() State {
+	s, err := decode(tb.state)
+	if err != nil {
+		tb.t.Fatal(err)
+	}
+	return s
+}
+
+func join(name, char string) Command { return Command{Op: OpJoin, Name: name, Char: char} }
+
+func TestMembersAreInTheOrderTheyJoined(t *testing.T) {
+	tb := newTable(t, "h")
+	tb.must("h", join("Host", "mia"))
+	tb.must("b", join("Bea", "ted"))
+	tb.must("c", join("Cy", "ziv"))
+	var got []string
+	for _, m := range tb.s().Members {
+		got = append(got, m.Peer+"/"+m.Char)
+	}
+	if !slices.Equal(got, []string{"h/mia", "b/ted", "c/ziv"}) {
+		t.Fatal(got)
+	}
+	if tb.s().Host != "h" {
+		t.Error("the creator hosts")
+	}
+}
+
+func TestATakenCharacterIsSwappedForTheFirstFreeOne(t *testing.T) {
+	tb := newTable(t, "h")
+	tb.must("h", join("Host", "champion"))
+	tb.must("b", join("Bea", "champion"))
+	m, _ := tb.s().Member("b")
+	if m.Char != "ziv" || m.Want != "champion" {
+		t.Fatalf("got %q wanting %q; want ziv, having asked for champion", m.Char, m.Want)
+	}
+	// The character freed later is not given back by itself [spec Q15].
+	tb.must("h", Command{Op: OpLeave})
+	if m, _ := tb.s().Member("b"); m.Char != "ziv" {
+		t.Error("swapped back by itself")
+	}
+	tb.must("b", Command{Op: OpChar, Char: "champion"})
+	if m, _ := tb.s().Member("b"); m.Char != "champion" || m.Want != "" {
+		t.Errorf("asked again: %+v", m)
+	}
+	tb.must("c", join("Cy", "nobody-by-this-name"))
+	if m, _ := tb.s().Member("c"); m.Char != "ziv" {
+		t.Errorf("an unknown character gives the first free one, got %q", m.Char)
+	}
+}
+
+func TestTheRoomHoldsNoMoreThanTheCast(t *testing.T) {
+	tb := newTable(t, "h")
+	for _, p := range []string{"h", "b", "c", "d"} {
+		tb.must(p, join(p, ""))
+	}
+	if err := tb.do("e", join("e", "")); !errors.Is(err, ErrFull) {
+		t.Fatalf("a fifth: %v", err)
+	}
+	tb.must("b", join("Bea again", "")) // a member changing their name is not a newcomer
+}
+
+func TestAKickedPlayerCannotComeBack(t *testing.T) {
+	tb := newTable(t, "h")
+	tb.must("h", join("Host", ""))
+	tb.must("b", join("Bea", ""))
+	if err := tb.do("b", Command{Op: OpKick, Peer: "h"}); !errors.Is(err, ErrNotHost) {
+		t.Fatalf("a guest kicking: %v", err)
+	}
+	tb.must("h", Command{Op: OpKick, Peer: "b"})
+	if _, ok := tb.s().Member("b"); ok {
+		t.Fatal("still in the room")
+	}
+	if err := tb.do("b", join("Bea", "")); !errors.Is(err, ErrBanned) {
+		t.Fatalf("coming back: %v", err)
+	}
+}
+
+func TestOnlyTheHostRunsTheRoom(t *testing.T) {
+	tb := newTable(t, "h")
+	tb.must("h", join("Host", ""))
+	tb.must("b", join("Bea", ""))
+	for _, c := range []Command{{Op: OpGame, Game: "ball"}, {Op: OpPick, Peers: []string{"b"}}, {Op: OpBots, Bots: 1},
+		{Op: OpStart}, {Op: OpAway, Peer: "h"}, {Op: OpHost}} {
+		if err := tb.do("b", c); !errors.Is(err, ErrNotHost) {
+			t.Errorf("guest %s: %v", c.Op, err)
+		}
+	}
+}
+
+func TestAStartedMatchHasTheHostFirstAndTheComputerFillsIn(t *testing.T) {
+	tb := newTable(t, "h")
+	tb.must("h", join("Host", "ted"))
+	tb.must("b", join("Bea", "champion"))
+	tb.must("h", Command{Op: OpGame, Game: "ball", Options: []byte(`{"speed":2}`)})
+	tb.must("h", Command{Op: OpStart})
+	s := tb.s()
+	if s.Match == nil || s.Match.Host != "h" {
+		t.Fatal("no match", s.Match)
+	}
+	seats := s.Match.Setup.Seats
+	if len(seats) != 3 || seats[0].Peer != "h" || seats[1].Peer != "b" || !seats[2].Bot {
+		t.Fatalf("seats %+v: two players and a computer for the three the game needs", seats)
+	}
+	if string(seats[0].Look) != "ted" || string(seats[1].Look) != "champion" || string(seats[2].Look) != "ziv" {
+		t.Errorf("looks %s %s %s; a computer seat gets a character nobody in the room has", seats[0].Look, seats[1].Look, seats[2].Look)
+	}
+	if string(s.Match.Setup.Options) != `{"speed":2}` || s.Match.Setup.Game != "ball" {
+		t.Errorf("setup %+v", s.Match.Setup)
+	}
+	if err := tb.do("b", Command{Op: OpChar, Char: "mia"}); !errors.Is(err, ErrInMatch) {
+		t.Errorf("a player changing character mid-match: %v", err)
+	}
+	tb.must("h", Command{Op: OpEnd, Result: []byte("won")})
+	if s := tb.s(); s.Match != nil || s.Last == nil || string(s.Last.Result) != "won" {
+		t.Errorf("after the end: %+v %+v", s.Match, s.Last)
+	}
+}
+
+func TestAGameWithoutComputersNeedsEnoughPlayers(t *testing.T) {
+	tb := newTable(t, "h")
+	tb.must("h", join("Host", ""))
+	tb.must("h", Command{Op: OpGame, Game: "cards"})
+	if err := tb.do("h", Command{Op: OpStart}); !errors.Is(err, ErrPlayers) {
+		t.Fatalf("alone at cards: %v", err)
+	}
+	for _, p := range []string{"b", "c", "d"} {
+		tb.must(p, join(p, ""))
+	}
+	tb.must("h", Command{Op: OpStart})
+	if n := len(tb.s().Match.Setup.Seats); n != 3 {
+		t.Errorf("%d seats; the first three to join play", n)
+	}
+}
+
+func TestTheHostPicksWhoPlays(t *testing.T) {
+	tb := newTable(t, "h")
+	for _, p := range []string{"h", "b", "c", "d"} {
+		tb.must(p, join(p, ""))
+	}
+	tb.must("h", Command{Op: OpGame, Game: "cards"})
+	tb.must("h", Command{Op: OpPick, Peers: []string{"d", "h"}})
+	tb.must("h", Command{Op: OpStart})
+	var got []string
+	for _, s := range tb.s().Match.Setup.Seats {
+		got = append(got, s.Peer)
+	}
+	if !slices.Equal(got, []string{"h", "d"}) {
+		t.Errorf("seats %v", got)
+	}
+	tb.must("h", Command{Op: OpEnd})
+	tb.must("h", Command{Op: OpPick, Peers: []string{"b", "c"}})
+	if err := tb.do("h", Command{Op: OpStart}); !errors.Is(err, ErrHostPlays) {
+		t.Errorf("without the host: %v", err)
+	}
+}
+
+func TestAnAwayMemberIsReleasedOnlyWhileAway(t *testing.T) {
+	tb := newTable(t, "h")
+	tb.must("h", join("Host", ""))
+	tb.must("b", join("Bea", "mia"))
+	tb.must("h", Command{Op: OpRelease, Peer: "b"})
+	if _, ok := tb.s().Member("b"); !ok {
+		t.Fatal("released while here")
+	}
+	tb.must("h", Command{Op: OpAway, Peer: "b"})
+	if order(tb.state)[0] != "h" || len(order(tb.state)) != 1 {
+		t.Errorf("order %v: an away member does not take over", order(tb.state))
+	}
+	tb.must("h", Command{Op: OpRelease, Peer: "b"})
+	if _, ok := tb.s().Member("b"); ok {
+		t.Fatal("not released")
+	}
+	tb.must("c", join("Cy", "mia"))
+	if m, _ := tb.s().Member("c"); m.Char != "mia" {
+		t.Error("the released member's character is free again")
+	}
+}
+
+func TestDecidingTheSameStartTwiceRollsADifferentSeed(t *testing.T) {
+	tb := newTable(t, "h")
+	tb.must("h", join("Host", ""))
+	tb.must("h", Command{Op: OpGame, Game: "ball"})
+	b, _ := json.Marshal(Command{Op: OpStart})
+	e1, err1 := tb.host.Decide(tb.state, "h", b)
+	e2, err2 := tb.host.Decide(tb.state, "h", b)
+	if err1 != nil || err2 != nil || string(e1) == string(e2) {
+		t.Error("the host rolls the seed in Decide and writes it in the event")
+	}
+}

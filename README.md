@@ -110,10 +110,12 @@ To change the defaults, create `~/.you-be-the-ball/config.json` with only the fi
 | --- | --- |
 | `framework/game` | The `Game` interface: `Initial`, `Decide` and deterministic `Apply`; optionally `Finisher` (the game ends itself) and `Resulter` (what a record keeps, such as the score). To add a game to the CLI, implement `game.Game` and point `play` in `cmd/you-be-the-ball/repl.go` at it. |
 | `framework/consensus/room` | The lobby (admission, private invites, start), the started game's state and its pure `Apply`, retry receipts, expiry, records, moves files and their replay. No network IO. |
-| `framework/consensus/lan` | libp2p identities, invites, mDNS discovery, the lobby protocol, and Raft replication (hashicorp/raft) of the game after the start. |
+| `framework/consensus/lan` | The lobby protocol and Raft replication (hashicorp/raft) of the game after the start, on a `framework/node`. Parked for v1 [spec D13]. |
+| `framework/node` | This program on the network: a lasting libp2p identity per profile, links whose other end is authenticated (`PeerOf`), mDNS discovery, invites, and blocking a peer. |
+| `framework/session` | The party room: members in the order they joined, a character each (a taken one is swapped for the first free), at most one per character, kicking, the game and who plays, computer seats, starting a match. The room is itself a turn-based game on `framework/turn`, so when the host leaves, the first to join who is still here takes over; a member whose link drops keeps their place for 10 seconds. `Browse` lists rooms nearby. |
 | `framework/play` | A host-authoritative link over any `net.Conn` (TCP or libp2p): commands, updates merged for slow guests, timeouts, and one guest input per frame in order. The dodgeball's LAN play runs on it. |
-| `framework/turn` | A turn-based game kept in step without Raft: the host decides each move and sends everyone the whole game. Like `lan.Player`, its ends implement `game.Sync`. |
-| `framework/realtime` | Runs a `game.RealtimeGame` between a host and guests over `framework/play`: seats, Away and Back, the end, and the guest's pacing. |
+| `framework/turn` | A turn-based game kept in step without Raft: the host decides each move and sends everyone the whole game. A `Member` outlives its host: the next in order hosts from the copy every member has, and steps go on from the same version. Like `lan.Player`, it implements `game.Sync`. |
+| `framework/realtime` | Runs a `game.RealtimeGame` between a host and guests over `framework/play`: seats (over libp2p only the player's own, which they take back on a new link), Away and Back, pausing, the end, and the guest's pacing. |
 | `framework/gametest` | Runs a game's rules in a Go test: no screen, no network; checks that a turn game replays. |
 | `framework/home` | Profiles and `config.json` under `~/.you-be-the-ball`. |
 | `characters` | The cast every game shares: a player picks one in the room's lobby and keeps it from game to game; a seat carries it in `Seat.Look`. Each game draws the characters in its own style from their traits. No Ebitengine. |

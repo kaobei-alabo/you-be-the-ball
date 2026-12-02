@@ -516,3 +516,49 @@ func TestGameChoosesWhatTheRecordKeeps(t *testing.T) {
 		t.Fatal(string(r.Result), r.Status)
 	}
 }
+
+func openSetup(roster ...string) room.Setup {
+	now := time.Now()
+	s := room.Setup{ID: "open", Players: 13, Created: now, Expires: now.Add(time.Hour), Open: true}
+	for _, p := range roster {
+		s.Roster = append(s.Roster, member(p))
+	}
+	return s
+}
+
+func TestAnOpenRoomTakesCommandsFromAnyone(t *testing.T) {
+	s, err := room.NewState(openSetup("host"), counter.Game{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := submit(t, s, "newcomer", "1"); r.Err != "" || r.Seq != 2 {
+		t.Fatalf("a newcomer's command: %+v", r)
+	}
+	snap, err := s.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := room.Restore(snap, counter.Game{})
+	if err != nil {
+		t.Fatal("a newcomer's receipt must restore:", err)
+	}
+	if seq, ok := back.Receipt("newcomer", "1"); !ok || seq != 2 {
+		t.Errorf("receipt %d, %v", seq, ok)
+	}
+}
+
+func TestAnOpenRoomsSetupIsChecked(t *testing.T) {
+	for name, s := range map[string]room.Setup{
+		"nobody at the start": openSetup(),
+		"more than its size":  func() room.Setup { s := openSetup("a", "b"); s.Players = 1; return s }(),
+	} {
+		if _, err := room.NewState(s, counter.Game{}); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	closed := openSetup("a")
+	closed.Open = false
+	if _, err := room.NewState(closed, counter.Game{}); err == nil {
+		t.Error("a closed room of one is still refused")
+	}
+}
