@@ -7,8 +7,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      # Framework packages and the tools built on them; games/ holds the games.
-      CORE: ./framework/... ./games/counter ./cmd/you-be-the-ball/... ./cmd/demo/...
+      # Framework packages, the shared cast and the tools built on them;
+      # games/ holds the games.
+      CORE: ./framework/... ./characters/... ./games/counter ./cmd/you-be-the-ball/... ./cmd/demo/...
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -27,6 +28,12 @@ jobs:
         run: |
           bad=$(go list -deps ./framework/... | grep -E '/you-be-the-ball/(games|shell)/|hajimehoshi/ebiten' || true)
           if [ -n "$bad" ]; then echo "framework/ must not depend on:"; echo "$bad"; exit 1; fi
+      # A game's rules and the shared cast run where there is no screen:
+      # tests, the CLI, a future headless host.
+      - name: rules and the shared cast import no Ebitengine
+        run: |
+          bad=$(go list -deps ./characters/... ./games/counter ./games/dodgeball/internal/rules | grep hajimehoshi/ebiten || true)
+          if [ -n "$bad" ]; then echo "these must not depend on Ebitengine:"; echo "$bad"; exit 1; fi
       # Room core, race-checked as before. Run on its own so the game's
       # CPU-heavy suites cannot starve the lan timing tests.
       # Private repos get 2-vCPU runners (public ones 4): there the 32-player
