@@ -128,14 +128,19 @@ func (g *Game) adjustLobbyCmd(dir int) {
 	g.playCue(scene.CueMove)
 }
 
-// startFromLobby handles CmdLobbyStart: build the match from the room,
-// remember the choices and switch to play.
+// startFromLobby handles CmdLobbyStart. Alone, the match runs through the
+// framework (startSolo); a LAN host still builds it from the room itself,
+// remembers the choices and switches to play, until the room layer
+// replaces that path [spec P5].
 func (g *Game) startFromLobby() error {
 	lm, err := lobby.Start(g.lobby, lobby.Host)
 	if err != nil {
 		g.playCue(scene.CueBack)
 		log.Printf("game: cannot start: %v", err)
 		return nil
+	}
+	if g.net.host == nil {
+		return g.startSolo(lm)
 	}
 	m, err := newMatch(g.chars, g.seedFn(), lm)
 	if err != nil {

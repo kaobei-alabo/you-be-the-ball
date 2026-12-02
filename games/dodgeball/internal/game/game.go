@@ -17,9 +17,11 @@ import (
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/render"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/roster"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/scene"
+	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/screen"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/settings"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/sim"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/view"
+	"github.com/kaobei-alabo/you-be-the-ball/shell"
 )
 
 // Game implements ebiten.Game.
@@ -38,6 +40,11 @@ type Game struct {
 	settingsPath string
 	// net is the LAN room this player hosts, joins or browses for [spec 19].
 	net lan
+	// dodge is dodgeball as the framework runs it; solo is a match played
+	// alone with it [spec P4b], nil otherwise. LAN matches still run on the
+	// old path until the room layer replaces it [spec P5].
+	dodge shell.Game
+	solo  *shell.Scene
 }
 
 // New loads assets and opens the title screen. debug, when not empty, skips
@@ -65,7 +72,9 @@ func New(debug string) (*Game, error) {
 		vol = settings.Load(path)
 	}
 	base := &render.Renderer{Art: a, Chars: chars}
+	res := &screen.Resources{Chars: chars, Art: a, Sound: snd}
 	g := &Game{
+		dodge:        screen.Game(res),
 		chars:        chars,
 		sound:        snd,
 		rnd:          base,
@@ -87,6 +96,10 @@ func New(debug string) (*Game, error) {
 // then the LAN room (guests' messages and the broadcast, or the host's
 // picture on a guest).
 func (g *Game) Update() error {
+	if g.solo != nil {
+		g.updateSolo()
+		return nil
+	}
 	wasPlaying := g.flow.Running()
 	g.refreshRooms()
 	flow, out := g.flow.Update(readKeys())
@@ -184,6 +197,10 @@ func (g *Game) playCue(c scene.Cue) {
 
 // Draw renders the current scene.
 func (g *Game) Draw(screen *ebiten.Image) {
+	if g.solo != nil {
+		g.solo.Draw(screen)
+		return
+	}
 	r := g.rnd
 	if g.flow.Scene == scene.SceneLobby {
 		r = g.lobbyRnd
@@ -206,6 +223,17 @@ func readKeys() scene.Keys {
 		Esc:       inpututil.IsKeyJustPressed(ebiten.KeyEscape),
 		Text:      ebiten.AppendInputChars(nil),
 		Backspace: inpututil.IsKeyJustPressed(ebiten.KeyBackspace),
+	}
+}
+
+// readShellKeys samples the presses the framework's match menu and end
+// screen read [spec Q14].
+func readShellKeys() shell.Keys {
+	return shell.Keys{
+		Esc:     inpututil.IsKeyJustPressed(ebiten.KeyEscape),
+		Up:      inpututil.IsKeyJustPressed(ebiten.KeyArrowUp),
+		Down:    inpututil.IsKeyJustPressed(ebiten.KeyArrowDown),
+		Confirm: inpututil.IsKeyJustPressed(ebiten.KeySpace) || inpututil.IsKeyJustPressed(ebiten.KeyEnter),
 	}
 }
 
