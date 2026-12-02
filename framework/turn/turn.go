@@ -37,7 +37,22 @@ type Options struct {
 	// different games and versions never connect. Empty means Version.
 	Version            string
 	Timeout, Heartbeat time.Duration
+	// Admit, if set, says whether peer may take a seat given the game's
+	// state; framework/session turns away those it has kicked. Nil admits
+	// the roster, or anyone in an open room (room.Setup.Open).
+	Admit func(peer string, state []byte) bool
+	// Order, if set, lists who may host next, first first, given the
+	// game's state; framework/session puts its members in the order they
+	// joined. Nil is the roster's order. See Member.
+	Order func(state []byte) []string
 }
+
+// Reasons a guest is sent away. Neither is the host being gone, so a
+// Member does not look for a new host after one.
+const (
+	ReasonNoSeat = play.ReasonGame + 1 // the claimed seat is not this link's to take
+	ReasonKicked = play.ReasonKicked   // the host kicked this player
+)
 
 // Wire is the link version for a game: the framework's wire, the game's ID
 // and the game's own version.
@@ -100,9 +115,9 @@ func signal(c chan struct{}) {
 
 // ---- host ----------------------------------------------------------------
 
-// Host is the end that decides. It plays as the roster's first member;
-// guests take their seats by naming their peer when they join (trusted on
-// the LAN until the room layer authenticates peers [spec P5]).
+// Host is the end that decides. Guests take their seats by naming their
+// peer when they join; over libp2p (framework/node) the link authenticates
+// it, over plain TCP the claim is trusted.
 type Host struct {
 	p       *play.Host[command, noInput, update]
 	me      string
@@ -110,25 +125,45 @@ type Host struct {
 	done    chan struct{}
 	wg      sync.WaitGroup
 
+	admit func(peer string, state []byte) bool
+
 	mu      sync.Mutex
 	st      *room.State
 	seats   map[play.GuestID]string
+	auth    map[play.GuestID]string // who each link is, as its link authenticated them; "" if it cannot tell
 	played  []played
 	refused []refusal
 }
 
-// NewHost starts the game of s on ln. ln is closed by Close.
+// NewHost starts the game of s on ln, played by the roster's first member.
+// ln is closed by Close.
 func NewHost(ln net.Listener, s room.Setup, g game.Game, o Options) (*Host, error) {
 	st, err := room.NewState(s, g)
 	if err != nil {
+		_ = ln.Close()
 		return nil, err
 	}
-	h := &Host{st: st, me: s.Roster[0].Peer, seats: map[play.GuestID]string{},
+	return serve(ln, st, s.Roster[0].Peer, o), nil
+}
+
+// Resume hosts, as me, the game a Snapshot holds: the host left and me is
+// next [spec Q4]. Steps go on from the snapshot's version.
+func Resume(ln net.Listener, snapshot []byte, g game.Game, me string, o Options) (*Host, error) {
+	st, err := room.Restore(snapshot, g)
+	if err != nil {
+		_ = ln.Close()
+		return nil, fmt.Errorf("turn: resume: %w", err)
+	}
+	return serve(ln, st, me, o), nil
+}
+
+func serve(ln net.Listener, st *room.State, me string, o Options) *Host {
+	h := &Host{st: st, me: me, admit: o.Admit, seats: map[play.GuestID]string{}, auth: map[play.GuestID]string{},
 		changes: make(chan struct{}, 1), done: make(chan struct{})}
 	h.p = play.Listen[command, noInput, update](ln, config(o))
 	h.wg.Add(1)
 	go h.loop()
-	return h, nil
+	return h
 }
 
 func (h *Host) loop() {
@@ -144,11 +179,19 @@ func (h *Host) loop() {
 		for _, m := range h.p.Poll() {
 			switch m.Kind {
 			case play.MsgJoin:
+				h.mu.Lock()
+				h.auth[m.Guest] = m.Peer
+				h.mu.Unlock()
 				h.p.Welcome(m.Guest, 0) // seated by its claim, which comes next
 			case play.MsgLeave:
 				h.mu.Lock()
+				_, seated := h.seats[m.Guest]
 				delete(h.seats, m.Guest)
+				delete(h.auth, m.Guest)
 				h.mu.Unlock()
+				if seated {
+					signal(h.changes) // Online changed
+				}
 			case play.MsgCmd:
 				h.mu.Lock()
 				if m.Cmd.Claim != "" {
@@ -162,29 +205,95 @@ func (h *Host) loop() {
 	}
 }
 
-// seat gives a guest the seat of the peer it names, and the game so far. A
-// peer not in the roster, the host's own, or one already seated is turned
-// away. Callers hold mu.
+// seat gives a guest the seat of the peer it names, and the game so far.
+// A link that authenticates its peer may only claim that peer's seat, and
+// takes it over from an older link of the same peer: the player came back
+// before the host noticed the old link drop [spec D14]. A claim the link
+// cannot vouch for only gets a seat nobody holds. The host's own seat, and
+// peers the game does not admit, are turned away. Callers hold mu.
 func (h *Host) seat(id play.GuestID, peer string) {
-	taken := peer == h.me
-	for _, p := range h.seats {
-		taken = taken || p == peer
-	}
-	if taken || !h.inRoster(peer) {
-		h.p.Kick(id)
+	auth := h.auth[id]
+	if peer == "" || peer == h.me || auth != "" && auth != peer || !h.admits(peer) {
+		h.turnAway(id, ReasonNoSeat)
 		return
+	}
+	if old, held := h.holder(peer); held {
+		if auth == "" || h.auth[old] != peer {
+			h.turnAway(id, ReasonNoSeat)
+			return
+		}
+		delete(h.seats, old)
+		h.turnAway(old, ReasonNoSeat) // the same player's older link
 	}
 	h.seats[id] = peer
 	h.publish()
 }
 
-func (h *Host) inRoster(peer string) bool {
-	for _, m := range h.st.Setup().Roster {
+func (h *Host) turnAway(id play.GuestID, r play.Reason) {
+	delete(h.auth, id)
+	h.p.Dismiss(id, r)
+}
+
+// holder is the link sitting in peer's seat.
+func (h *Host) holder(peer string) (play.GuestID, bool) {
+	for id, p := range h.seats {
+		if p == peer {
+			return id, true
+		}
+	}
+	return 0, false
+}
+
+// admits is whether peer may sit down: Options.Admit's say, else the
+// roster's, or anyone's in an open room. Callers hold mu.
+func (h *Host) admits(peer string) bool {
+	if h.admit != nil {
+		return h.admit(peer, h.st.View())
+	}
+	setup := h.st.Setup()
+	if setup.Open {
+		return true
+	}
+	for _, m := range setup.Roster {
 		if m.Peer == peer {
 			return true
 		}
 	}
 	return false
+}
+
+// Kick sends peer's link away for good: its Member does not look for
+// another host. Kicking someone not seated does nothing.
+func (h *Host) Kick(peer string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if id, ok := h.holder(peer); ok {
+		delete(h.seats, id)
+		h.turnAway(id, ReasonKicked)
+		signal(h.changes)
+	}
+}
+
+// Online is who is at the game now: the host, then every seated guest.
+func (h *Host) Online() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := []string{h.me}
+	for _, p := range h.seats {
+		out = append(out, p)
+	}
+	slices.Sort(out[1:])
+	return out
+}
+
+// Me is the host's own peer.
+func (h *Host) Me() string { return h.me }
+
+// Snapshot is the whole game as every guest has it.
+func (h *Host) Snapshot() ([]byte, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.st.Snapshot()
 }
 
 // play decides and applies one move. Callers hold mu.
@@ -285,6 +394,7 @@ type Guest struct {
 
 	mu      sync.Mutex
 	st      *room.State
+	snap    []byte // the copy as the host sent it, to resume from if the host leaves
 	played  []played
 	refused []refusal
 	updated chan struct{} // closed and replaced on every new copy
@@ -343,7 +453,7 @@ func (g *Guest) take() {
 		return // an untrusted copy that does not decode is ignored
 	}
 	g.mu.Lock()
-	g.st, g.played, g.refused = st, u.Played, u.Refused
+	g.st, g.snap, g.played, g.refused = st, u.Snapshot, u.Played, u.Refused
 	close(g.updated)
 	g.updated = make(chan struct{})
 	g.mu.Unlock()
@@ -421,7 +531,15 @@ func (g *Guest) Over() (bool, []byte) {
 	return over(g.st)
 }
 
-// Err is nil while the room lasts.
+// Snapshot is the newest copy of the whole game, as Resume takes it.
+func (g *Guest) Snapshot() []byte {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Clone(g.snap)
+}
+
+// Err is nil while the room lasts, then a play.RejectError saying why it
+// ended for this guest.
 func (g *Guest) Err() error { return g.p.Err() }
 
 // Close leaves the room.
