@@ -177,16 +177,17 @@ func (r *Renderer) drawMessage(dst *ebiten.Image, msg, note string) {
 	}
 }
 
-// drawHostPaused paints 「房主暫停中」 in a small panel over a guest's match.
+// drawHostPaused paints 「房主暫停中」 in a small panel over the match.
 func (r *Renderer) drawHostPaused(dst *ebiten.Image, v View) {
 	if !v.HostPaused {
 		return
 	}
+	label := ui.HostPaused
 	face := r.Art.Font
 	overlay(dst, menuBackdrop)
-	w := textWidth(face, ui.HostPaused)*textHeading + 2*pausedPadX
+	w := textWidth(face, label)*textHeading + 2*pausedPadX
 	h := float64(textLineHeight(face))*textHeading + 2*pausedPadY
 	x, y := math.Round((sim.ScreenW-w)/2), math.Round((sim.ScreenH-h)/2)
 	drawPanel(dst, x, y, w, h)
-	drawShadowed(dst, face, ui.HostPaused, sim.ScreenW/2, y+pausedPadY, style(colText).scaled(textHeading))
+	drawShadowed(dst, face, label, sim.ScreenW/2, y+pausedPadY, style(colText).scaled(textHeading))
 }

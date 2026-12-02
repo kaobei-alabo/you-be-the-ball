@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/art"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/lobby"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/netplay"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/render"
@@ -102,26 +101,6 @@ func lobbyPrefs(prefs settings.Settings, st lobby.State) settings.Settings {
 	return prefs
 }
 
-// matchRenderer returns a renderer whose art and names are indexed by the
-// match's ActorIDs (the order of ids), not by roster position.
-func matchRenderer(base *render.Renderer, all []roster.Character, ids []string) (*render.Renderer, error) {
-	idx := make(map[string]int, len(all))
-	for i, c := range all {
-		idx[c.ID] = i
-	}
-	a := *base.Art
-	a.Characters = make([]art.Character, len(ids))
-	chars := make([]roster.Character, len(ids))
-	for i, id := range ids {
-		j, ok := idx[id]
-		if !ok {
-			return nil, fmt.Errorf("match renderer: unknown character %q", id)
-		}
-		a.Characters[i], chars[i] = base.Art.Characters[j], all[j]
-	}
-	return &render.Renderer{Art: &a, Chars: chars}, nil
-}
-
 // openLobby (re)builds the room from the saved choices.
 func (g *Game) openLobby() error {
 	st, err := newLobby(g.chars, g.flow.Vol, g.seedFn())
@@ -162,7 +141,7 @@ func (g *Game) startFromLobby() error {
 	if err != nil {
 		return fmt.Errorf("game: %w", err)
 	}
-	rnd, err := matchRenderer(g.lobbyRnd, g.chars, lm.Chars)
+	rnd, err := render.ForMatch(g.lobbyRnd, lm.Chars)
 	if err != nil {
 		return fmt.Errorf("game: %w", err)
 	}

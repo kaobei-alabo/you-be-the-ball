@@ -61,6 +61,9 @@ type View struct {
 	HostIP string
 	// HostPaused draws 「房主暫停中」 over a guest's match.
 	HostPaused bool
+	// ResultsHint, when set, replaces the results buttons: the framework
+	// decides what comes after a match [spec Q14].
+	ResultsHint string
 	// MyPlayer is the local player's seat number in the lobby; 0 = lobby.Host.
 	MyPlayer lobby.PlayerNo
 }

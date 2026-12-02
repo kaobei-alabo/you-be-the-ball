@@ -29,6 +29,7 @@ const (
 	NoticeBack    = "按空白鍵返回"
 	HostIPFmt     = "房間 IP：%s"
 	HostPaused    = "房主暫停中"
+	ResultsLeave  = "空白鍵或 ESC：回到大廳"
 	WaitingHost   = "等待房主…"
 	LobbyReady    = "準備"
 	LobbyUnready  = "取消準備"
