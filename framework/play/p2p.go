@@ -80,6 +80,19 @@ type streamConn struct{ network.Stream }
 func (c streamConn) LocalAddr() net.Addr  { return p2pAddr(c.Conn().LocalPeer().String()) }
 func (c streamConn) RemoteAddr() net.Addr { return p2pAddr(c.Conn().RemotePeer().String()) }
 
+// RemotePeer is the other end's identity, authenticated by libp2p.
+func (c streamConn) RemotePeer() peer.ID { return c.Conn().RemotePeer() }
+
+// PeerOf is the authenticated identity at the other end of a libp2p link
+// (ListenP2P, DialP2P), or "" for any other connection, such as plain TCP,
+// whose other end is whoever it says it is.
+func PeerOf(c net.Conn) string {
+	if a, ok := c.(interface{ RemotePeer() peer.ID }); ok {
+		return a.RemotePeer().String()
+	}
+	return ""
+}
+
 // Close ends the stream, resetting it if a clean close fails so the other
 // side is not left waiting.
 func (c streamConn) Close() error {

@@ -115,7 +115,11 @@ func (g *Guest[C, I, U]) readLoop() {
 				g.mu.Unlock()
 			}
 		case gClosed:
-			g.fail(ReasonHostClosed)
+			r := m.Reason
+			if r == ReasonNone {
+				r = ReasonHostClosed
+			}
+			g.fail(r)
 			return
 		}
 	}

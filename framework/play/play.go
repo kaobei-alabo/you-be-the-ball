@@ -80,6 +80,9 @@ type Msg[C any] struct {
 	Guest GuestID
 	Kind  MsgKind
 	Cmd   C
+	// Peer, on MsgJoin, is the guest's identity as authenticated by its link
+	// (see PeerOf), or "" when the link cannot tell.
+	Peer string
 }
 
 // Frame is one update as a guest receives it.
@@ -98,6 +101,7 @@ const (
 	ReasonVersion           // Version differs
 	ReasonHostClosed        // the host closed the room on purpose
 	ReasonHostLost          // the host went silent for Timeout or the link broke
+	ReasonKicked            // the host sent this guest away (Dismiss)
 	ReasonGame       Reason = 100
 )
 
@@ -112,6 +116,8 @@ func (e RejectError) Error() string {
 		return "play: host closed the room"
 	case ReasonHostLost:
 		return "play: host lost"
+	case ReasonKicked:
+		return "play: sent away by the host"
 	}
 	return "play: rejected (" + strconv.Itoa(int(e.Reason)) + ")"
 }
