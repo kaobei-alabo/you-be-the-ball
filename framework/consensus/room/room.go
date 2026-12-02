@@ -21,6 +21,7 @@ const (
 	MaxPayload = 4096
 	Receipts   = 1024 // a player's most recent commands whose retries are recognised
 	maxID      = 128
+	maxPeer    = 256
 )
 
 var (
@@ -68,6 +69,11 @@ type Setup struct {
 	// too), seed and options. Its players are the Roster, in order. A room
 	// started without one tells a game.Starter the roster as seats.
 	Match *game.MatchSetup `json:",omitempty"`
+	// Open: anyone may send commands, not just the Roster, and the game
+	// itself decides who is in (framework/session's room, which people join
+	// and leave). Players is then the most there may be, and the Roster
+	// those there at the start. An open room has no Match.
+	Open bool `json:",omitempty"`
 }
 
 // MatchSetup is s.Match, or the roster as seats when there is none.

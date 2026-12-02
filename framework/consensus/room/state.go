@@ -64,7 +64,11 @@ type State struct {
 }
 
 func checkSetup(s Setup, g game.Game) error {
-	if g == nil || !validID(s.ID) || s.Players < MinPlayers || s.Players > MaxPlayers || len(s.Roster) != s.Players {
+	if g == nil || !validID(s.ID) || s.Players > MaxPlayers {
+		return errors.New("invalid room setup")
+	}
+	if s.Open && (len(s.Roster) < 1 || len(s.Roster) > s.Players || s.Match != nil) ||
+		!s.Open && (s.Players < MinPlayers || len(s.Roster) != s.Players) {
 		return errors.New("invalid room setup")
 	}
 	if !s.Expires.After(s.Created) || s.Expires.Sub(s.Created) > MaxTTL {
@@ -72,7 +76,7 @@ func checkSetup(s Setup, g game.Game) error {
 	}
 	seen := make(map[string]bool, len(s.Roster))
 	for _, m := range s.Roster {
-		if m.Peer == "" || len(m.Peer) > 256 || seen[m.Peer] {
+		if m.Peer == "" || len(m.Peer) > maxPeer || seen[m.Peer] {
 			return errors.New("invalid room roster")
 		}
 		seen[m.Peer] = true
@@ -126,7 +130,12 @@ func NewState(s Setup, g game.Game) (*State, error) {
 	}, nil
 }
 
+// member is whether peer may send commands: a Roster member, or in an open
+// room anyone, whom the game then checks.
 func (s *State) member(peer string) bool {
+	if s.setup.Open {
+		return peer != "" && len(peer) <= maxPeer
+	}
 	return slices.ContainsFunc(s.setup.Roster, func(m Member) bool { return m.Peer == peer })
 }
 
