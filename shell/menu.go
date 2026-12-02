@@ -3,8 +3,9 @@ package shell
 import (
 	"image/color"
 
+	"github.com/hajimehoshi/bitmapfont/v3"
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
+	"github.com/hajimehoshi/ebiten/v2/text/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 )
 
@@ -17,11 +18,20 @@ type Keys struct {
 
 // Menu labels.
 const (
-	LabelContinue = "繼續"
-	LabelLeave    = "離開對局"
+	LabelContinue  = "繼續"
+	LabelPauseAll  = "暫停全場" // a real-time host's, when others play too
+	LabelResumeAll = "取消暫停"
+	LabelLeave     = "離開對局"
 )
 
-// Warnings asked to confirm before the host leaves: the others are affected.
+// What a stopped real-time match shows (see HoldState).
+const (
+	HoldByHost = "房主暫停中"
+	HoldMine   = "暫停中"
+)
+
+// Warnings asked to confirm before the host leaves, when other players are
+// affected; a host playing alone leaves at once.
 const (
 	WarnHostEndsMatch = "你是房主：離開的話這局會結束。再按一次確認，ESC 取消。"
 	WarnHostHandsOver = "你是房主：離開後由下一位玩家接手。再按一次確認，ESC 取消。"
@@ -34,24 +44,74 @@ type MenuState struct {
 	Confirm  string // non-empty: asking to confirm leaving
 }
 
-// DrawMenu draws the open match menu. The app sets its own, in its own
-// look [spec P6]; this one is plain.
-var DrawMenu = drawMenuPlain
+// HoldState is what a stopped real-time match shows over the game.
+type HoldState struct {
+	Paused    bool
+	Countdown int  // seconds left before play goes on; 0 while paused
+	Mine      bool // this player paused it (the host)
+}
+
+// DrawMenu draws the open match menu, and DrawHold a stopped match. The
+// app sets its own, in its own look [spec P6]; these are plain.
+var (
+	DrawMenu = drawMenuPlain
+	DrawHold = drawHoldPlain
+)
+
+// menuGlyphs is the plain menus' font: a bitmap font with Chinese glyphs
+// (Ebitengine's debug font has ASCII only).
+var (
+	menuGlyphs = bitmapfont.Face
+	menuFace   = text.NewGoXFace(menuGlyphs)
+)
+
+const menuScale = 2
 
 func drawMenuPlain(dst *ebiten.Image, s MenuState) {
 	w, h := dst.Bounds().Dx(), dst.Bounds().Dy()
-	vector.DrawFilledRect(dst, 0, 0, float32(w), float32(h), color.RGBA{0, 0, 0, 160}, false)
-	y := h/2 - 12*len(s.Items)
+	dim(dst)
+	line := lineHeight() * 3 / 2
+	y := float64(h)/2 - line*float64(len(s.Items))/2
 	for i, item := range s.Items {
-		mark := "  "
+		c := color.RGBA{0xb0, 0xb0, 0xb0, 0xff}
 		if i == s.Selected {
-			mark = "> "
+			item, c = "> "+item+" <", color.RGBA{0xff, 0xff, 0xff, 0xff}
 		}
-		ebitenutil.DebugPrintAt(dst, mark+item, w/2-60, y+24*i)
+		drawCentred(dst, item, float64(w)/2, y+line*float64(i), menuScale, c)
 	}
 	if s.Confirm != "" {
-		ebitenutil.DebugPrintAt(dst, s.Confirm, 16, h-32)
+		drawCentred(dst, s.Confirm, float64(w)/2, float64(h)-lineHeight()*2, 1, color.RGBA{0xff, 0xd0, 0x60, 0xff})
 	}
+}
+
+func drawHoldPlain(dst *ebiten.Image, s HoldState) {
+	w, h := float64(dst.Bounds().Dx()), float64(dst.Bounds().Dy())
+	dim(dst)
+	label := HoldByHost
+	switch {
+	case s.Countdown > 0:
+		drawCentred(dst, string(rune('0'+min(s.Countdown, 9))), w/2, h/2-lineHeight()*2, menuScale*2, color.White)
+		return
+	case s.Mine:
+		label = HoldMine
+	}
+	drawCentred(dst, label, w/2, h/2-lineHeight(), menuScale, color.White)
+}
+
+func dim(dst *ebiten.Image) {
+	b := dst.Bounds()
+	vector.DrawFilledRect(dst, 0, 0, float32(b.Dx()), float32(b.Dy()), color.RGBA{0, 0, 0, 160}, false)
+}
+
+func lineHeight() float64 { return menuFace.Metrics().HAscent + menuFace.Metrics().HDescent }
+
+// drawCentred draws s centred on x, its top at y, scale times the font size.
+func drawCentred(dst *ebiten.Image, s string, x, y, scale float64, c color.Color) {
+	op := &text.DrawOptions{}
+	op.GeoM.Scale(scale, scale)
+	op.GeoM.Translate(x-text.Advance(s, menuFace)*scale/2, y)
+	op.ColorScale.ScaleWithColor(c)
+	text.Draw(dst, s, menuFace, op)
 }
 
 type menuEntry struct {
@@ -66,6 +126,8 @@ type menu struct {
 	entries    []menuEntry
 	sel        int
 	confirming bool
+	// extra are the framework's own items, after the game's (see Scene).
+	extra []menuEntry
 }
 
 // update handles one frame's keys. warn is asked before leaving ("" leaves
@@ -119,6 +181,7 @@ func (m *menu) openWith(host bool, view any) {
 			m.entries = append(m.entries, menuEntry{label: it.Label, do: it.Do})
 		}
 	}
+	m.entries = append(m.entries, m.extra...)
 	m.entries = append(m.entries, menuEntry{label: LabelLeave, leave: true})
 	m.open, m.sel, m.confirming = true, 0, false
 }

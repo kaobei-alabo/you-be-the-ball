@@ -12,6 +12,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 
 	"github.com/kaobei-alabo/you-be-the-ball/framework/game"
+	"github.com/kaobei-alabo/you-be-the-ball/framework/realtime"
 )
 
 func TestMain(m *testing.M) {
@@ -351,5 +352,113 @@ func TestATurnMatchToTheEnd(t *testing.T) {
 	}
 	if string(guest.result) != "3" || !slices.Equal(gv.results, []string{"2", "3", "4"}) {
 		t.Fatalf("result %q, guest's moves %v", guest.result, gv.results)
+	}
+}
+
+// TestAHostPlayingAloneLeavesAtOnce: the warning is about the others, so a
+// host with only the computer to play with is not asked.
+func TestAHostPlayingAloneLeavesAtOnce(t *testing.T) {
+	g := Realtime(dashInfo, game.RealtimeGame[[]int, dashKeys, string](dash{}), func(Match) (RealtimeView[[]int, dashKeys, string], error) {
+		return &dashView{}, nil
+	})
+	alone := game.MatchSetup{Game: "dash", Seats: []game.Seat{{ID: 0, Peer: "mia", Name: "Mia"}, {ID: 1, Bot: true}}}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc, err := HostMatch(g, ln, alone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sc.Close()
+	_ = sc.Update(Keys{Esc: true})
+	_ = sc.Update(Keys{Up: true}) // wraps to 離開對局
+	_ = sc.Update(Keys{Confirm: true})
+	if out, done := sc.Done(); !done || !out.Left {
+		t.Fatalf("outcome %+v, done %v; want left at once", out, done)
+	}
+}
+
+// TestTheMenuPausesAPlayerWhoIsAlone: with nobody else to keep playing for,
+// the match waits while the menu is open.
+func TestTheMenuPausesAPlayerWhoIsAlone(t *testing.T) {
+	g := Realtime(dashInfo, game.RealtimeGame[[]int, dashKeys, string](dash{}), func(Match) (RealtimeView[[]int, dashKeys, string], error) {
+		return &dashView{}, nil
+	})
+	alone := game.MatchSetup{Game: "dash", Seats: []game.Seat{{ID: 0, Peer: "mia", Name: "Mia"}, {ID: 1, Bot: true}}}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc, err := HostMatch(g, ln, alone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sc.Close()
+	hold := func() realtime.Hold { return sc.run.(holder).hold() }
+	_ = sc.Update(Keys{Esc: true})
+	if got := sc.menu.state("").Items; !slices.Equal(got, []string{LabelContinue, LabelLeave}) {
+		t.Errorf("menu %v; alone, the menu itself pauses", got)
+	}
+	for range 10 {
+		_ = sc.Update(Keys{})
+	}
+	if !hold().Paused {
+		t.Fatalf("menu open, hold %+v; want the match paused", hold())
+	}
+	_ = sc.Update(Keys{Esc: true}) // close it
+	if h := hold(); h.Paused || h.Countdown == 0 {
+		t.Fatalf("menu closed, hold %+v; want the countdown", h)
+	}
+}
+
+// TestTheHostPausesEveryoneFromTheMenu: with others playing, the menu does
+// not stop the match, but the host's 暫停全場 does, and 取消暫停 resumes.
+func TestTheHostPausesEveryoneFromTheMenu(t *testing.T) {
+	g := Realtime(dashInfo, game.RealtimeGame[[]int, dashKeys, string](dash{}), func(Match) (RealtimeView[[]int, dashKeys, string], error) {
+		return &dashView{}, nil
+	})
+	host, guest := pair(t, g, twoPlayers)
+	hold := func() realtime.Hold { return host.run.(holder).hold() }
+	_ = host.Update(Keys{Esc: true})
+	if hold().Held() {
+		t.Fatal("the host's menu stopped a match others play")
+	}
+	if got := host.menu.state("").Items; !slices.Equal(got, []string{LabelContinue, LabelPauseAll, LabelLeave}) {
+		t.Fatalf("host menu %v", got)
+	}
+	_ = host.Update(Keys{Down: true})
+	_ = host.Update(Keys{Confirm: true})
+	if !hold().Paused || host.MenuOpen() {
+		t.Fatalf("hold %+v, menu open %v; want paused and closed", hold(), host.MenuOpen())
+	}
+	run(host, guest, none, none, func() bool { return guest.run.(holder).hold().Paused })
+	if !guest.run.(holder).hold().Paused {
+		t.Fatal("the guest was not told of the pause")
+	}
+	_ = guest.Update(Keys{Esc: true})
+	if got := guest.menu.state("").Items; !slices.Equal(got, []string{LabelContinue, LabelLeave}) {
+		t.Errorf("guest menu %v; a guest cannot pause", got)
+	}
+	_ = host.Update(Keys{Esc: true})
+	if got := host.menu.state("").Items[1]; got != LabelResumeAll {
+		t.Fatalf("paused host's item %q, want %q", got, LabelResumeAll)
+	}
+	_ = host.Update(Keys{Down: true})
+	_ = host.Update(Keys{Confirm: true})
+	if h := hold(); h.Paused || h.Countdown == 0 {
+		t.Fatalf("resumed: hold %+v; want the countdown", h)
+	}
+}
+
+// TestTheMenuFontHasEveryLabel: the menu draws in a font with a glyph for
+// every character of its labels (the debug font has none for Chinese).
+func TestTheMenuFontHasEveryLabel(t *testing.T) {
+	for _, s := range []string{LabelContinue, LabelLeave, WarnHostEndsMatch, WarnHostHandsOver, "暫停全場"} {
+		for _, r := range s {
+			if _, ok := menuGlyphs.GlyphAdvance(r); !ok {
+				t.Errorf("no glyph for %q in %q", r, s)
+			}
+		}
 	}
 }
