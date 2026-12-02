@@ -3,6 +3,7 @@ package game
 import (
 	"testing"
 
+	"github.com/kaobei-alabo/you-be-the-ball/characters"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/lobby"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/roster"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/settings"
@@ -26,7 +27,7 @@ func TestLobbyConfig(t *testing.T) {
 }
 
 func TestMatchCharsFollowsLobbyOrder(t *testing.T) {
-	all := []roster.Character{{ID: "boss", Boss: true}, {ID: "a"}, {ID: "b"}, {ID: "c"}}
+	all := []roster.Character{{Character: characters.Character{ID: "boss"}, Boss: true}, {Character: characters.Character{ID: "a"}}, {Character: characters.Character{ID: "b"}}, {Character: characters.Character{ID: "c"}}}
 	got, err := matchChars(all, []string{"boss", "c", "a"})
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +41,7 @@ func TestMatchCharsFollowsLobbyOrder(t *testing.T) {
 }
 
 func TestNewMatchUsesHostSeat(t *testing.T) {
-	all := []roster.Character{{ID: "boss", Boss: true}, {ID: "a"}, {ID: "b"}, {ID: "c"}}
+	all := []roster.Character{{Character: characters.Character{ID: "boss"}, Boss: true}, {Character: characters.Character{ID: "a"}}, {Character: characters.Character{ID: "b"}}, {Character: characters.Character{ID: "c"}}}
 	lm := lobby.Match{
 		Chars:   []string{"boss", "c", "a", "b"},
 		Players: []lobby.PlayerNo{0, 0, lobby.Host, 0},

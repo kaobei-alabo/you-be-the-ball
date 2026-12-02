@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kaobei-alabo/you-be-the-ball/characters"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/art/sheet"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/roster"
 )
@@ -259,24 +260,24 @@ func samePixels(a, b image.Image) bool {
 }
 
 func TestEveryRosterTraitHasAPart(t *testing.T) {
-	for _, h := range roster.HairStyles {
+	for _, h := range characters.HairStyles {
 		if _, ok := hairStyles[h]; !ok {
 			t.Errorf("hair style %q has no part", h)
 		}
 	}
-	for _, s := range roster.SkinTones {
+	for _, s := range characters.SkinTones {
 		if _, ok := skinMats[s]; !ok {
 			t.Errorf("skin tone %q has no material", s)
 		}
 	}
-	for _, g := range roster.GlassesStyles {
+	for _, g := range characters.GlassesStyles {
 		_, front := glassesFront[g]
 		_, side := glassesSide[g]
 		if g != "none" && (!front || !side) {
 			t.Errorf("glasses %q: front part %v, side part %v", g, front, side)
 		}
 	}
-	for _, b := range roster.BeardStyles {
+	for _, b := range characters.BeardStyles {
 		if _, ok := beardShapes(b, ViewFront); !ok && b != "none" {
 			t.Errorf("beard %q has no part", b)
 		}
@@ -285,9 +286,9 @@ func TestEveryRosterTraitHasAPart(t *testing.T) {
 		name         string
 		roster, here []string
 	}{
-		{"outfit", roster.Outfits, knownOutfits}, {"hat", roster.Hats, knownHats},
-		{"legwear", roster.LegwearStyles, knownLegwear}, {"pattern", roster.Patterns, knownPatterns},
-		{"expression", roster.Expressions, knownExpressions}, {"accessory", roster.Accessories, knownAccessories},
+		{"outfit", characters.Outfits, knownOutfits}, {"hat", characters.Hats, knownHats},
+		{"legwear", characters.LegwearStyles, knownLegwear}, {"pattern", characters.Patterns, knownPatterns},
+		{"expression", characters.Expressions, knownExpressions}, {"accessory", characters.Accessories, knownAccessories},
 	}
 	for _, v := range vocab {
 		for _, s := range v.roster {
@@ -300,7 +301,7 @@ func TestEveryRosterTraitHasAPart(t *testing.T) {
 
 // variants renders every value of one trait on a base character and
 // requires each to change the sheet, so no part silently draws nothing.
-func variants(t *testing.T, trait string, values []string, set func(*roster.Look, string)) {
+func variants(t *testing.T, trait string, values []string, set func(*characters.Look, string)) {
 	t.Helper()
 	base := loadRoster(t)[2]
 	var prev *image.RGBA
@@ -321,15 +322,15 @@ func variants(t *testing.T, trait string, values []string, set func(*roster.Look
 }
 
 func TestEveryPartRendersAndShows(t *testing.T) {
-	variants(t, "hair", roster.HairStyles, func(l *roster.Look, v string) { l.Hair = v })
-	variants(t, "outfit", roster.Outfits, func(l *roster.Look, v string) { l.Outfit = v })
-	variants(t, "hat", roster.Hats, func(l *roster.Look, v string) { l.Hat = v })
-	variants(t, "legwear", roster.LegwearStyles, func(l *roster.Look, v string) { l.Legwear = v })
-	variants(t, "pattern", roster.Patterns, func(l *roster.Look, v string) { l.Pattern = v })
-	variants(t, "expression", roster.Expressions, func(l *roster.Look, v string) { l.Expression = v })
-	variants(t, "glasses", roster.GlassesStyles, func(l *roster.Look, v string) { l.Glasses = v })
-	variants(t, "beard", roster.BeardStyles, func(l *roster.Look, v string) { l.Beard = v })
-	variants(t, "accessory", roster.Accessories, func(l *roster.Look, v string) { l.Accessories = []string{v} })
+	variants(t, "hair", characters.HairStyles, func(l *characters.Look, v string) { l.Hair = v })
+	variants(t, "outfit", characters.Outfits, func(l *characters.Look, v string) { l.Outfit = v })
+	variants(t, "hat", characters.Hats, func(l *characters.Look, v string) { l.Hat = v })
+	variants(t, "legwear", characters.LegwearStyles, func(l *characters.Look, v string) { l.Legwear = v })
+	variants(t, "pattern", characters.Patterns, func(l *characters.Look, v string) { l.Pattern = v })
+	variants(t, "expression", characters.Expressions, func(l *characters.Look, v string) { l.Expression = v })
+	variants(t, "glasses", characters.GlassesStyles, func(l *characters.Look, v string) { l.Glasses = v })
+	variants(t, "beard", characters.BeardStyles, func(l *characters.Look, v string) { l.Beard = v })
+	variants(t, "accessory", characters.Accessories, func(l *characters.Look, v string) { l.Accessories = []string{v} })
 }
 
 // TestLookalikesAreSeparated: the four characters that were near-identical
@@ -371,10 +372,10 @@ func TestBossWearsWhiteSuitRedTieAndGoatee(t *testing.T) {
 
 func TestAvatarForRejectsUnknownPartNamingCharacter(t *testing.T) {
 	c := loadRoster(t)[0]
-	for _, bad := range []func(*roster.Look){
-		func(l *roster.Look) { l.Hair = "mohawk" },
-		func(l *roster.Look) { l.Hat = "mohawk" },
-		func(l *roster.Look) { l.Accessories = []string{"mohawk"} },
+	for _, bad := range []func(*characters.Look){
+		func(l *characters.Look) { l.Hair = "mohawk" },
+		func(l *characters.Look) { l.Hat = "mohawk" },
+		func(l *characters.Look) { l.Accessories = []string{"mohawk"} },
 	} {
 		cc := c
 		bad(&cc.Look)
