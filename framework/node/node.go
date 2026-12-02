@@ -31,6 +31,7 @@ import (
 	"github.com/libp2p/go-libp2p/p2p/discovery/mdns"
 	"github.com/libp2p/go-libp2p/p2p/net/swarm"
 	ma "github.com/multiformats/go-multiaddr"
+	msmux "github.com/multiformats/go-multistream"
 
 	"github.com/kaobei-alabo/you-be-the-ball/framework/play"
 )
@@ -104,8 +105,13 @@ func (n *Node) Listen(proto string) net.Listener {
 	return play.ListenP2P(n.h, protocol.ID(proto))
 }
 
+// ErrNotServed: the peer was reached, but does not serve the protocol (now).
+// Its connection is fine, and so are its other protocols.
+var ErrNotServed = errors.New("node: protocol not served")
+
 // Dial opens a link of protocol proto to the peer with ID to, at the
-// addresses learnt for it.
+// addresses learnt for it. If the peer answers that it does not serve
+// proto, the error is ErrNotServed (errors.Is).
 func (n *Node) Dial(ctx context.Context, to string, proto string) (net.Conn, error) {
 	id, err := peer.Decode(to)
 	if err != nil {
@@ -113,12 +119,18 @@ func (n *Node) Dial(ctx context.Context, to string, proto string) (net.Conn, err
 	}
 	n.forget(id) // a peer back online is reachable at once, not after libp2p's backoff
 	c, err := n.dial(ctx, id, proto)
-	if err != nil && ctx.Err() == nil {
+	if err != nil && ctx.Err() == nil && !errors.Is(err, msmux.ErrNotSupported[protocol.ID]{}) {
 		// The connection libp2p kept may be one the other end has already
-		// dropped (it restarted, or let us back in after a block): start afresh.
+		// dropped (it restarted, or let us back in after a block): start
+		// afresh. Not when the other end answered that it does not serve
+		// proto: the connection then works, and every other protocol with
+		// this peer (a room, a match) runs over it.
 		_ = n.h.Network().ClosePeer(id)
 		n.forget(id)
 		c, err = n.dial(ctx, id, proto)
+	}
+	if errors.Is(err, msmux.ErrNotSupported[protocol.ID]{}) {
+		return nil, fmt.Errorf("%w: %s on %s", ErrNotServed, proto, to)
 	}
 	return c, err
 }

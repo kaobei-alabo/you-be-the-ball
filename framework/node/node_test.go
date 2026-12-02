@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -192,5 +193,63 @@ func TestNearbyNodesFindEachOther(t *testing.T) {
 	case <-seen:
 	case <-ctx.Done():
 		t.Fatal("b never found a")
+	}
+}
+
+// Every protocol between two nodes runs over one connection, so failing to
+// reach a protocol the other end does not serve must not drop the others:
+// a room's link must outlive a dial to a match its host no longer runs.
+func TestAProtocolNotServedLeavesTheOthersAlone(t *testing.T) {
+	a, b := pair(t)
+	ln := a.Listen("/room/1")
+	defer ln.Close()
+	echo := make(chan struct{})
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		buf := make([]byte, 1)
+		for {
+			if _, err := io.ReadFull(c, buf); err != nil {
+				close(echo)
+				return
+			}
+			if _, err := c.Write(buf); err != nil {
+				return
+			}
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	room, err := b.Dial(ctx, a.ID(), "/room/1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer room.Close()
+	ping := func() error {
+		_ = room.SetDeadline(time.Now().Add(time.Second))
+		if _, err := room.Write([]byte{1}); err != nil {
+			return err
+		}
+		_, err := io.ReadFull(room, make([]byte, 1))
+		return err
+	}
+	if err := ping(); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		c, err := b.Dial(ctx, a.ID(), "/match/gone")
+		if err == nil {
+			c.Close()
+			t.Fatal("a protocol nobody serves was reached")
+		}
+		if !errors.Is(err, ErrNotServed) {
+			t.Fatalf("err %v, want ErrNotServed", err)
+		}
+	}
+	if err := ping(); err != nil {
+		t.Fatalf("the room's link dropped with the failed dial: %v", err)
 	}
 }
