@@ -47,7 +47,22 @@ type frame[S, E any] struct {
 	Events []E // every event since the guest's previous frame
 	Over   bool
 	Result []byte
+	Hold   Hold
 }
+
+// ResumeSeconds is how long everyone counts down together before a paused
+// match goes on, so nobody is caught off guard.
+const ResumeSeconds = 3
+
+// Hold is a match its host has stopped: paused, or counting down to go on.
+// The game is not stepped meanwhile, and keys pressed are dropped.
+type Hold struct {
+	Paused    bool
+	Countdown int // frames left before play goes on; 0: not counting down
+}
+
+// Held reports whether the match is stopped.
+func (h Hold) Held() bool { return h.Paused || h.Countdown > 0 }
 
 func config[S, E any](o Options) play.Config[frame[S, E]] {
 	return play.Config[frame[S, E]]{
@@ -71,8 +86,10 @@ type Host[S any, I comparable, E any] struct {
 	setup game.MatchSetup
 	seats map[play.GuestID]game.SeatID
 	away  map[game.SeatID]bool
+	tps   int
+	hold  Hold
 	over  bool
-	last  S      // the final picture, once over
+	last  S      // the latest picture
 	res   []byte // the final result, once over
 }
 
@@ -88,7 +105,7 @@ func NewHost[S any, I comparable, E any](ln net.Listener, g game.RealtimeGame[S,
 		_ = ln.Close()
 		return nil, fmt.Errorf("realtime: start the match: %w", err)
 	}
-	h := &Host[S, I, E]{match: m, setup: setup, seats: map[play.GuestID]game.SeatID{}, away: map[game.SeatID]bool{}}
+	h := &Host[S, I, E]{match: m, setup: setup, seats: map[play.GuestID]game.SeatID{}, away: map[game.SeatID]bool{}, tps: g.TPS()}
 	// Players who have not joined yet are away until they do.
 	for _, s := range setup.Humans()[1:] {
 		h.away[s.ID] = true
@@ -113,6 +130,14 @@ func (h *Host[S, I, E]) Frame(mine I) (state S, events []E, over bool, result []
 		return h.last, nil, true, h.res
 	}
 	h.seatGuests()
+	if h.hold.Held() {
+		h.p.DropInputs()
+		if h.hold.Countdown > 0 {
+			h.hold.Countdown--
+		}
+		h.p.Broadcast(frame[S, E]{State: h.last, Hold: h.hold})
+		return h.last, nil, false, nil
+	}
 	inputs := map[game.SeatID]I{0: mine}
 	for id, in := range h.p.Inputs() {
 		if seat, ok := h.seats[id]; ok {
@@ -125,6 +150,23 @@ func (h *Host[S, I, E]) Frame(mine I) (state S, events []E, over bool, result []
 	h.p.Broadcast(frame[S, E]{State: state, Events: events, Over: over, Result: result})
 	return state, events, over, result
 }
+
+// Pause stops the match for everyone until Resume.
+func (h *Host[S, I, E]) Pause() {
+	if !h.over {
+		h.hold = Hold{Paused: true}
+	}
+}
+
+// Resume counts everyone down, ResumeSeconds, then the match goes on.
+func (h *Host[S, I, E]) Resume() {
+	if h.hold.Paused {
+		h.hold = Hold{Countdown: ResumeSeconds * h.tps}
+	}
+}
+
+// Hold is whether the match is stopped, as guests are told.
+func (h *Host[S, I, E]) Hold() Hold { return h.hold }
 
 // seatGuests welcomes joining guests, seats them by their claim and tells
 // the game who left or came back.
@@ -208,6 +250,9 @@ func (g *Guest[S, I, E]) Frame(mine I) (state S, events []E, ok bool, over bool,
 	}
 	return g.shown.State, events, g.seen, false, nil, err
 }
+
+// Hold is whether the host has stopped the match, as of the picture shown.
+func (g *Guest[S, I, E]) Hold() Hold { return g.shown.Hold }
 
 // Close leaves the match.
 func (g *Guest[S, I, E]) Close() error { return g.p.Close() }

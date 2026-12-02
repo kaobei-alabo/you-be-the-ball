@@ -170,6 +170,15 @@ func (q *inputQueue[I]) next() (I, uint64) {
 	return e.in, e.seq
 }
 
+// drop discards the queued inputs: the newest becomes the input in use, so
+// keys still held are held, but nothing pressed meanwhile plays out.
+func (q *inputQueue[I]) drop() {
+	if n := len(q.q); n > 0 {
+		q.cur, q.skipped = q.q[n-1].in, q.q[n-1].seq
+		q.q = q.q[:0]
+	}
+}
+
 // compact collapses each run of equal inputs into its last entry, and drops
 // a leading run equal to the input already in use.
 func (q *inputQueue[I]) compact() {

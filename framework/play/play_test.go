@@ -414,3 +414,19 @@ func TestRoomOverLibp2p(t *testing.T) {
 		})
 	}
 }
+
+// TestDroppedInputsDoNotPlayOut: inputs dropped while the game does not run
+// leave the newest in use, so a held key stays held and a tap is gone.
+func TestDroppedInputsDoNotPlayOut(t *testing.T) {
+	q := inputQueue[int]{max: 16, target: inputTarget}
+	q.push(1, 1)
+	q.push(2, 0)
+	q.push(3, 5)
+	q.drop()
+	if in, _ := q.next(); in != 5 {
+		t.Errorf("after drop the input in use is %d, want the newest 5", in)
+	}
+	if in, seq := q.next(); in != 5 || seq != 0 {
+		t.Errorf("then %d (seq %d), want 5 held and nothing new", in, seq)
+	}
+}

@@ -234,6 +234,21 @@ func (h *Host[C, I, U]) Inputs() map[GuestID]I {
 	return out
 }
 
+// DropInputs discards every guest's queued inputs, as for a frame the game
+// does not run (while it is paused). Each guest's newest input stays in use.
+func (h *Host[C, I, U]) DropInputs() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, c := range h.conns {
+		if c.state == csWelcomed {
+			c.inputs.drop()
+			if c.inputs.skipped > 0 {
+				c.acked.Store(c.inputs.skipped)
+			}
+		}
+	}
+}
+
 // Welcome admits a joining guest as player p.
 func (h *Host[C, I, U]) Welcome(id GuestID, p int) {
 	h.mu.Lock()
