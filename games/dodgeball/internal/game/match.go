@@ -5,6 +5,7 @@ import (
 
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/ai"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/control"
+	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/keys"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/lobby"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/roster"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/sim"
@@ -64,7 +65,7 @@ func newMatch(all []roster.Character, seed uint64, lm lobby.Match) (match, error
 	for i := range ctrls {
 		switch {
 		case sim.ActorID(i) == st.P1:
-			ctrls[i] = control.Keyboard{}
+			ctrls[i] = keys.Keyboard{}
 		case lm.Players[i] != 0:
 			ctrls[i] = &remote{}
 		default:

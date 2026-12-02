@@ -12,7 +12,10 @@
 | 畫面 | `shell.TurnView`：`Update`、`Draw` | `shell.RealtimeView[S, I, E]`：`Input`、`Update`、`Draw` |
 | 登記 | `shell.Turn(info, rules, newView)` | `shell.Realtime(info, rules, newView)` |
 
-規則放在不依賴 Ebitengine 的套件裡；畫面放在另一個套件。這樣只用到規則的程式（測試、CLI）不需要圖形環境。可以參考 `games/counter`（規則）和 `games/counter/screen`（畫面）。
+規則放在不依賴 Ebitengine 的套件裡；畫面放在另一個套件。這樣只用到規則的程式（測試、CLI）不需要圖形環境。範例：
+
+- 回合制：`games/counter`（規則）和 `games/counter/screen`（畫面）
+- 即時制：`games/dodgeball/internal/rules`（規則）和 `games/dodgeball/internal/screen`（畫面）
 
 ### 要選哪一種？
 
@@ -36,9 +39,18 @@ var Info = game.Info{
 
 每一局開始時，框架會把同一份 `MatchSetup` 交給每位玩家：
 
-- `Seats`：每個座位的 `ID`（從 0 開始；座位 0 是開局時的房主）、`Peer`（玩家的固定身份）、`Name`（暱稱）、`Bot`（是不是電腦座位）
+- `Seats`：每個座位的 `ID`（從 0 開始；座位 0 是開局時的房主）、`Peer`（玩家的固定身份）、`Name`（暱稱）、`Bot`（是不是電腦座位）、`Look`（這個座位的角色，見下方「角色」）
 - `Seed`：這局的隨機種子
 - `Options`：房間裡事先選好的遊戲選項（例如難度），內容由遊戲自己定義，框架不會讀它
+
+## 角色
+
+玩家在房間大廳選好角色，之後每款遊戲都沿用同一個角色；同一個房間裡不會有兩個人選同一個角色。角色清單和外觀特徵放在共用的 `characters` 套件裡。
+
+- 用 `characters.Of(seat)` 取得座位的角色 ID。電腦座位也可能帶有房間替它挑好的角色；沒有帶角色的座位，就由遊戲自己挑一個還沒人用的。
+- 每款遊戲用自己的畫風畫角色，依據是 `characters.Character` 裡的外觀特徵（例如躲避球用 `cmd/avatar` 產生自己的 sprite）。
+- 「這一局扮演什麼」（陣營、職業、牌組）由遊戲自己決定，不屬於角色。
+- 每個人的角色都不一樣，所以房間和遊戲的人數上限都不能超過角色數量（v1 是 13 人）。
 
 ## 回合制
 
@@ -122,8 +134,22 @@ type RealtimeView[S any, I comparable, E any] interface {
 
 - **ESC 保留給框架**：任何遊戲中按 ESC，都會打開對局選單（繼續、離開對局）。**遊戲不能使用 ESC。**
 - **結束 app** 依照作業系統的慣例（Mac 是 ⌘Q，Windows 是 Alt+F4 或關閉視窗）
-- 遊戲可以在選單裡加項目：畫面實作 `shell.Menu` 的 `MenuItems()`。`HostOnly: true` 的項目只有房主看得到，例如「暫停全場」
-- 選單打開時，框架**不會**呼叫 `Input()` 或回合制的 `Update()`，但即時遊戲會繼續進行
+- 遊戲可以在選單裡加項目：畫面實作 `shell.Menu` 的 `MenuItems()`。`HostOnly: true` 的項目只有房主看得到
+- 選單打開時，框架**不會**呼叫 `Input()` 或回合制的 `Update()`
+
+## 暫停（即時制）
+
+暫停由框架負責，遊戲不用寫：
+
+| 情況 | 打開選單時 | 暫停全場 |
+|---|---|---|
+| 對局裡只有你一個真人 | 自動暫停，關掉選單就恢復 | — |
+| 多人 | 遊戲繼續進行 | 只有房主能從選單選「暫停全場」，也只有房主能「取消暫停」 |
+
+- 暫停時框架不呼叫 `Step`，每個人的畫面上會蓋一層「房主暫停中」（房主自己看到「暫停中」）
+- 恢復時全場一起倒數 3 秒（`realtime.ResumeSeconds`），倒數完才繼續
+- 暫停期間按的鍵會被丟掉，恢復後不會補播；還按著的鍵在恢復後仍然算按著
+- 回合制不需要暫停：沒人出手時遊戲本來就不會動
 
 ## 結算
 
@@ -140,7 +166,7 @@ seq, err := g.Play(1, []byte("red-7"))
 done, result := g.Over()
 g.Replay() // 確認可重現
 
-// 即時制
+// 即時制（完整的例子見 games/dodgeball/internal/rules/rules_test.go）
 r := gametest.NewRealtime[State, Input, Event](t, bumper.Game{}, gametest.Setup("bumper", []string{"mia"}, 3))
 r.Step(map[game.SeatID]Input{0: {Up: true}})
 r.Match.Away(0) // 模擬斷線

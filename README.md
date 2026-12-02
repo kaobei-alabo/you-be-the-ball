@@ -116,6 +116,7 @@ To change the defaults, create `~/.you-be-the-ball/config.json` with only the fi
 | `framework/realtime` | Runs a `game.RealtimeGame` between a host and guests over `framework/play`: seats, Away and Back, the end, and the guest's pacing. |
 | `framework/gametest` | Runs a game's rules in a Go test: no screen, no network; checks that a turn game replays. |
 | `framework/home` | Profiles and `config.json` under `~/.you-be-the-ball`. |
+| `characters` | The cast every game shares: a player picks one in the room's lobby and keeps it from game to game; a seat carries it in `Seat.Look`. Each game draws the characters in its own style from their traits. No Ebitengine. |
 | `shell` | Where a game meets the app: `Register`, the screen interfaces, and the `Scene` that runs a match with the ESC menu every game shares. |
 | `games/counter` | The test game; `games/counter/screen` is its screen. |
 | `games/dodgeball` | The dodgeball game (see below). |
@@ -143,7 +144,7 @@ go run ./games/dodgeball/cmd/dodgeball -debug=lobby  # jump straight into a scen
 go test -short ./...                   # the game's long AI matches are skipped with -short
 ```
 
-- **Code:** game packages live under `games/dodgeball/internal/` (`sim` is the deterministic rules at 60 TPS, `ai`, `lobby`, `scene`, `render`, `art`, `audio`, `netplay`, …). Its tools are in `games/dodgeball/cmd/`: `avatar` regenerates the character sprites in `assets/sprites` from `assets/characters.json`; `balance` plays AI-vs-AI matches to tune difficulty; `courtpreview` renders the court; `netbench` measures the LAN link over TCP and libp2p.
+- **Code:** game packages live under `games/dodgeball/internal/` (`sim` is the deterministic rules at 60 TPS, `ai`, `lobby`, `scene`, `render`, `art`, `audio`, `netplay`, …). `rules` and `screen` are dodgeball on the framework's interfaces (`game.RealtimeGame` and `shell.RealtimeView`): a match played alone runs through them; LAN matches still run on `netplay` until the room layer replaces it. Its tools are in `games/dodgeball/cmd/`: `avatar` regenerates the character sprites in `assets/sprites` from the shared cast (`characters/characters.json`) and the boss (`assets/boss.json`); `balance` plays AI-vs-AI matches to tune difficulty; `courtpreview` renders the court; `netbench` measures the LAN link over TCP and libp2p.
 - **Saved options:** volumes and the last lobby choices go to `~/.you-be-the-ball/settings.json`, next to the CLI's `config.json`.
 - **Licence note:** the sound effects and music are ported from a PolyForm Noncommercial project, so the game must stay non-commercial; see `games/dodgeball/CREDITS.md`.
 - **Tests:** `go test -race ./...` also runs the game's sprite, audio and AI suites, which are slow under `-race`. Run on a busy machine, the `lan` timing tests (e.g. `TestThirtyTwoPlayersMoveAtOnce`) can then miss their deadlines; they pass when run alone (`go test -race ./framework/...`).

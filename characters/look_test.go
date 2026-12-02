@@ -1,4 +1,4 @@
-package roster
+package characters
 
 import (
 	"image/color"
@@ -9,7 +9,7 @@ import (
 )
 
 const lookFixture = `[
- {"id":"boss","name_zh":"甲","boss":true,"shirt":"#ffffff","look":LOOK},
+ {"id":"first","name_zh":"甲","shirt":"#ffffff","look":LOOK},
  {"id":"b","name_zh":"乙","shirt":"#000000"}
 ]`
 
@@ -91,7 +91,7 @@ func TestLookRejectsUnknownTraits(t *testing.T) {
 			if err == nil {
 				t.Fatal("want error, got nil")
 			}
-			if !strings.Contains(err.Error(), "boss") || !strings.Contains(err.Error(), tc.mention) {
+			if !strings.Contains(err.Error(), "first") || !strings.Contains(err.Error(), tc.mention) {
 				t.Errorf("error %q should name the character and the bad value %q", err, tc.mention)
 			}
 		})

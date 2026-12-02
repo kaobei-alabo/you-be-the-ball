@@ -261,7 +261,7 @@ func (g *Game) syncGuestRenderer() error {
 	if len(chars) == 0 || equalStrings(chars, g.net.gchars) {
 		return nil
 	}
-	rnd, err := matchRenderer(g.lobbyRnd, g.chars, chars)
+	rnd, err := render.ForMatch(g.lobbyRnd, chars)
 	if err != nil {
 		return fmt.Errorf("game: guest renderer: %w", err)
 	}

@@ -39,6 +39,8 @@ type Scene struct {
 	run  matchRun
 	menu menu
 	warn string // asked before the host leaves
+	// alone: no other player is in the match, so the menu pauses it.
+	alone bool
 
 	over   bool
 	result []byte
@@ -54,6 +56,18 @@ type matchRun interface {
 	draw(dst *ebiten.Image)
 	view() any
 	close() error
+}
+
+// holder is a run whose host can stop the match (a real-time one).
+type holder interface {
+	hold() realtime.Hold
+}
+
+// stopper is the host's side of a holder.
+type stopper interface {
+	holder
+	pause()
+	resume()
 }
 
 type hostConn struct {
@@ -81,10 +95,13 @@ func HostMatch(g Game, ln net.Listener, setup game.MatchSetup) (*Scene, error) {
 		return nil, err
 	}
 	warn := WarnHostEndsMatch
-	if g.Info.Mode == game.Turn {
+	switch {
+	case len(setup.Humans()) == 1:
+		warn = "" // nobody else is affected
+	case g.Info.Mode == game.Turn:
 		warn = WarnHostHandsOver
 	}
-	return &Scene{game: g, m: m, run: run, warn: warn}, nil
+	return &Scene{game: g, m: m, run: run, warn: warn, alone: len(setup.Humans()) == 1}, nil
 }
 
 // JoinMatch takes peer's seat in the match of g served over c.
@@ -120,9 +137,22 @@ func (s *Scene) Update(k Keys) error {
 		_, _, _ = s.run.step(true)
 		return nil
 	}
+	p, canPause := s.run.(stopper)
+	if canPause && !s.alone {
+		s.menu.extra = s.pauseItem(p)
+	}
+	wasOpen := s.menu.open
 	if s.menu.update(k, s.m.Host, s.run.view(), s.warn) {
 		s.finish(Outcome{Left: true})
 		return nil
+	}
+	if canPause && s.alone && s.menu.open != wasOpen {
+		// With nobody else playing, the menu stops the match.
+		if s.menu.open {
+			p.pause()
+		} else {
+			p.resume()
+		}
 	}
 	over, result, err := s.run.step(!s.menu.open)
 	switch {
@@ -135,9 +165,23 @@ func (s *Scene) Update(k Keys) error {
 	return nil
 }
 
+// pauseItem is the host's 暫停全場 or 取消暫停 [spec Q14].
+func (s *Scene) pauseItem(p stopper) []menuEntry {
+	if p.hold().Paused {
+		return []menuEntry{{label: LabelResumeAll, do: p.resume}}
+	}
+	return []menuEntry{{label: LabelPauseAll, do: p.pause}}
+}
+
 // Draw draws the match, its end, and the menu when open.
 func (s *Scene) Draw(dst *ebiten.Image) {
 	s.run.draw(dst)
+	if h, ok := s.run.(holder); ok && !s.over && !(s.alone && s.menu.open) {
+		if hold := h.hold(); hold.Held() {
+			tps := max(1, s.game.TPS())
+			DrawHold(dst, HoldState{Paused: hold.Paused, Countdown: (hold.Countdown + tps - 1) / tps, Mine: s.m.Host})
+		}
+	}
 	if s.over {
 		if rv, ok := s.run.view().(ResultView); ok {
 			rv.DrawResult(dst, s.result)
@@ -227,6 +271,9 @@ func (r *realtimeHost[S, I, E]) step(input bool) (bool, []byte, error) {
 func (r *realtimeHost[S, I, E]) draw(dst *ebiten.Image) { r.v.Draw(dst) }
 func (r *realtimeHost[S, I, E]) view() any              { return r.v }
 func (r *realtimeHost[S, I, E]) close() error           { return r.h.Close() }
+func (r *realtimeHost[S, I, E]) hold() realtime.Hold    { return r.h.Hold() }
+func (r *realtimeHost[S, I, E]) pause()                 { r.h.Pause() }
+func (r *realtimeHost[S, I, E]) resume()                { r.h.Resume() }
 
 type realtimeGuest[S any, I comparable, E any] struct {
 	g *realtime.Guest[S, I, E]
@@ -251,6 +298,7 @@ func (r *realtimeGuest[S, I, E]) step(input bool) (bool, []byte, error) {
 func (r *realtimeGuest[S, I, E]) draw(dst *ebiten.Image) { r.v.Draw(dst) }
 func (r *realtimeGuest[S, I, E]) view() any              { return r.v }
 func (r *realtimeGuest[S, I, E]) close() error           { return r.g.Close() }
+func (r *realtimeGuest[S, I, E]) hold() realtime.Hold    { return r.g.Hold() }
 
 // ---- turn-based ------------------------------------------------------------
 

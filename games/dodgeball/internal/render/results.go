@@ -31,6 +31,10 @@ func (r *Renderer) drawResults(dst *ebiten.Image, v View) {
 	r.drawColumn(dst, 0, ui.ColSurvivors, r.survivorLines(sum))
 	r.drawColumn(dst, 1, ui.ColTimeline, r.outLines(sum))
 	r.drawColumn(dst, 2, ui.ColHits, r.hitLines(sum))
+	if v.ResultsHint != "" {
+		drawShadowed(dst, r.Art.Font, v.ResultsHint, sim.ScreenW/2, view.ResultsWaitY, style(colDim))
+		return
+	}
 	if v.Flow.Role == scene.RoleGuest {
 		drawShadowed(dst, r.Art.Font, ui.WaitingHost, sim.ScreenW/2, view.ResultsWaitY, style(colDim))
 		r.drawButtons(dst, []string{ui.LeaveRoom}, v.Flow.Cursor, view.ResultsButtonY)

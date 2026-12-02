@@ -6,13 +6,14 @@ import (
 	"image/color"
 	"slices"
 
+	"github.com/kaobei-alabo/you-be-the-ball/characters"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/art/sheet"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/roster"
 )
 
 // Avatar is one character's resolved parts and materials.
 type Avatar struct {
-	Look       roster.Look
+	Look       characters.Look
 	HairSpec   HairSpec
 	Hair       Mat
 	Skin       Mat

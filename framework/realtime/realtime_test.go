@@ -290,3 +290,68 @@ func TestPace(t *testing.T) {
 		}
 	}
 }
+
+// TestTheHostHoldsTheMatchForEveryone: paused, the match stands still and
+// every guest is told; resumed, everyone counts down together before play
+// goes on.
+func TestTheHostHoldsTheMatchForEveryone(t *testing.T) {
+	h, m := startHost(t, 1_000_000)
+	g, err := join(t, h, "ziv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	frames(h, g, 5)
+	h.Pause()
+	before := slices.Clone(m.pos)
+	shown := frames(h, g, 20)
+	if !slices.Equal(m.pos, before) {
+		t.Fatalf("paused match moved: %v → %v", before, m.pos)
+	}
+	if !slices.Equal(shown, before) || !g.Hold().Paused || !h.Hold().Paused {
+		t.Fatalf("guest shows %v (hold %+v), want %v paused", shown, g.Hold(), before)
+	}
+	h.Resume()
+	if c := h.Hold().Countdown; h.Hold().Paused || c != ResumeSeconds*60 {
+		t.Fatalf("resumed: hold %+v, want a %d-frame countdown", h.Hold(), ResumeSeconds*60)
+	}
+	frames(h, g, ResumeSeconds*60-1)
+	if !slices.Equal(m.pos, before) {
+		t.Fatal("the match moved during the countdown")
+	}
+	if g.Hold().Countdown == 0 && g.Hold().Paused {
+		t.Fatalf("guest hold %+v during the countdown", g.Hold())
+	}
+	frames(h, g, 10)
+	if slices.Equal(m.pos, before) || h.Hold().Held() {
+		t.Fatalf("after the countdown: %v, hold %+v; want play again", m.pos, h.Hold())
+	}
+	if frames(h, g, 30); g.Hold().Held() {
+		t.Fatalf("guest still held: %+v", g.Hold())
+	}
+}
+
+// TestKeysPressedWhileHeldAreDropped: a guest's presses during a pause do
+// not pile up and play out after it.
+func TestKeysPressedWhileHeldAreDropped(t *testing.T) {
+	h, m := startHost(t, 1_000_000)
+	g, err := join(t, h, "ziv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Pause()
+	for i := range 40 {
+		g.Frame(keys{Go: i%2 == 0})
+		time.Sleep(time.Millisecond)
+		h.Frame(keys{})
+	}
+	time.Sleep(50 * time.Millisecond)
+	h.Frame(keys{}) // drain what is still in flight
+	h.Resume()
+	presses := len(m.presses)
+	for range ResumeSeconds*60 + 20 {
+		h.Frame(keys{})
+	}
+	if got := len(m.presses) - presses; got > 0 {
+		t.Errorf("%d presses made during the pause played out after it", got)
+	}
+}
