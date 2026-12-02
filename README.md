@@ -113,12 +113,15 @@ To change the defaults, create `~/.you-be-the-ball/config.json` with only the fi
 | `framework/consensus/lan` | libp2p identities, invites, mDNS discovery, the lobby protocol, and Raft replication (hashicorp/raft) of the game after the start. |
 | `framework/play` | A host-authoritative link over any `net.Conn` (TCP or libp2p): commands, updates merged for slow guests, timeouts, and one guest input per frame in order. The dodgeball's LAN play runs on it. |
 | `framework/turn` | A turn-based game kept in step without Raft: the host decides each move and sends everyone the whole game. Like `lan.Player`, its ends implement `game.Sync`. |
+| `framework/realtime` | Runs a `game.RealtimeGame` between a host and guests over `framework/play`: seats, Away and Back, the end, and the guest's pacing. |
+| `framework/gametest` | Runs a game's rules in a Go test: no screen, no network; checks that a turn game replays. |
 | `framework/home` | Profiles and `config.json` under `~/.you-be-the-ball`. |
-| `games/counter` | The test game. |
+| `shell` | Where a game meets the app: `Register`, the screen interfaces, and the `Scene` that runs a match with the ESC menu every game shares. |
+| `games/counter` | The test game; `games/counter/screen` is its screen. |
 | `games/dodgeball` | The dodgeball game (see below). |
 | `cmd/you-be-the-ball` | The CLI. `cmd/demo` is the offline demo. |
 
-`framework/game` and `framework/consensus/room` use only the standard library.
+`framework/game` and `framework/consensus/room` use only the standard library. To write a game, see [`docs/developing-a-game.md`](docs/developing-a-game.md).
 
 ## Guarantees and limits
 

@@ -8,7 +8,7 @@ jobs:
     timeout-minutes: 20
     env:
       # Framework packages and the tools built on them; games/ holds the games.
-      CORE: ./framework/... ./games/counter/... ./cmd/you-be-the-ball/... ./cmd/demo/...
+      CORE: ./framework/... ./games/counter ./cmd/you-be-the-ball/... ./cmd/demo/...
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
