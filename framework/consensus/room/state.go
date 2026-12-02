@@ -67,8 +67,14 @@ func checkSetup(s Setup, g game.Game) error {
 	if g == nil || !validID(s.ID) || s.Players > MaxPlayers {
 		return errors.New("invalid room setup")
 	}
+	// A match the framework starts may have one player and the computer
+	// in its other seats; a room people gather in needs two.
+	least := MinPlayers
+	if s.Match != nil {
+		least = 1
+	}
 	if s.Open && (len(s.Roster) < 1 || len(s.Roster) > s.Players || s.Match != nil) ||
-		!s.Open && (s.Players < MinPlayers || len(s.Roster) != s.Players) {
+		!s.Open && (s.Players < least || len(s.Roster) != s.Players) {
 		return errors.New("invalid room setup")
 	}
 	if !s.Expires.After(s.Created) || s.Expires.Sub(s.Created) > MaxTTL {
