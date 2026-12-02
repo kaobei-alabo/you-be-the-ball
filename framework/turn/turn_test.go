@@ -60,7 +60,7 @@ func table(t *testing.T, guests int) (*Host, []*Guest) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if gs[i], err = JoinGuest(context.Background(), c, tally{}, quick); err != nil {
+		if gs[i], err = JoinGuest(context.Background(), c, tally{}, "p"+strconv.Itoa(i+2), quick); err != nil {
 			t.Fatal("join:", err)
 		}
 		t.Cleanup(func() { _ = gs[i].Close() })
@@ -161,5 +161,67 @@ func TestSubmitWithoutAHostGivesUp(t *testing.T) {
 	waitFor(t, "the guest to see the room close", func() bool { return gs[0].Err() != nil })
 	if _, err := gs[0].Submit(ctx(t), "g-1", []byte("add")); err == nil {
 		t.Fatal("a move was accepted with no host")
+	}
+}
+
+func TestOnlyARosterPeerWithAFreeSeatIsSeated(t *testing.T) {
+	h, _ := table(t, 1) // p2 is seated; the roster is p1 (the host) and p2
+	for _, peer := range []string{"p1", "p2", "nobody"} {
+		c, err := net.Dial("tcp", h.p.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		cctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		if _, err := JoinGuest(cctx, c, tally{}, peer, quick); err == nil {
+			t.Errorf("%s was seated", peer)
+		}
+		cancel()
+	}
+}
+
+func TestOverAndTheResult(t *testing.T) {
+	h, gs := table(t, 1)
+	if done, _ := h.Over(); done {
+		t.Fatal("over at the start")
+	}
+	if done, _ := gs[0].Over(); done {
+		t.Fatal("over at the start")
+	}
+}
+
+// finite is tally that ends at 2.
+type finite struct{ tally }
+
+func (finite) Finished(state []byte) bool { return string(state) == "2" }
+
+// TestTheMoveThatEndsTheGameIsConfirmed: a game's receipts go when it ends,
+// so the guest whose move ended it must still learn it was played.
+func TestTheMoveThatEndsTheGameIsConfirmed(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := NewHost(ln, setup(2), finite{}, quick)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	c, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := JoinGuest(ctx(t), c, finite{}, "p2", quick)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	if _, err := h.Submit(ctx(t), "h-1", []byte("add")); err != nil {
+		t.Fatal(err)
+	}
+	if seq, err := g.Submit(ctx(t), "g-1", []byte("add")); err != nil || seq != 3 {
+		t.Fatalf("the last move: seq %d, %v", seq, err)
+	}
+	if done, result := g.Over(); !done || string(result) != "2" {
+		t.Fatalf("over %v, result %q", done, result)
 	}
 }

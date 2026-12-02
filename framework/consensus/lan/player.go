@@ -48,7 +48,7 @@ type Status struct {
 var (
 	errClosed     = errors.New("room closed")
 	errNotStarted = errors.New("the game has not started")
-	ErrNoHost     = errors.New("no host reachable; retry with the same ID")
+	ErrNoHost     = game.ErrNoHost // game.Sync's, so a turn.Player retries over Raft too
 )
 
 const (
