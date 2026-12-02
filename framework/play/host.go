@@ -188,16 +188,40 @@ func (h *Host[C, I, U]) drop(c *hconn[C, I, U]) {
 
 // write is the writer goroutine: it sends mailbox contents, each write
 // bounded by Timeout, and closes the connection after the final one.
+// welcomed is whether c is in the room; until then the welcome comes first.
+func (h *Host[C, I, U]) welcomed(c *hconn[C, I, U]) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return c.state == csWelcomed
+}
+
+// write is the writer goroutine. With nothing to send for a Heartbeat it
+// sends a beat, so a guest of a host with nothing new (a turn-based game, a
+// room's lobby) does not take the quiet for the host being gone.
 func (h *Host[C, I, U]) write(c *hconn[C, I, U]) {
 	defer h.wg.Done()
 	defer c.conn.Close()
-	for range c.box.wake {
-		msgs, final := c.box.take(c.acked.Load())
+	t := time.NewTicker(h.cfg.Heartbeat)
+	defer t.Stop()
+	sent := false
+	for {
+		var msgs []toGuest[U]
+		final := false
+		select {
+		case <-c.box.wake:
+			msgs, final = c.box.take(c.acked.Load())
+		case <-t.C:
+			if !sent && h.welcomed(c) {
+				msgs = []toGuest[U]{{Kind: gBeat}}
+			}
+			sent = false
+		}
 		for _, m := range msgs {
 			_ = c.conn.SetWriteDeadline(time.Now().Add(h.cfg.Timeout))
 			if err := c.enc.Encode(m); err != nil {
 				return // the reader sees the closed conn and reports MsgLeave
 			}
+			sent = true
 		}
 		if final {
 			return

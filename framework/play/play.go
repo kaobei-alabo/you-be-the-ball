@@ -26,7 +26,9 @@ type Config[U any] struct {
 	Version string
 	// Timeout: either side treats a connection silent this long as dropped.
 	Timeout time.Duration
-	// Heartbeat: a guest resends its latest input at least this often.
+	// Heartbeat: a guest resends its latest input, and a host with nothing
+	// new sends a beat, at least this often; Timeout must be several times
+	// longer.
 	Heartbeat time.Duration
 	// MaxInputs caps a guest's queued inputs on the host (see inputQueue).
 	MaxInputs int

@@ -453,3 +453,14 @@ func TestGuestsGetTheLastUpdateBeforeTheHostCloses(t *testing.T) {
 		t.Fatalf("updates %+v: the last one was lost", fs)
 	}
 }
+
+// A host with nothing new to send still keeps its guests: a turn-based
+// game or a room's lobby may not change for minutes.
+func TestAQuietHostKeepsItsGuests(t *testing.T) {
+	h := listen(t)
+	g, _ := join(t, h, 1)
+	time.Sleep(3 * testConfig().Timeout)
+	if err := g.Err(); err != nil {
+		t.Fatalf("the guest gave up on a quiet host: %v", err)
+	}
+}

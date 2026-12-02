@@ -31,6 +31,7 @@ const (
 	gReject
 	gUpdate
 	gClosed
+	gBeat // nothing new: the host is still there
 )
 
 type toGuest[U any] struct {
