@@ -47,3 +47,4 @@ jobs:
       - run: go run ./cmd/demo
       - run: go build -o "$RUNNER_TEMP/you-be-the-ball" ./cmd/you-be-the-ball
       - run: go build -o "$RUNNER_TEMP/dodgeball" ./games/dodgeball/cmd/dodgeball
+      - run: go build -o "$RUNNER_TEMP/party" ./cmd/party
