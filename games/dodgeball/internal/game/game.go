@@ -12,7 +12,7 @@ import (
 
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/art"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/audio"
-	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/control"
+	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/keys"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/lobby"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/render"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/roster"
@@ -210,4 +210,4 @@ func readKeys() scene.Keys {
 }
 
 // readInput samples the held keys for a guest's actor.
-func readInput() sim.Input { return control.Keyboard{}.Next(sim.State{}) }
+func readInput() sim.Input { return keys.Held() }
