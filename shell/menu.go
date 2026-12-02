@@ -7,13 +7,17 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
+
+	"github.com/kaobei-alabo/you-be-the-ball/shell/ui"
 )
 
-// Keys are the presses a Scene reads for its menu and its end screen; the
-// app fills them from inpututil each frame, so a Scene is testable without
-// a window.
-type Keys struct {
+// keys are the presses the match menu and the end screen read.
+type keys struct {
 	Esc, Up, Down, Confirm bool
+}
+
+func keysOf(in ui.Input) keys {
+	return keys{Esc: in.Esc, Up: in.Is(ui.Up), Down: in.Is(ui.Down), Confirm: in.Is(ui.Confirm)}
 }
 
 // Menu labels.
@@ -132,7 +136,8 @@ type menu struct {
 
 // update handles one frame's keys. warn is asked before leaving ("" leaves
 // at once). It returns true when the player chose to leave.
-func (m *menu) update(k Keys, host bool, view any, warn string) (leave bool) {
+func (m *menu) update(in ui.Input, host bool, view any, warn string) (leave bool) {
+	k := keysOf(in)
 	if !m.open {
 		if k.Esc {
 			m.openWith(host, view)

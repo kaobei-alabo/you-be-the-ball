@@ -13,7 +13,6 @@ import (
 
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/art"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/audio"
-	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/keys"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/render"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/roster"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/rules"
@@ -22,6 +21,7 @@ import (
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/ui"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/view"
 	"github.com/kaobei-alabo/you-be-the-ball/shell"
+	shui "github.com/kaobei-alabo/you-be-the-ball/shell/ui"
 )
 
 // Resources are what every dodgeball screen shares: they are loaded once,
@@ -74,8 +74,11 @@ func New(m shell.Match, res *Resources) *View {
 	return &View{m: m, res: res, base: &render.Renderer{Art: res.Art, Chars: res.Chars}}
 }
 
-// Input implements shell.RealtimeView: the keys held.
-func (v *View) Input() rules.Input { return keys.Held() }
+// Input implements shell.RealtimeView: the keys held, the shared ones
+// [spec Q19]: arrows or WASD move, Space or Enter throws.
+func (v *View) Input(in shui.Input) rules.Input {
+	return rules.Input{Up: in.Holds(shui.Up), Down: in.Holds(shui.Down), Left: in.Holds(shui.Left), Right: in.Holds(shui.Right), Fire: in.Holds(shui.Confirm)}
+}
 
 // Update implements shell.RealtimeView.
 func (v *View) Update(s rules.View, evs []rules.Event) {

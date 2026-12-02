@@ -13,6 +13,7 @@ import (
 
 	"github.com/kaobei-alabo/you-be-the-ball/framework/game"
 	"github.com/kaobei-alabo/you-be-the-ball/framework/realtime"
+	"github.com/kaobei-alabo/you-be-the-ball/shell/ui"
 )
 
 func TestMain(m *testing.M) {
@@ -33,15 +34,15 @@ func labels(m *menu) []string { return m.state("").Items }
 func TestEscOpensTheMenuWithTheGamesItems(t *testing.T) {
 	var m menu
 	v := &pauser{}
-	m.update(Keys{Esc: true}, true, v, "")
+	m.update(ui.Input{Esc: true}, true, v, "")
 	if !m.open || !slices.Equal(labels(&m), []string{LabelContinue, "暫停全場", LabelLeave}) {
 		t.Fatalf("host menu %v", labels(&m))
 	}
-	m.update(Keys{Esc: true}, true, v, "")
+	m.update(ui.Input{Esc: true}, true, v, "")
 	if m.open {
 		t.Fatal("ESC did not close the menu")
 	}
-	m.update(Keys{Esc: true}, false, v, "")
+	m.update(ui.Input{Esc: true}, false, v, "")
 	if !slices.Equal(labels(&m), []string{LabelContinue, LabelLeave}) {
 		t.Fatalf("a guest sees a host-only item: %v", labels(&m))
 	}
@@ -50,9 +51,9 @@ func TestEscOpensTheMenuWithTheGamesItems(t *testing.T) {
 func TestChoosingAGameItemRunsIt(t *testing.T) {
 	var m menu
 	v := &pauser{}
-	m.update(Keys{Esc: true}, true, v, "")
-	m.update(Keys{Down: true}, true, v, "")
-	m.update(Keys{Confirm: true}, true, v, "")
+	m.update(ui.Input{Esc: true}, true, v, "")
+	m.update(ui.Press(ui.Down), true, v, "")
+	m.update(ui.Press(ui.Confirm), true, v, "")
 	if !v.paused || m.open {
 		t.Fatalf("paused %v, open %v", v.paused, m.open)
 	}
@@ -60,29 +61,29 @@ func TestChoosingAGameItemRunsIt(t *testing.T) {
 
 func TestLeavingAsksTheHostFirst(t *testing.T) {
 	var m menu
-	m.update(Keys{Esc: true}, true, nil, WarnHostEndsMatch)
-	m.update(Keys{Up: true}, true, nil, WarnHostEndsMatch) // wraps to 離開對局
-	if m.update(Keys{Confirm: true}, true, nil, WarnHostEndsMatch) {
+	m.update(ui.Input{Esc: true}, true, nil, WarnHostEndsMatch)
+	m.update(ui.Press(ui.Up), true, nil, WarnHostEndsMatch) // wraps to 離開對局
+	if m.update(ui.Press(ui.Confirm), true, nil, WarnHostEndsMatch) {
 		t.Fatal("left without asking")
 	}
 	if m.state(WarnHostEndsMatch).Confirm != WarnHostEndsMatch {
 		t.Fatal("no warning shown")
 	}
-	m.update(Keys{Esc: true}, true, nil, WarnHostEndsMatch)
+	m.update(ui.Input{Esc: true}, true, nil, WarnHostEndsMatch)
 	if !m.open || m.confirming {
 		t.Fatal("ESC should cancel the question, not the menu")
 	}
-	m.update(Keys{Confirm: true}, true, nil, WarnHostEndsMatch)
-	if !m.update(Keys{Confirm: true}, true, nil, WarnHostEndsMatch) {
+	m.update(ui.Press(ui.Confirm), true, nil, WarnHostEndsMatch)
+	if !m.update(ui.Press(ui.Confirm), true, nil, WarnHostEndsMatch) {
 		t.Fatal("confirming did not leave")
 	}
 }
 
 func TestAGuestLeavesAtOnce(t *testing.T) {
 	var m menu
-	m.update(Keys{Esc: true}, false, nil, "")
-	m.update(Keys{Up: true}, false, nil, "")
-	if !m.update(Keys{Confirm: true}, false, nil, "") {
+	m.update(ui.Input{Esc: true}, false, nil, "")
+	m.update(ui.Press(ui.Up), false, nil, "")
+	if !m.update(ui.Press(ui.Confirm), false, nil, "") {
 		t.Fatal("a guest was asked to confirm")
 	}
 }
@@ -163,7 +164,7 @@ type dashView struct {
 	events int
 }
 
-func (v *dashView) Input() dashKeys {
+func (v *dashView) Input(ui.Input) dashKeys {
 	v.frame++
 	return dashKeys{Go: v.press && v.frame%2 == 0}
 }
@@ -181,23 +182,19 @@ func pair(t *testing.T, g Game, setup game.MatchSetup) (host, guest *Scene) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	host, err = HostMatch(g, ln, setup)
+	host, err = HostMatch(g, Loopback(ln), setup)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = host.Close() })
-	c, err := net.Dial("tcp", ln.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
 	ch := make(chan error, 1)
 	go func() {
 		var err error
-		guest, err = JoinMatch(context.Background(), g, c, setup, "ziv")
+		guest, err = JoinMatch(context.Background(), g, Loopback(ln), "mia", setup, "ziv")
 		ch <- err
 	}()
 	for end := time.Now().Add(2 * time.Second); ; {
-		_ = host.Update(Keys{}) // the host takes joins in its frames
+		_ = host.Update(ui.Input{}) // the host takes joins in its frames
 		select {
 		case err := <-ch:
 			if err != nil {
@@ -214,7 +211,7 @@ func pair(t *testing.T, g Game, setup game.MatchSetup) (host, guest *Scene) {
 }
 
 // run plays frames on both until cond or two seconds pass.
-func run(host, guest *Scene, hk, gk func() Keys, cond func() bool) bool {
+func run(host, guest *Scene, hk, gk func() ui.Input, cond func() bool) bool {
 	for end := time.Now().Add(2 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
 		_ = host.Update(hk())
 		_ = guest.Update(gk())
@@ -225,7 +222,7 @@ func run(host, guest *Scene, hk, gk func() Keys, cond func() bool) bool {
 	return false
 }
 
-func none() Keys { return Keys{} }
+func none() ui.Input { return ui.Input{} }
 
 func TestARealtimeMatchToTheEnd(t *testing.T) {
 	var hv, gv *dashView
@@ -248,7 +245,7 @@ func TestARealtimeMatchToTheEnd(t *testing.T) {
 	if gv.events == 0 || hv.events == 0 {
 		t.Fatal("events did not reach the screens")
 	}
-	_ = guest.Update(Keys{Confirm: true})
+	_ = guest.Update(ui.Press(ui.Confirm))
 	if out, done := guest.Done(); !done || !out.Over || string(out.Result) != "2" {
 		t.Fatalf("guest outcome %+v, %v", out, done)
 	}
@@ -264,7 +261,7 @@ func TestInputPausesWhileTheMenuIsOpen(t *testing.T) {
 		return v, nil
 	})
 	host, guest := pair(t, g, twoPlayers)
-	_ = guest.Update(Keys{Esc: true})
+	_ = guest.Update(ui.Input{Esc: true})
 	before := gv.frame
 	run(host, guest, none, none, func() bool { return false })
 	if gv.frame != before {
@@ -281,7 +278,7 @@ func TestAGuestSeesTheHostLeave(t *testing.T) {
 	})
 	host, guest := pair(t, g, twoPlayers)
 	// the host leaves through the menu: ESC, up to 離開對局, confirm twice
-	for _, k := range []Keys{{Esc: true}, {Up: true}, {Confirm: true}, {Confirm: true}} {
+	for _, k := range []ui.Input{{Esc: true}, ui.Press(ui.Up), ui.Press(ui.Confirm), ui.Press(ui.Confirm)} {
 		_ = host.Update(k)
 	}
 	if out, done := host.Done(); !done || !out.Left {
@@ -318,7 +315,7 @@ type tallyView struct {
 	results []string
 }
 
-func (v *tallyView) Update() error {
+func (v *tallyView) Update(ui.Input) error {
 	if v.toPlay > 0 {
 		v.toPlay--
 		v.play.Play([]byte("add"))
@@ -366,14 +363,14 @@ func TestAHostPlayingAloneLeavesAtOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sc, err := HostMatch(g, ln, alone)
+	sc, err := HostMatch(g, Loopback(ln), alone)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer sc.Close()
-	_ = sc.Update(Keys{Esc: true})
-	_ = sc.Update(Keys{Up: true}) // wraps to 離開對局
-	_ = sc.Update(Keys{Confirm: true})
+	_ = sc.Update(ui.Input{Esc: true})
+	_ = sc.Update(ui.Press(ui.Up)) // wraps to 離開對局
+	_ = sc.Update(ui.Press(ui.Confirm))
 	if out, done := sc.Done(); !done || !out.Left {
 		t.Fatalf("outcome %+v, done %v; want left at once", out, done)
 	}
@@ -390,23 +387,23 @@ func TestTheMenuPausesAPlayerWhoIsAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sc, err := HostMatch(g, ln, alone)
+	sc, err := HostMatch(g, Loopback(ln), alone)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer sc.Close()
 	hold := func() realtime.Hold { return sc.run.(holder).hold() }
-	_ = sc.Update(Keys{Esc: true})
+	_ = sc.Update(ui.Input{Esc: true})
 	if got := sc.menu.state("").Items; !slices.Equal(got, []string{LabelContinue, LabelLeave}) {
 		t.Errorf("menu %v; alone, the menu itself pauses", got)
 	}
 	for range 10 {
-		_ = sc.Update(Keys{})
+		_ = sc.Update(ui.Input{})
 	}
 	if !hold().Paused {
 		t.Fatalf("menu open, hold %+v; want the match paused", hold())
 	}
-	_ = sc.Update(Keys{Esc: true}) // close it
+	_ = sc.Update(ui.Input{Esc: true}) // close it
 	if h := hold(); h.Paused || h.Countdown == 0 {
 		t.Fatalf("menu closed, hold %+v; want the countdown", h)
 	}
@@ -420,15 +417,15 @@ func TestTheHostPausesEveryoneFromTheMenu(t *testing.T) {
 	})
 	host, guest := pair(t, g, twoPlayers)
 	hold := func() realtime.Hold { return host.run.(holder).hold() }
-	_ = host.Update(Keys{Esc: true})
+	_ = host.Update(ui.Input{Esc: true})
 	if hold().Held() {
 		t.Fatal("the host's menu stopped a match others play")
 	}
 	if got := host.menu.state("").Items; !slices.Equal(got, []string{LabelContinue, LabelPauseAll, LabelLeave}) {
 		t.Fatalf("host menu %v", got)
 	}
-	_ = host.Update(Keys{Down: true})
-	_ = host.Update(Keys{Confirm: true})
+	_ = host.Update(ui.Press(ui.Down))
+	_ = host.Update(ui.Press(ui.Confirm))
 	if !hold().Paused || host.MenuOpen() {
 		t.Fatalf("hold %+v, menu open %v; want paused and closed", hold(), host.MenuOpen())
 	}
@@ -436,16 +433,16 @@ func TestTheHostPausesEveryoneFromTheMenu(t *testing.T) {
 	if !guest.run.(holder).hold().Paused {
 		t.Fatal("the guest was not told of the pause")
 	}
-	_ = guest.Update(Keys{Esc: true})
+	_ = guest.Update(ui.Input{Esc: true})
 	if got := guest.menu.state("").Items; !slices.Equal(got, []string{LabelContinue, LabelLeave}) {
 		t.Errorf("guest menu %v; a guest cannot pause", got)
 	}
-	_ = host.Update(Keys{Esc: true})
+	_ = host.Update(ui.Input{Esc: true})
 	if got := host.menu.state("").Items[1]; got != LabelResumeAll {
 		t.Fatalf("paused host's item %q, want %q", got, LabelResumeAll)
 	}
-	_ = host.Update(Keys{Down: true})
-	_ = host.Update(Keys{Confirm: true})
+	_ = host.Update(ui.Press(ui.Down))
+	_ = host.Update(ui.Press(ui.Confirm))
 	if h := hold(); h.Paused || h.Countdown == 0 {
 		t.Fatalf("resumed: hold %+v; want the countdown", h)
 	}
@@ -460,5 +457,53 @@ func TestTheMenuFontHasEveryLabel(t *testing.T) {
 				t.Errorf("no glyph for %q in %q", r, s)
 			}
 		}
+	}
+}
+
+// pressView counts the Confirm presses it is handed.
+type pressView struct{ presses, holds int }
+
+func (v *pressView) Update(in ui.Input) error {
+	if in.Is(ui.Confirm) {
+		v.presses++
+	}
+	if in.Holds(ui.Confirm) {
+		v.holds++
+	}
+	return nil
+}
+func (v *pressView) Draw(*ebiten.Image) {}
+
+// The Enter that picks 繼續 in the menu is the menu's: the game sees no
+// press, and not the key still held either, until it is let go.
+func TestAKeyTheMenuUsedNeverReachesTheGame(t *testing.T) {
+	v := &pressView{}
+	g := Turn(game.Info{ID: "press", Name: "Press", Version: "1", MinPlayers: 1, MaxPlayers: 2, Mode: game.Turn}, tally{},
+		func(Match, TurnPlay) (TurnView, error) { return v, nil })
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc, err := HostMatch(g, Loopback(ln), game.MatchSetup{Game: "press", Seats: []game.Seat{{ID: 0, Peer: "mia", Name: "Mia"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sc.Close()
+	held := ui.Input{}
+	held.Held[ui.Confirm] = true
+	_ = sc.Update(ui.Input{Esc: true})
+	_ = sc.Update(ui.Press(ui.Confirm)) // 繼續
+	_ = sc.Update(held)                 // still down
+	_ = sc.Update(held)
+	if sc.MenuOpen() || v.presses != 0 || v.holds != 0 {
+		t.Fatalf("menu open %v; the game saw %d presses, %d frames held", sc.MenuOpen(), v.presses, v.holds)
+	}
+	_ = sc.Update(ui.Input{}) // let go
+	_ = sc.Update(ui.Press(ui.Confirm))
+	if v.presses != 1 {
+		t.Fatalf("after letting go, %d presses reached the game, want 1", v.presses)
+	}
+	if got := (ui.Input{Esc: true, Tab: true}); !got.Any() {
+		t.Fatal("Any misses the app's keys")
 	}
 }

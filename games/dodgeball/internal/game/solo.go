@@ -13,6 +13,7 @@ import (
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/scene"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/view"
 	"github.com/kaobei-alabo/you-be-the-ball/shell"
+	shui "github.com/kaobei-alabo/you-be-the-ball/shell/ui"
 )
 
 // soloPeer is the player's identity when playing alone; the room layer
@@ -55,7 +56,7 @@ func (g *Game) startSolo(lm lobby.Match) error {
 	if err != nil {
 		return fmt.Errorf("game: %w", err)
 	}
-	sc, err := shell.HostMatch(g.dodge, ln, setup)
+	sc, err := shell.HostMatch(g.dodge, shell.Loopback(ln), setup)
 	if err != nil {
 		return fmt.Errorf("game: %w", err)
 	}
@@ -69,7 +70,7 @@ func (g *Game) startSolo(lm lobby.Match) error {
 // updateSolo runs the match; when the player moves on, they are back in
 // the lobby with its seats and rules kept [spec 18.1].
 func (g *Game) updateSolo() {
-	_ = g.solo.Update(readShellKeys())
+	_ = g.solo.Update(shui.Read())
 	out, done := g.solo.Done()
 	if !done {
 		return
