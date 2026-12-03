@@ -50,6 +50,7 @@ type Scene struct {
 	result []byte
 	done   bool
 	out    Outcome
+	closed bool // the view's Close was called
 }
 
 // matchRun is one running match of one game, hiding the game's types.
@@ -233,6 +234,7 @@ func (s *Scene) Done() (Outcome, bool) { return s.out, s.done }
 
 func (s *Scene) finish(o Outcome) {
 	s.done, s.out = true, o
+	s.closeView()
 	_ = s.run.close()
 }
 
@@ -242,7 +244,19 @@ func (s *Scene) Close() error {
 		return nil
 	}
 	s.done = true
+	s.closeView()
 	return s.run.close()
+}
+
+// closeView tells a view that is a Closer that its match is over, once.
+func (s *Scene) closeView() {
+	if s.closed {
+		return
+	}
+	s.closed = true
+	if c, ok := s.run.view().(Closer); ok {
+		c.Close()
+	}
 }
 
 // ---- real-time -------------------------------------------------------------
