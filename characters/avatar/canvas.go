@@ -1,4 +1,4 @@
-package main
+package avatar
 
 import (
 	"fmt"
@@ -99,7 +99,7 @@ func (c *Canvas) Mask(x0, y0 int, rows []string, lg Legend, only func(x, y int) 
 // region: each transparent pixel touching a painted one (4-neighbourhood,
 // so corners stay round) takes the darkest outline among its neighbours.
 func (c *Canvas) Outlined() *Canvas {
-	out := c.clone()
+	out := c.Clone()
 	for y := 0; y < c.H; y++ {
 		for x := 0; x < c.W; x++ {
 			if c.Opaque(x, y) {
@@ -125,7 +125,8 @@ func (c *Canvas) Outlined() *Canvas {
 	return out
 }
 
-func (c *Canvas) clone() *Canvas {
+// Clone is a copy of c.
+func (c *Canvas) Clone() *Canvas {
 	out := NewCanvas(c.W, c.H)
 	copy(out.pix, c.pix)
 	copy(out.ol, c.ol)

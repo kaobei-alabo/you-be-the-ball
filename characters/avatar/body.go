@@ -1,4 +1,4 @@
-package main
+package avatar
 
 // Body geometry in a 40×56 character frame [spec 16.1]. The frame's centre
 // line is x = 20 (between columns 19 and 20), so a part at column x mirrors
@@ -85,10 +85,10 @@ func (f figure) legsFront() {
 		if f.pos.Limp {
 			x0, x1, shoeTop = side.x0+1, side.x1-1, foot-4
 		}
-		f.p.Add(roundRectS(x0, shoeTop, x1, foot, 1.6), a.Shoes, Opt{Group: side.shoe})
+		f.p.Add(RoundBox(x0, shoeTop, x1, foot, 1.6), a.Shoes, Opt{Group: side.shoe})
 		if f.pos.View == ViewFront {
-			f.p.Add(rectS(x0+1, foot, x1-1, foot), a.Shoes, Opt{Group: side.shoe, Flat: true, FlatT: ToneDeep, NoLine: true})
-			f.p.Add(rectS(x0+1, shoeTop+1, x0+2, shoeTop+1), a.Shoes, Opt{Group: side.shoe, Flat: true, FlatT: ToneHi, NoLine: true})
+			f.p.Add(Box(x0+1, foot, x1-1, foot), a.Shoes, Opt{Group: side.shoe, Flat: true, FlatT: ToneDeep, NoLine: true})
+			f.p.Add(Box(x0+1, shoeTop+1, x0+2, shoeTop+1), a.Shoes, Opt{Group: side.shoe, Flat: true, FlatT: ToneHi, NoLine: true})
 		}
 	}
 }
@@ -99,17 +99,17 @@ func (f figure) leg(x0, x1, footTop, group int, left bool) {
 	top := HipRow
 	switch a.Look.Legwear {
 	case "shorts":
-		f.p.Add(rectS(x0+1, top+3, x1-1, footTop), a.Skin, Opt{Group: group, Shade: 1})
-		f.p.Add(rectS(x0, top, x1, top+4), a.Pants, Opt{Group: group, Shade: 1, Shadow: 1})
+		f.p.Add(Box(x0+1, top+3, x1-1, footTop), a.Skin, Opt{Group: group, Shade: 1})
+		f.p.Add(Box(x0, top, x1, top+4), a.Pants, Opt{Group: group, Shade: 1, Shadow: 1})
 	case "skirt":
-		f.p.Add(rectS(x0+1, top+2, x1-1, footTop), a.Skin, Opt{Group: group, Shade: 1})
+		f.p.Add(Box(x0+1, top+2, x1-1, footTop), a.Skin, Opt{Group: group, Shade: 1})
 	default:
-		f.p.Add(rectS(x0, top, x1, footTop), a.Pants, Opt{Group: group, Shade: 1})
+		f.p.Add(Box(x0, top, x1, footTop), a.Pants, Opt{Group: group, Shade: 1})
 		fold := x1 - 1
 		if left {
 			fold = x0 + 2
 		}
-		f.p.Add(rectS(fold, footTop-2, fold, footTop-1), a.Pants, Opt{Group: group, Flat: true, FlatT: ToneDeep, NoLine: true})
+		f.p.Add(Box(fold, footTop-2, fold, footTop-1), a.Pants, Opt{Group: group, Flat: true, FlatT: ToneDeep, NoLine: true})
 	}
 }
 
@@ -134,8 +134,8 @@ func (f figure) legsSide() {
 		if f.pos.Limp {
 			toe = l.x + 5
 		}
-		f.p.Add(roundRectS(l.x, foot-3, toe, foot, 1.6), a.Shoes, Opt{Group: g + 2})
-		f.p.Add(rectS(l.x+1, foot, toe-1, foot), a.Shoes, Opt{Group: g + 2, Flat: true, FlatT: ToneDeep, NoLine: true})
+		f.p.Add(RoundBox(l.x, foot-3, toe, foot, 1.6), a.Shoes, Opt{Group: g + 2})
+		f.p.Add(Box(l.x+1, foot, toe-1, foot), a.Shoes, Opt{Group: g + 2, Flat: true, FlatT: ToneDeep, NoLine: true})
 	}
 }
 
@@ -146,13 +146,13 @@ func (f figure) torsoShape() Shape {
 	coat := f.a.Look.Outfit == "coat"
 	if f.pos.View == ViewSide {
 		if coat {
-			return or(roundRectS(14, TorsoTop, 25, bottom, 3), polyS(vec{14, 40}, vec{26, 40}, vec{27, 50}, vec{13, 50}))
+			return Any(RoundBox(14, TorsoTop, 25, bottom, 3), Poly(Vec{14, 40}, Vec{26, 40}, Vec{27, 50}, Vec{13, 50}))
 		}
-		return roundRectS(14, TorsoTop, 25, bottom, 3)
+		return RoundBox(14, TorsoTop, 25, bottom, 3)
 	}
-	top := roundRectS(12, TorsoTop, 27, bottom, 3.5)
+	top := RoundBox(12, TorsoTop, 27, bottom, 3.5)
 	if coat { // the coat's flared skirt
-		return or(top, polyS(vec{12, 40}, vec{28, 40}, vec{29.5, 50}, vec{10.5, 50}))
+		return Any(top, Poly(Vec{12, 40}, Vec{28, 40}, Vec{29.5, 50}, Vec{10.5, 50}))
 	}
 	return top
 }
@@ -163,12 +163,12 @@ func (f figure) skirt() {
 		return
 	}
 	if f.pos.View == ViewSide {
-		f.p.Add(polyS(vec{14, 43}, vec{26, 43}, vec{28, 50}, vec{12, 50}), f.a.Pants, Opt{Group: gSkirt, Shade: 2})
+		f.p.Add(Poly(Vec{14, 43}, Vec{26, 43}, Vec{28, 50}, Vec{12, 50}), f.a.Pants, Opt{Group: gSkirt, Shade: 2})
 		return
 	}
-	f.p.Add(polyS(vec{13, 43}, vec{27, 43}, vec{29.5, 50}, vec{10.5, 50}), f.a.Pants, Opt{Group: gSkirt, Shade: 2})
+	f.p.Add(Poly(Vec{13, 43}, Vec{27, 43}, Vec{29.5, 50}, Vec{10.5, 50}), f.a.Pants, Opt{Group: gSkirt, Shade: 2})
 	for _, x := range []int{15, 20, 24} {
-		f.p.Add(rectS(x, 47, x, 49), f.a.Pants, Opt{Group: gSkirt, Flat: true, FlatT: ToneDeep, NoLine: true})
+		f.p.Add(Box(x, 47, x, 49), f.a.Pants, Opt{Group: gSkirt, Flat: true, FlatT: ToneDeep, NoLine: true})
 	}
 }
 
@@ -178,7 +178,7 @@ func (f figure) neck() {
 	if f.pos.View == ViewSide {
 		x0 = 18
 	}
-	f.p.Add(rectS(x0, 29, x0+5, 34), f.a.Skin, Opt{Group: gNeck, Shade: 2})
+	f.p.Add(Box(x0, 29, x0+5, 34), f.a.Skin, Opt{Group: gNeck, Shade: 2})
 }
 
 // arm is one arm in the front/back views: shoulder x, hand centre.
@@ -197,35 +197,35 @@ func (f figure) armsFront() {
 		arms[0].ex, arms[1].ex = 9.5, 30.5
 	}
 	for _, a := range arms {
-		f.armAt(vec{a.sx, 34.5}, vec{a.ex, a.ey}, a.gArm, a.gHand)
+		f.armAt(Vec{a.sx, 34.5}, Vec{a.ex, a.ey}, a.gArm, a.gHand)
 	}
 }
 
 // armAt paints a sleeve from shoulder to hand with the hand at the end.
-func (f figure) armAt(sh, hand vec, gArm, gHand int) {
+func (f figure) armAt(sh, hand Vec, gArm, gHand int) {
 	a := f.a
-	f.p.Add(ellipseS(hand.X, hand.Y, 2.2, 2.3), a.Skin, Opt{Group: gHand, Shade: 1})
+	f.p.Add(Ellipse(hand.X, hand.Y, 2.2, 2.3), a.Skin, Opt{Group: gHand, Shade: 1})
 	short := a.shortSleeves()
-	end := vec{sh.X + (hand.X-sh.X)*0.8, sh.Y + (hand.Y-sh.Y)*0.8}
+	end := Vec{sh.X + (hand.X-sh.X)*0.8, sh.Y + (hand.Y-sh.Y)*0.8}
 	if short {
-		mid := vec{sh.X + (hand.X-sh.X)*0.42, sh.Y + (hand.Y-sh.Y)*0.42}
-		f.p.Add(capsuleS(mid, end, 1.7), a.Skin, Opt{Group: gHand, Shade: 1})
+		mid := Vec{sh.X + (hand.X-sh.X)*0.42, sh.Y + (hand.Y-sh.Y)*0.42}
+		f.p.Add(Capsule(mid, end, 1.7), a.Skin, Opt{Group: gHand, Shade: 1})
 		end = mid
 	}
-	f.p.Add(capsuleS(sh, end, 2.2), a.Top, Opt{Group: gArm, Shade: 1})
+	f.p.Add(Capsule(sh, end, 2.2), a.Top, Opt{Group: gArm, Shade: 1})
 	if a.Look.Pattern != "solid" {
-		f.p.Add(and(capsuleS(sh, end, 2.2), a.patternShape()), a.PatternMat, Opt{Group: gArm, Flat: true, NoLine: true})
+		f.p.Add(All(Capsule(sh, end, 2.2), a.patternShape()), a.PatternMat, Opt{Group: gArm, Flat: true, NoLine: true})
 	}
 	if !short { // cuff
-		f.p.Add(capsuleS(vec{end.X, end.Y - 0.5}, end, 2.2), a.cuffMat(), Opt{Group: gArm, Flat: true, FlatT: ToneShade, NoLine: true})
+		f.p.Add(Capsule(Vec{end.X, end.Y - 0.5}, end, 2.2), a.cuffMat(), Opt{Group: gArm, Flat: true, FlatT: ToneShade, NoLine: true})
 	}
-	if a.Look.Has("watch") && gArm == gArmL {
-		w := vec{end.X, end.Y + 1.2}
+	if (a.Look.Has("watch") || a.Look.Has("gold_watch")) && gArm == gArmL {
+		w := Vec{end.X, end.Y + 1.2}
 		if short {
-			w = vec{hand.X + (sh.X-hand.X)*0.15, hand.Y - 2}
+			w = Vec{hand.X + (sh.X-hand.X)*0.15, hand.Y - 2}
 		}
-		f.p.Add(capsuleS(vec{w.X - 1.6, w.Y}, vec{w.X + 1.6, w.Y}, 0.8), a.WatchMat, Opt{Group: gBodyAcc, NoLine: true, Flat: true, FlatT: ToneShade})
-		f.p.Add(rectS(int(w.X)-1, int(w.Y), int(w.X), int(w.Y)), a.WatchMat, Opt{Group: gBodyAcc, NoLine: true, Flat: true, FlatT: ToneHi})
+		f.p.Add(Capsule(Vec{w.X - 1.6, w.Y}, Vec{w.X + 1.6, w.Y}, 0.8), a.WatchMat, Opt{Group: gBodyAcc, NoLine: true, Flat: true, FlatT: ToneShade})
+		f.p.Add(Box(int(w.X)-1, int(w.Y), int(w.X), int(w.Y)), a.WatchMat, Opt{Group: gBodyAcc, NoLine: true, Flat: true, FlatT: ToneHi})
 	}
 }
 
@@ -239,17 +239,17 @@ func (f figure) armSide(far bool) {
 	if f.pos.Limp {
 		swing = 0.5
 	}
-	f.armAt(vec{19.5, 34.5}, vec{19.5 + swing, 42.5}, g, gh)
+	f.armAt(Vec{19.5, 34.5}, Vec{19.5 + swing, 42.5}, g, gh)
 }
 
 // drawBody paints legs, torso, outfit, arms and body accessories. The
 // upper body is shifted down by the pose's bob; the feet stay planted.
 func drawBody(f figure) {
-	bob := vec{0, float64(f.pos.Bob)}
+	bob := Vec{0, float64(f.pos.Bob)}
 	if f.pos.View == ViewSide {
 		f.p.Off = bob
 		f.armSide(true)
-		f.p.Off = vec{}
+		f.p.Off = Vec{}
 		f.legsSide()
 	} else {
 		f.legsFront()
@@ -265,5 +265,5 @@ func drawBody(f figure) {
 		f.armsFront()
 	}
 	f.bodyAccessories()
-	f.p.Off = vec{}
+	f.p.Off = Vec{}
 }

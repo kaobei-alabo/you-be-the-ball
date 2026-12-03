@@ -103,6 +103,11 @@ func TestEmbeddedRosterHasDistinctLooks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	extras, err := Extras()
+	if err != nil {
+		t.Fatal(err)
+	}
+	chars = append(chars, extras...)
 	seen := map[string]string{}
 	for _, c := range chars {
 		if reflect.DeepEqual(c.Look, DefaultLook()) {
@@ -114,6 +119,27 @@ func TestEmbeddedRosterHasDistinctLooks(t *testing.T) {
 		seen[c.Look.Key()] = c.ID
 		if len(c.Look.Accessories) == 0 && c.Look.Glasses == "none" && c.Look.Hat == "none" {
 			t.Errorf("%s has no signature accessory, glasses or hat", c.ID)
+		}
+	}
+}
+
+// TestExtrasAreApartFromTheCast: an extra is never picked, so it must not
+// share an id with someone who can be [spec Q15].
+func TestExtrasAreApartFromTheCast(t *testing.T) {
+	cast, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	extras, err := Extras()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(extras) == 0 {
+		t.Fatal("no extras")
+	}
+	for _, e := range extras {
+		if _, ok := Find(cast, e.ID); ok {
+			t.Errorf("extra %s is also in the cast", e.ID)
 		}
 	}
 }

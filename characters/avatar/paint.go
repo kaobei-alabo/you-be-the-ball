@@ -1,4 +1,4 @@
-package main
+package avatar
 
 // Painter assembles a sprite from overlapping shapes ("layers"), then shades
 // every pixel from the shapes around it, the way Gather-style sprites are
@@ -16,7 +16,7 @@ package main
 // The silhouette's own outline is added later by Canvas.Outlined.
 type Painter struct {
 	W, H   int
-	Off    vec // added to every later shape's position
+	Off    Vec // added to every later shape's position
 	layers []player
 	top    []int // topmost layer per pixel, -1 if empty
 }
@@ -57,7 +57,7 @@ func (p *Painter) Add(s Shape, m Mat, o Opt) {
 	id := len(p.layers)
 	for y := 0; y < p.H; y++ {
 		for x := 0; x < p.W; x++ {
-			if s(vec{float64(x) + 0.5 - p.Off.X, float64(y) + 0.5 - p.Off.Y}) {
+			if s(Vec{float64(x) + 0.5 - p.Off.X, float64(y) + 0.5 - p.Off.Y}) {
 				mask[y*p.W+x] = true
 				p.top[y*p.W+x] = id
 			}

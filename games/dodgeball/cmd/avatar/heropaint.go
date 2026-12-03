@@ -1,13 +1,14 @@
 package main
 
 import (
+	"github.com/kaobei-alabo/you-be-the-ball/characters/avatar"
 	"image/color"
 	"math"
 )
 
 // layer is one painted shape. Later layers sit on top of earlier ones.
 type layer struct {
-	mat  Mat
+	mat  avatar.Mat
 	mask []bool
 	flat bool // painted in Base only (no rim light or self shading)
 }
@@ -20,8 +21,8 @@ type layer struct {
 type painter struct {
 	W, H   int
 	layers []layer
-	top    []int // index of the topmost layer per pixel, -1 if empty
-	pivot  vec   // rotation centre for the current transform
+	top    []int      // index of the topmost layer per pixel, -1 if empty
+	pivot  avatar.Vec // rotation centre for the current transform
 	angle  float64
 	design heroView
 }
@@ -29,7 +30,7 @@ type painter struct {
 // heroView maps design space (where shapes are authored) onto the canvas:
 // design point Anchor lands on canvas point Origin, scaled by Scale.
 type heroView struct {
-	Anchor, Origin, Scale vec
+	Anchor, Origin, Scale avatar.Vec
 }
 
 func newPainter(w, h int, design heroView) *painter {
@@ -42,39 +43,39 @@ func newPainter(w, h int, design heroView) *painter {
 
 // tilt rotates every later shape by deg degrees (clockwise) about pivot.
 // tilt(0, ...) turns it off.
-func (p *painter) tilt(deg float64, pivot vec) {
+func (p *painter) tilt(deg float64, pivot avatar.Vec) {
 	p.angle, p.pivot = deg*math.Pi/180, pivot
 }
 
 // local maps a canvas pixel centre into shape space: canvas to design
 // space, then the inverse tilt.
-func (p *painter) local(x, y int) vec {
+func (p *painter) local(x, y int) avatar.Vec {
 	d := p.design
-	v := vec{
-		(float64(x)+0.5-d.Origin.X)/d.Scale.X + d.Anchor.X,
-		(float64(y)+0.5-d.Origin.Y)/d.Scale.Y + d.Anchor.Y,
-	}
+	v := avatar.V(
+		(float64(x)+0.5-d.Origin.X)/d.Scale.X+d.Anchor.X,
+		(float64(y)+0.5-d.Origin.Y)/d.Scale.Y+d.Anchor.Y)
+
 	return rotate(v, p.pivot, -p.angle)
 }
 
 // at maps a shape-space point to canvas space (the inverse of local).
-func (p *painter) at(v vec) vec {
+func (p *painter) at(v avatar.Vec) avatar.Vec {
 	d := p.design
 	r := rotate(v, p.pivot, p.angle)
-	return vec{
-		(r.X-d.Anchor.X)*d.Scale.X + d.Origin.X,
-		(r.Y-d.Anchor.Y)*d.Scale.Y + d.Origin.Y,
-	}
+	return avatar.V(
+		(r.X-d.Anchor.X)*d.Scale.X+d.Origin.X,
+		(r.Y-d.Anchor.Y)*d.Scale.Y+d.Origin.Y)
+
 }
 
-func rotate(v, pivot vec, rad float64) vec {
+func rotate(v, pivot avatar.Vec, rad float64) avatar.Vec {
 	px, py := v.X-pivot.X, v.Y-pivot.Y
 	s, c := math.Sin(rad), math.Cos(rad)
-	return vec{px*c - py*s + pivot.X, px*s + py*c + pivot.Y}
+	return avatar.V(px*c-py*s+pivot.X, px*s+py*c+pivot.Y)
 }
 
 // fill adds a layer covering every pixel whose centre satisfies inside.
-func (p *painter) fill(m Mat, flat bool, inside func(v vec) bool) {
+func (p *painter) fill(m avatar.Mat, flat bool, inside func(v avatar.Vec) bool) {
 	mask := make([]bool, p.W*p.H)
 	id := len(p.layers)
 	for y := 0; y < p.H; y++ {
@@ -89,8 +90,8 @@ func (p *painter) fill(m Mat, flat bool, inside func(v vec) bool) {
 }
 
 // ellipse paints an axis-aligned (before tilt) ellipse.
-func (p *painter) ellipse(c vec, rx, ry float64, m Mat) {
-	p.fill(m, false, func(v vec) bool {
+func (p *painter) ellipse(c avatar.Vec, rx, ry float64, m avatar.Mat) {
+	p.fill(m, false, func(v avatar.Vec) bool {
 		dx, dy := (v.X-c.X)/rx, (v.Y-c.Y)/ry
 		return dx*dx+dy*dy <= 1
 	})
@@ -98,20 +99,20 @@ func (p *painter) ellipse(c vec, rx, ry float64, m Mat) {
 
 // lock paints a tapered lock of fur along the quadratic curve root→ctrl→
 // tip: width w at the root, narrowing to a point at the tip.
-func (p *painter) lock(root, ctrl, tip vec, w float64, m Mat) {
+func (p *painter) lock(root, ctrl, tip avatar.Vec, w float64, m avatar.Mat) {
 	const steps = 48
-	pts := make([]vec, steps+1)
+	pts := make([]avatar.Vec, steps+1)
 	rad := make([]float64, steps+1)
 	for i := range pts {
 		s := float64(i) / steps
 		u := 1 - s
-		pts[i] = vec{
-			u*u*root.X + 2*u*s*ctrl.X + s*s*tip.X,
-			u*u*root.Y + 2*u*s*ctrl.Y + s*s*tip.Y,
-		}
+		pts[i] = avatar.V(
+			u*u*root.X+2*u*s*ctrl.X+s*s*tip.X,
+			u*u*root.Y+2*u*s*ctrl.Y+s*s*tip.Y)
+
 		rad[i] = w / 2 * math.Pow(u, 0.75)
 	}
-	p.fill(m, false, func(v vec) bool {
+	p.fill(m, false, func(v avatar.Vec) bool {
 		for i, q := range pts {
 			dx, dy := v.X-q.X, v.Y-q.Y
 			if dx*dx+dy*dy <= rad[i]*rad[i] {
@@ -161,15 +162,15 @@ func (p *painter) shade(id, x, y int) color.RGBA {
 
 // canvas renders the layers into a Canvas, each pixel remembering its
 // material's outline colour for the outline pass.
-func (p *painter) canvas() *Canvas {
-	c := NewCanvas(p.W, p.H)
+func (p *painter) canvas() *avatar.Canvas {
+	c := avatar.NewCanvas(p.W, p.H)
 	for y := 0; y < p.H; y++ {
 		for x := 0; x < p.W; x++ {
 			id := p.top[y*p.W+x]
 			if id < 0 {
 				continue
 			}
-			c.Put(x, y, Ink{p.shade(id, x, y), p.layers[id].mat.Line})
+			c.Put(x, y, avatar.Ink{Col: p.shade(id, x, y), Outline: p.layers[id].mat.Line})
 		}
 	}
 	return p.despeckle(c)
@@ -177,8 +178,8 @@ func (p *painter) canvas() *Canvas {
 
 // despeckle softens lone deep pixels (a lock's tip just touching the layer
 // below) to the shade tone, so only real hem lines stay dark.
-func (p *painter) despeckle(c *Canvas) *Canvas {
-	out := c.clone()
+func (p *painter) despeckle(c *avatar.Canvas) *avatar.Canvas {
+	out := c.Clone()
 	for y := 0; y < p.H; y++ {
 		for x := 0; x < p.W; x++ {
 			id := p.top[y*p.W+x]
@@ -192,7 +193,7 @@ func (p *painter) despeckle(c *Canvas) *Canvas {
 				}
 			}
 			if lone {
-				out.Put(x, y, Ink{p.layers[id].mat.Shade, p.layers[id].mat.Line})
+				out.Put(x, y, avatar.Ink{Col: p.layers[id].mat.Shade, Outline: p.layers[id].mat.Line})
 			}
 		}
 	}

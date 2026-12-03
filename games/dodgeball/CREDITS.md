@@ -7,7 +7,7 @@
   - Licence: SIL Open Font License 1.1 (full text in `shell/ui/fonts/OFL.txt`; licences of the fonts it is derived from — Ark Pixel, Cubic 11, Galmuri, BoutiqueBitmap7x7, Misaki, Miseki Bitmap — in `shell/ui/fonts/LICENSES/`)
   - Source: https://github.com/TakWolf/fusion-pixel-font
   - Titles use the 12px font drawn at exactly 2× (24 px, `art.TitleFace`); no other font file is involved.
-- **Character and dog sprites, crown, collar**: hand-authored pixel parts assembled by `cmd/avatar` from per-character traits in `characters/characters.json` (the shared cast) and `assets/boss.json` (no photo pixels are used).
+- **Character and dog sprites, crown, collar**: hand-authored pixel parts (the shared layer, `characters/avatar`) assembled by `cmd/avatar` from per-character traits in `characters/characters.json` (the shared cast) and `characters/extras.json` (the boss); no photo pixels are used.
 - **Office court, desks, furniture and props**: procedurally generated in this repo
   (`internal/art/courtgen`); every sprite (monitors, screens, keyboards, chairs,
   plants, sofas, shelves…) is drawn in code here. The look is inspired by

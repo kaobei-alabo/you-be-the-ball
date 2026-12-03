@@ -17,11 +17,17 @@ import (
 	"github.com/kaobei-alabo/you-be-the-ball/framework/game"
 )
 
-// FS holds characters.json. Photos are never embedded: they stay on the
-// machine that runs cmd/avatar.
+// FS holds the cast and the extras. Photos are never embedded: they stay
+// on the machine that draws the sprites.
 //
-//go:embed characters.json
+//go:embed characters.json extras.json
 var FS embed.FS
+
+// The files in FS.
+const (
+	CastFile   = "characters.json"
+	ExtrasFile = "extras.json"
+)
 
 // Character is one member of the cast.
 type Character struct {
@@ -35,9 +41,17 @@ type Character struct {
 	ShirtHex string `json:"shirt"`
 }
 
-// Load reads the embedded cast.
+// Load reads the embedded cast: the characters players pick from.
 func Load() ([]Character, error) {
-	return LoadFS(FS, "characters.json")
+	return LoadFS(FS, CastFile)
+}
+
+// Extras reads the embedded extras: characters a game may draw (a boss, a
+// referee) that players do not pick, so they never count against the
+// room's cap [spec Q15]. The two dogs are extras too; having no person's
+// traits, they are drawn from avatar.Dogs.
+func Extras() ([]Character, error) {
+	return LoadFS(FS, ExtrasFile)
 }
 
 // LoadFS reads and checks a cast file from fsys.
