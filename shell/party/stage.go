@@ -16,11 +16,11 @@ import (
 // The stage: everyone in the room standing in their character, in the order
 // they joined, then a shadow for each computer seat asked for.
 const (
-	stageTop    = 48
-	stageBottom = 224
+	stageTop    = 46
+	stageBottom = 204
 	stageX0     = 16
 	stageX1     = ui.ScreenW - 16
-	floorH      = 54
+	floorH      = 44
 	// bigStage is the most people the stage shows at twice the size.
 	bigStage = 7
 	// shadowOf is the character a computer seat's shadow is drawn from.
