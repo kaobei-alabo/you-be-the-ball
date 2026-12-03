@@ -90,7 +90,6 @@ func (l *limiter) allow(s Sound, now time.Time) bool {
 	return true
 }
 
-
 // Player plays sound effects.
 type Player struct {
 	ctx  *ebaudio.Context
