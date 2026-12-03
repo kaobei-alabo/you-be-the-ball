@@ -13,6 +13,7 @@ import (
 	"github.com/kaobei-alabo/you-be-the-ball/framework/game"
 	"github.com/kaobei-alabo/you-be-the-ball/framework/realtime"
 	"github.com/kaobei-alabo/you-be-the-ball/framework/turn"
+	"github.com/kaobei-alabo/you-be-the-ball/shell/ui"
 )
 
 // Link tunes every match's connection; zero values take the defaults.
@@ -41,6 +42,9 @@ type Scene struct {
 	warn string // asked before the host leaves
 	// alone: no other player is in the match, so the menu pauses it.
 	alone bool
+	// muted: the menu used this frame's keys, so the game sees none until
+	// every key is let go; else the Enter that picks 繼續 would also play.
+	muted bool
 
 	over   bool
 	result []byte
@@ -50,9 +54,9 @@ type Scene struct {
 
 // matchRun is one running match of one game, hiding the game's types.
 type matchRun interface {
-	// step runs one frame; input says whether the view may read input (the
-	// menu is closed).
-	step(input bool) (over bool, result []byte, err error)
+	// step runs one frame; read says whether the view takes in (the menu
+	// is closed).
+	step(in ui.Input, read bool) (over bool, result []byte, err error)
 	draw(dst *ebiten.Image)
 	view() any
 	close() error
@@ -70,27 +74,44 @@ type stopper interface {
 	resume()
 }
 
+// Links is how the players of a match reach one another: in the app, the
+// room's node, on a protocol of the match's own (framework/node); in tests
+// and a match played alone, Loopback.
+type Links = turn.Links
+
+// Loopback is Links over plain TCP on this machine: ln is where the host
+// serves, and every guest dials it.
+func Loopback(ln net.Listener) Links { return loopback{ln} }
+
+type loopback struct{ ln net.Listener }
+
+func (l loopback) Listen() net.Listener { return l.ln }
+func (l loopback) Dial(ctx context.Context, _ string) (net.Conn, error) {
+	var d net.Dialer
+	return d.DialContext(ctx, l.ln.Addr().Network(), l.ln.Addr().String())
+}
+
 type hostConn struct {
-	ln    net.Listener
+	links Links
 	setup game.MatchSetup
 }
 
 type guestConn struct {
 	ctx   context.Context
-	conn  net.Conn
+	links Links
+	host  string
 	setup game.MatchSetup
 	peer  string
 }
 
-// HostMatch starts a match of g for setup and serves it on ln; this player
+// HostMatch starts a match of g for setup and serves it on l; this player
 // sits in seat 0.
-func HostMatch(g Game, ln net.Listener, setup game.MatchSetup) (*Scene, error) {
+func HostMatch(g Game, l Links, setup game.MatchSetup) (*Scene, error) {
 	if err := setup.Validate(); err != nil {
-		_ = ln.Close()
 		return nil, err
 	}
 	m := Match{Setup: setup, Me: 0, Host: true}
-	run, err := g.run.host(hostConn{ln, setup}, m)
+	run, err := g.run.host(hostConn{l, setup}, m)
 	if err != nil {
 		return nil, err
 	}
@@ -104,15 +125,14 @@ func HostMatch(g Game, ln net.Listener, setup game.MatchSetup) (*Scene, error) {
 	return &Scene{game: g, m: m, run: run, warn: warn, alone: len(setup.Humans()) == 1}, nil
 }
 
-// JoinMatch takes peer's seat in the match of g served over c.
-func JoinMatch(ctx context.Context, g Game, c net.Conn, setup game.MatchSetup, peer string) (*Scene, error) {
+// JoinMatch takes peer's seat in the match of g that host serves over l.
+func JoinMatch(ctx context.Context, g Game, l Links, host string, setup game.MatchSetup, peer string) (*Scene, error) {
 	me, ok := setup.SeatOf(peer)
 	if !ok {
-		_ = c.Close()
 		return nil, fmt.Errorf("shell: %q has no seat in this match", peer)
 	}
 	m := Match{Setup: setup, Me: me}
-	run, err := g.run.guest(guestConn{ctx, c, setup, peer}, m)
+	run, err := g.run.guest(guestConn{ctx, l, host, setup, peer}, m)
 	if err != nil {
 		return nil, err
 	}
@@ -122,11 +142,12 @@ func JoinMatch(ctx context.Context, g Game, c net.Conn, setup game.MatchSetup, p
 // Match is the match this scene shows.
 func (s *Scene) Match() Match { return s.m }
 
-// Update runs one frame. keys are this frame's presses (see Keys).
-func (s *Scene) Update(k Keys) error {
+// Update runs one frame with its keys, read once by the app (ui.Read).
+func (s *Scene) Update(in ui.Input) error {
 	if s.done {
 		return nil
 	}
+	k := keysOf(in)
 	if s.over { // the end is shown until the player moves on
 		if k.Confirm || k.Esc {
 			s.finish(Outcome{Over: true, Result: s.result})
@@ -134,7 +155,7 @@ func (s *Scene) Update(k Keys) error {
 		// The screen keeps running while the end shows, so it can finish
 		// the last move (its result may come a frame after the end); moves
 		// made now are refused, as the game is over.
-		_, _, _ = s.run.step(true)
+		_, _, _ = s.run.step(ui.Input{}, true)
 		return nil
 	}
 	p, canPause := s.run.(stopper)
@@ -142,7 +163,10 @@ func (s *Scene) Update(k Keys) error {
 		s.menu.extra = s.pauseItem(p)
 	}
 	wasOpen := s.menu.open
-	if s.menu.update(k, s.m.Host, s.run.view(), s.warn) {
+	if wasOpen || k.Esc {
+		s.muted = true // the menu has these keys
+	}
+	if s.menu.update(in, s.m.Host, s.run.view(), s.warn) {
 		s.finish(Outcome{Left: true})
 		return nil
 	}
@@ -154,7 +178,15 @@ func (s *Scene) Update(k Keys) error {
 			p.resume()
 		}
 	}
-	over, result, err := s.run.step(!s.menu.open)
+	game := in
+	game.Esc, game.Tab, game.F11 = false, false, false // the app's keys [spec Q19]
+	if s.muted {
+		if !in.Any() {
+			s.muted = false // every key let go: the game may have the next
+		}
+		game = ui.Input{}
+	}
+	over, result, err := s.run.step(game, !s.menu.open)
 	switch {
 	case err != nil:
 		s.finish(Outcome{Err: err})
@@ -230,10 +262,9 @@ func (r realtimeRunner[S, I, E]) opts() realtime.Options {
 func (r realtimeRunner[S, I, E]) host(c hostConn, m Match) (matchRun, error) {
 	v, err := r.screen(m)
 	if err != nil {
-		_ = c.ln.Close()
 		return nil, err
 	}
-	h, err := realtime.NewHost(c.ln, r.rules, c.setup, r.opts())
+	h, err := realtime.NewHost(c.links.Listen(), r.rules, c.setup, r.opts())
 	if err != nil {
 		return nil, err
 	}
@@ -243,10 +274,13 @@ func (r realtimeRunner[S, I, E]) host(c hostConn, m Match) (matchRun, error) {
 func (r realtimeRunner[S, I, E]) guest(c guestConn, m Match) (matchRun, error) {
 	v, err := r.screen(m)
 	if err != nil {
-		_ = c.conn.Close()
 		return nil, err
 	}
-	g, err := realtime.Join[S, I, E](c.ctx, c.conn, c.setup, c.peer, r.opts())
+	conn, err := c.links.Dial(c.ctx, c.host)
+	if err != nil {
+		return nil, fmt.Errorf("shell: reach the host: %w", err)
+	}
+	g, err := realtime.Join[S, I, E](c.ctx, conn, c.setup, c.peer, r.opts())
 	if err != nil {
 		return nil, err
 	}
@@ -258,10 +292,10 @@ type realtimeHost[S any, I comparable, E any] struct {
 	v RealtimeView[S, I, E]
 }
 
-func (r *realtimeHost[S, I, E]) step(input bool) (bool, []byte, error) {
+func (r *realtimeHost[S, I, E]) step(keys ui.Input, read bool) (bool, []byte, error) {
 	var in I
-	if input {
-		in = r.v.Input()
+	if read {
+		in = r.v.Input(keys)
 	}
 	s, evs, over, result := r.h.Frame(in)
 	r.v.Update(s, evs)
@@ -280,10 +314,10 @@ type realtimeGuest[S any, I comparable, E any] struct {
 	v RealtimeView[S, I, E]
 }
 
-func (r *realtimeGuest[S, I, E]) step(input bool) (bool, []byte, error) {
+func (r *realtimeGuest[S, I, E]) step(keys ui.Input, read bool) (bool, []byte, error) {
 	var in I
-	if input {
-		in = r.v.Input()
+	if read {
+		in = r.v.Input(keys)
 	}
 	s, evs, ok, over, result, err := r.g.Frame(in)
 	if ok {
@@ -326,34 +360,33 @@ func roomSetup(m game.MatchSetup) room.Setup {
 }
 
 func (r turnRunner) host(c hostConn, m Match) (matchRun, error) {
-	h, err := turn.NewHost(c.ln, roomSetup(c.setup), r.rules, r.opts())
+	mem, err := turn.Create(c.links, roomSetup(c.setup), r.rules, r.opts())
 	if err != nil {
-		_ = c.ln.Close()
 		return nil, err
 	}
-	p := turn.NewPlayer(h)
-	v, err := r.screen(m, turnPlay{h, p})
-	if err != nil {
-		p.Close()
-		_ = h.Close()
-		return nil, err
-	}
-	return &turnHost{h: h, p: p, v: v}, nil
+	return r.start(mem, m)
 }
 
 func (r turnRunner) guest(c guestConn, m Match) (matchRun, error) {
-	g, err := turn.JoinGuest(c.ctx, c.conn, r.rules, c.peer, r.opts())
+	mem, err := turn.Enter(c.ctx, c.links, c.host, r.rules, c.peer, r.opts())
 	if err != nil {
 		return nil, err
 	}
-	p := turn.NewPlayer(g)
-	v, err := r.screen(m, turnPlay{g, p})
+	return r.start(mem, m)
+}
+
+// start shows a turn match on one member's end. The member outlives the
+// host: when the host leaves, the next player hosts and the match goes on
+// [spec Q4].
+func (r turnRunner) start(mem *turn.Member, m Match) (matchRun, error) {
+	p := turn.NewPlayer(mem)
+	v, err := r.screen(m, turnPlay{mem, p})
 	if err != nil {
 		p.Close()
-		_ = g.Close()
+		_ = mem.Close()
 		return nil, err
 	}
-	return &turnGuest{g: g, p: p, v: v}, nil
+	return &turnRun{m: mem, p: p, v: v}, nil
 }
 
 // turnPlay is a TurnPlay over a Sync and its Player.
@@ -367,55 +400,30 @@ func (t turnPlay) Changes() <-chan struct{}    { return t.sync.Changes() }
 func (t turnPlay) Play(cmd []byte) turn.PlayID { return t.p.Play(cmd) }
 func (t turnPlay) Results() []turn.PlayResult  { return t.p.Results() }
 
-type turnHost struct {
-	h *turn.Host
+type turnRun struct {
+	m *turn.Member
 	p *turn.Player
 	v TurnView
 }
 
-func (t *turnHost) step(input bool) (bool, []byte, error) {
-	if input {
-		if err := t.v.Update(); err != nil {
+func (t *turnRun) step(keys ui.Input, read bool) (bool, []byte, error) {
+	if read {
+		if err := t.v.Update(keys); err != nil {
 			return false, nil, err
 		}
 	}
-	over, result := t.h.Over()
-	return over, result, nil
-}
-
-func (t *turnHost) draw(dst *ebiten.Image) { t.v.Draw(dst) }
-func (t *turnHost) view() any              { return t.v }
-func (t *turnHost) close() error {
-	t.p.Close()
-	return t.h.Close()
-}
-
-type turnGuest struct {
-	g *turn.Guest
-	p *turn.Player
-	v TurnView
-}
-
-func (t *turnGuest) step(input bool) (bool, []byte, error) {
-	if input {
-		if err := t.v.Update(); err != nil {
-			return false, nil, err
-		}
-	}
-	if over, result := t.g.Over(); over {
+	if over, result := t.m.Over(); over {
 		return true, result, nil
 	}
-	if t.g.Err() != nil {
-		// Until the room layer hands a turn match over [spec P5], a lost
-		// host ends it.
-		return false, nil, ErrHostLeft
+	if t.m.Err() != nil {
+		return false, nil, ErrHostLeft // nobody was left to host
 	}
 	return false, nil, nil
 }
 
-func (t *turnGuest) draw(dst *ebiten.Image) { t.v.Draw(dst) }
-func (t *turnGuest) view() any              { return t.v }
-func (t *turnGuest) close() error {
+func (t *turnRun) draw(dst *ebiten.Image) { t.v.Draw(dst) }
+func (t *turnRun) view() any              { return t.v }
+func (t *turnRun) close() error {
 	t.p.Close()
-	return t.g.Close()
+	return t.m.Close()
 }

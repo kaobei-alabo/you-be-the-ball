@@ -331,6 +331,13 @@ func (r *Room) tend(h *turn.Host, s State) {
 			h.Kick(p)
 		}
 	}
+	if m := s.Match; m != nil && !slices.Contains(online, m.Host) {
+		// A real-time match ends with its host [spec D3]; a turn-based one
+		// is handed to the next player and goes on [spec Q4].
+		if info, ok := r.cfg.Games(m.Setup.Game); ok && info.Mode == game.Realtime {
+			r.do(Command{Op: OpEnd})
+		}
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	now := time.Now()
@@ -366,6 +373,11 @@ func (r *Room) do(c Command) {
 	r.ops.Play(b)
 	r.ops.Results()
 }
+
+// Send asks the room to do c and returns at once, with no outcome
+// reported: for what the app keeps saying until the room shows it (see
+// shell/party), where a refusal only means it already has.
+func (r *Room) Send(c Command) { r.do(c) }
 
 // Do asks the room to do c and returns at once; the outcome comes from
 // Results.

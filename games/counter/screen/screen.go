@@ -6,17 +6,17 @@ import (
 	"fmt"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
-	"github.com/hajimehoshi/ebiten/v2/inpututil"
 
 	"github.com/kaobei-alabo/you-be-the-ball/games/counter"
 	"github.com/kaobei-alabo/you-be-the-ball/shell"
+	"github.com/kaobei-alabo/you-be-the-ball/shell/ui"
 )
 
 // Game is the counter as the app registers it.
 func Game() shell.Game { return shell.Turn(counter.Info, counter.Game{}, New) }
 
-// View shows the counter; Space adds one.
+// View shows the counter; Confirm (Space or Enter) adds one. It draws with
+// the app's fonts and keys (shell/ui), as any game may.
 type View struct {
 	m    shell.Match
 	play shell.TurnPlay
@@ -28,20 +28,24 @@ func New(m shell.Match, p shell.TurnPlay) (shell.TurnView, error) {
 	return &View{m: m, play: p}, nil
 }
 
-func (v *View) Update() error {
-	if inpututil.IsKeyJustPressed(ebiten.KeySpace) {
+func (v *View) Update(in ui.Input) error {
+	if in.Is(ui.Confirm) {
 		v.play.Play([]byte("inc"))
 	}
 	for _, r := range v.play.Results() {
 		if r.Err != nil {
 			v.last = r.Err.Error()
 		} else {
-			v.last = fmt.Sprint("counted at step ", r.Seq)
+			v.last = fmt.Sprintf("第 %d 步", r.Seq)
 		}
 	}
 	return nil
 }
 
 func (v *View) Draw(dst *ebiten.Image) {
-	ebitenutil.DebugPrint(dst, fmt.Sprintf("counter = %s\nSpace: +1   ESC: menu\n%s", v.play.State(), v.last))
+	dst.Fill(ui.ColBack)
+	ui.Text(dst, counter.Info.Name, ui.ScreenW/2, 48, ui.Style{Face: ui.Title(), Color: ui.ColGold, Align: ui.AlignCenter})
+	ui.Text(dst, string(v.play.State()), ui.ScreenW/2, 160, ui.Style{Face: ui.Scaled(ui.Font(), 4), Align: ui.AlignCenter})
+	ui.Text(dst, v.last, ui.ScreenW/2, 280, ui.Style{Color: ui.ColDim, Align: ui.AlignCenter})
+	ui.DrawHints(dst, ui.Hint{Key: ui.KeyConfirm, Does: "加一"}, ui.Hint{Key: ui.KeyEsc, Does: "選單"})
 }

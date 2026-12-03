@@ -2,7 +2,7 @@
 
 這份文件說明怎麼在 you-be-the-ball 上寫一款新遊戲。框架會處理找房間、入座、同步、斷線、換房主和結算；**遊戲只需要寫規則和畫面，完全碰不到網路。**
 
-> 目前進度：介面已經定案（P4），房間層（`framework/session`）也已完成（P5）。app 外殼（P6）完成之前，可以先用 `framework/gametest` 寫測試、驗證規則，之後遊戲不用修改，就能直接放進 app。
+> 目前進度：介面已經定案（P4），房間層（`framework/session`）也已完成（P5）。派對 app（`cmd/party`）已經能建房間、進房間、選遊戲、開局（P6 進行中）。
 
 ## 一款遊戲要寫的三樣東西
 
@@ -80,7 +80,7 @@ type TurnGame interface {
 func New(m shell.Match, p shell.TurnPlay) (shell.TurnView, error)
 
 type TurnView interface {
-    Update() error          // 讀輸入；出手呼叫 p.Play(cmd)，結果從 p.Results() 取
+    Update(in ui.Input) error // 這一格的按鍵；出手呼叫 p.Play(cmd)，結果從 p.Results() 取
     Draw(dst *ebiten.Image) // 依 p.State() 畫出來
 }
 ```
@@ -122,7 +122,7 @@ type RealtimeMatch[S any, I comparable, E any] interface {
 func New(m shell.Match) (shell.RealtimeView[S, I, E], error)
 
 type RealtimeView[S any, I comparable, E any] interface {
-    Input() I                  // 每格讀一次自己的輸入
+    Input(in ui.Input) I        // 把這一格的按鍵轉成自己的輸入
     Update(state S, events []E) // 收到要顯示的狀態和事件：播音效、更新特效
     Draw(dst *ebiten.Image)     // 畫出最後收到的狀態
 }
@@ -132,10 +132,44 @@ type RealtimeView[S any, I comparable, E any] interface {
 
 ## 選單和按鍵
 
-- **ESC 保留給框架**：任何遊戲中按 ESC，都會打開對局選單（繼續、離開對局）。**遊戲不能使用 ESC。**
+每款遊戲的按鍵意義都一樣，玩家換遊戲不用重學（`shell/ui`）：
+
+| | 按鍵 | 用途 |
+|---|---|---|
+| **系統保留**（遊戲不能用） | `ESC` | 對局中打開對局選單；其他畫面是「返回」 |
+| | `Tab`（按住） | 看房間成員：誰在線、誰斷線中、誰是房主 |
+| | `F11` | 全螢幕 |
+| **共用定義**（建議使用） | `↑↓←→`、`WASD` | `ui.Up`、`ui.Down`、`ui.Left`、`ui.Right` |
+| | `空白鍵`、`Enter` | `ui.Confirm`：確定、主要動作 |
+| | `X`、`Backspace` | `ui.Cancel`：次要動作、取消選擇 |
+| **自由使用** | 其他字母、數字鍵 | 遊戲自己決定 |
+
+**遊戲不自己讀鍵盤**：框架每格讀一次鍵盤，把這一格的按鍵交給 `Update(in)`（回合制）或 `Input(in)`（即時制）。
+
+```go
+if in.Is(ui.Confirm) { ... }    // 這一格剛按下：選單、出牌
+if in.Holds(ui.Left) { ... }    // 正按著：移動
+ui.DrawHints(dst, ui.Hint{Key: ui.KeyConfirm, Does: "出牌"}) // 底部提示：「空白鍵 出牌」
+```
+
+交給遊戲的按鍵已經扣掉框架用掉的：沒有 ESC、Tab、F11；在對局選單按的鍵（例如選「繼續」的 Enter），**放開之前**都不會交給遊戲，所以不會出現「關選單時多出一下」或「放開選單就丟出球」。測試時也可以直接把按鍵餵給畫面。
+
 - **結束 app** 依照作業系統的慣例（Mac 是 ⌘Q，Windows 是 Alt+F4 或關閉視窗）
-- 遊戲可以在選單裡加項目：畫面實作 `shell.Menu` 的 `MenuItems()`。`HostOnly: true` 的項目只有房主看得到
-- 選單打開時，框架**不會**呼叫 `Input()` 或回合制的 `Update()`
+- 遊戲可以在對局選單裡加項目：畫面實作 `shell.Menu` 的 `MenuItems()`。`HostOnly: true` 的項目只有房主看得到
+- 選單打開時，框架**不會**呼叫 `Input(in)` 或回合制的 `Update(in)`
+
+## 畫面零件和音效
+
+不用自己找字型、寫選單：`shell/ui` 有 app 用的像素字型（含中文）、配色、文字、面板、清單和輸入框，遊戲畫起來會跟 app 一致。範例：`games/counter/screen`。
+
+```go
+ui.Text(dst, "輪到你了", ui.ScreenW/2, 40, ui.Style{Face: ui.Title(), Color: ui.ColGold, Align: ui.AlignCenter})
+ui.Panel(dst, image.Rect(24, 80, 360, 400))
+```
+
+音效：一個程式只能有一個音訊輸出，音量是 app 的設定。遊戲的聲音放在遊戲自己的套件裡，用 `sound.Context()` 播放，音量乘上 `sound.SFX()` 或 `sound.Music()`（`shell/sound`）。
+
+畫面大小固定是 `ui.ScreenW`×`ui.ScreenH`（768×432），視窗會等比例放大。
 
 ## 暫停（即時制）
 
@@ -176,11 +210,16 @@ result := r.RunUntilOver(60*60, nil)
 ## 登記
 
 ```go
-// 在 app 啟動時（P6 的 cmd/app）
+// cmd/party/main.go
 shell.Register(screen.Game()) // screen.Game() 回傳 shell.Turn(...) 或 shell.Realtime(...)
 ```
 
-登記之後，遊戲就會出現在房間的遊戲清單裡。
+登記之後，遊戲就會出現在房間大廳的遊戲清單裡。在一台電腦上試兩個玩家：
+
+```sh
+go run ./cmd/party                    # 第一位
+go run ./cmd/party -profile second    # 第二位（另一個身份）
+```
 
 ## 框架會幫你處理的事
 

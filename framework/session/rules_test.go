@@ -247,3 +247,53 @@ func TestDecidingTheSameStartTwiceRollsADifferentSeed(t *testing.T) {
 		t.Error("the host rolls the seed in Decide and writes it in the event")
 	}
 }
+
+func TestAPlayerOfTheMatchMayEndItButNotSomeoneElse(t *testing.T) {
+	tb := newTable(t, "h")
+	for _, p := range []string{"h", "b", "c", "d"} {
+		tb.must(p, join(p, ""))
+	}
+	tb.must("h", Command{Op: OpGame, Game: "cards"})
+	tb.must("h", Command{Op: OpPick, Peers: []string{"h", "b"}})
+	tb.must("h", Command{Op: OpStart})
+	if err := tb.do("c", Command{Op: OpEnd}); !errors.Is(err, ErrNotHost) {
+		t.Errorf("a watcher ending it: %v", err)
+	}
+	tb.must("b", Command{Op: OpEnd, Result: []byte("b won")})
+	if err := tb.do("h", Command{Op: OpEnd}); !errors.Is(err, ErrNoMatch) {
+		t.Errorf("ending it twice: %v", err)
+	}
+}
+
+func TestAMatchEveryPlayerLeftIsOver(t *testing.T) {
+	tb := newTable(t, "h")
+	for _, p := range []string{"h", "b", "c"} {
+		tb.must(p, join(p, ""))
+	}
+	tb.must("h", Command{Op: OpGame, Game: "cards"})
+	tb.must("h", Command{Op: OpStart})
+	tb.must("h", Command{Op: OpQuit})
+	if m := tb.s().Match; m == nil || m.Plays("h") || !m.Plays("b") {
+		t.Fatalf("after the host quit: %+v", m)
+	}
+	tb.must("h", Command{Op: OpChar, Char: "mia"}) // no longer playing: may change
+	if err := tb.do("h", Command{Op: OpQuit}); !errors.Is(err, ErrNoMatch) {
+		t.Errorf("quitting twice: %v", err)
+	}
+	tb.must("b", Command{Op: OpQuit})
+	tb.must("c", Command{Op: OpLeave}) // leaving the room leaves the match too
+	if s := tb.s(); s.Match != nil || s.Last == nil || s.Last.Game != "cards" {
+		t.Fatalf("everyone left, yet %+v, last %+v", s.Match, s.Last)
+	}
+}
+
+func TestComputerSeatsDoNotKeepAMatchGoing(t *testing.T) {
+	tb := newTable(t, "h")
+	tb.must("h", join("h", ""))
+	tb.must("h", Command{Op: OpGame, Game: "ball"}) // the computer fills two seats
+	tb.must("h", Command{Op: OpStart})
+	tb.must("h", Command{Op: OpQuit})
+	if tb.s().Match != nil {
+		t.Fatal("only the computer is left, yet the match goes on")
+	}
+}

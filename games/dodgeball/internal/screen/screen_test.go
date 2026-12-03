@@ -17,6 +17,7 @@ import (
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/rules"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/sim"
 	"github.com/kaobei-alabo/you-be-the-ball/shell"
+	"github.com/kaobei-alabo/you-be-the-ball/shell/ui"
 )
 
 // resources is Load without the sound, which tests do not need.
@@ -108,7 +109,7 @@ func TestAMatchInTheShell(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sc, err := shell.HostMatch(g, ln, s)
+	sc, err := shell.HostMatch(g, shell.Loopback(ln), s)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,35 +117,35 @@ func TestAMatchInTheShell(t *testing.T) {
 	v := func() *View { return shown }
 
 	for range 10 {
-		sc.Update(shell.Keys{})
+		sc.Update(ui.Input{})
 	}
-	sc.Update(shell.Keys{Esc: true}) // alone, the menu pauses the match
+	sc.Update(ui.Input{Esc: true}) // alone, the menu pauses the match
 	tick := v().shown.State.Tick
 	for range 30 {
-		sc.Update(shell.Keys{})
+		sc.Update(ui.Input{})
 	}
 	if got := v().shown.State.Tick; got != tick {
 		t.Fatalf("the menu is open, but the match went from tick %d to %d", tick, got)
 	}
-	sc.Update(shell.Keys{Esc: true}) // close it: everyone counts down, then play
+	sc.Update(ui.Input{Esc: true}) // close it: everyone counts down, then play
 	for range realtime.ResumeSeconds*sim.TPS - 1 {
-		sc.Update(shell.Keys{})
+		sc.Update(ui.Input{})
 	}
 	if got := v().shown.State.Tick; got != tick {
 		t.Fatalf("the match went on during the countdown (tick %d to %d)", tick, got)
 	}
 
 	for i := 0; i < sim.TPS*60*5; i++ {
-		sc.Update(shell.Keys{})
+		sc.Update(ui.Input{})
 		if v().shown.State.Phase == sim.PhaseOver {
 			break
 		}
 	}
-	sc.Update(shell.Keys{}) // the shell learns the end
+	sc.Update(ui.Input{}) // the shell learns the end
 	if _, done := sc.Done(); done {
 		t.Fatal("left before the player moved on")
 	}
-	sc.Update(shell.Keys{Confirm: true})
+	sc.Update(ui.Press(ui.Confirm))
 	out, done := sc.Done()
 	if !done || !out.Over {
 		t.Fatalf("outcome %+v, done %v; want the end", out, done)

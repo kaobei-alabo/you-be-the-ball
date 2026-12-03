@@ -47,7 +47,14 @@ type Member struct {
 // Running is the match being played.
 type Running struct {
 	Setup game.MatchSetup
-	Host  string // who runs it
+	Host  string   // who runs it
+	Quit  []string `json:",omitempty"` // players who left it; when every player has, it ends
+}
+
+// Plays is whether peer is still playing it: seated, and not gone.
+func (r Running) Plays(peer string) bool {
+	_, seated := r.Setup.SeatOf(peer)
+	return seated && !slices.Contains(r.Quit, peer)
 }
 
 // Ended is how the last match ended.
@@ -95,7 +102,8 @@ const (
 	OpPick    Op = "pick"    // Peers (host): who plays
 	OpBots    Op = "bots"    // Bots (host)
 	OpStart   Op = "start"   // (host): start the match
-	OpEnd     Op = "end"     // Result (host): the match ended
+	OpEnd     Op = "end"     // Result (host, or a player of the match): the match ended
+	OpQuit    Op = "quit"    // a player left the match; it goes on without them
 	OpHost    Op = "host"    // (host): it took over [spec Q4]
 	OpAway    Op = "away"    // Peer (host): their link dropped
 	OpBack    Op = "back"    // Peer (host): they are back
@@ -237,10 +245,17 @@ func (r *rules) Decide(state []byte, actor string, cmd []byte) ([]byte, error) {
 		}
 		e.Setup = &setup
 	case OpEnd:
-		if !host {
+		// Every player of a match sees it end, and the host may not be one
+		// of them; one who runs on after the host left may be the first to
+		// know, so any of them may say so. Later ones find no match.
+		if s.Match == nil {
+			return nil, ErrNoMatch
+		}
+		if _, plays := s.Match.Setup.SeatOf(actor); !host && !plays {
 			return nil, ErrNotHost
 		}
-		if s.Match == nil {
+	case OpQuit:
+		if s.Match == nil || !s.Match.Plays(actor) {
 			return nil, ErrNoMatch
 		}
 	case OpHost:
@@ -311,26 +326,40 @@ func (r *rules) Apply(state, ev []byte) ([]byte, error) {
 	case OpEnd:
 		s.Last = &Ended{Game: s.Match.Setup.Game, Result: e.Result}
 		s.Match = nil
+	case OpQuit:
+		s.quit(e.Actor)
 	case OpHost:
 		s.Host = e.Actor
 	}
 	return json.Marshal(s)
 }
 
-// remove takes peer out of the room; their character is free again.
+// remove takes peer out of the room; their character is free again, and
+// they have left its match.
 func (s *State) remove(peer string) {
 	s.Members = slices.DeleteFunc(s.Members, func(m Member) bool { return m.Peer == peer })
 	s.Picked = slices.DeleteFunc(s.Picked, func(p string) bool { return p == peer })
+	s.quit(peer)
+}
+
+// quit has peer leave the match; once every player has (computer seats do
+// not count), it is over.
+func (s *State) quit(peer string) {
+	m := s.Match
+	if m == nil || !m.Plays(peer) {
+		return
+	}
+	m.Quit = append(m.Quit, peer)
+	for _, h := range m.Setup.Humans() {
+		if !slices.Contains(m.Quit, h.Peer) {
+			return
+		}
+	}
+	s.Last, s.Match = &Ended{Game: m.Setup.Game}, nil
 }
 
 // playing is whether peer is in the running match.
-func (s State) playing(peer string) bool {
-	if s.Match == nil {
-		return false
-	}
-	_, ok := s.Match.Setup.SeatOf(peer)
-	return ok
-}
+func (s State) playing(peer string) bool { return s.Match != nil && s.Match.Plays(peer) }
 
 // free is the character peer gets for want: want, if it is one of the
 // cast and nobody else has it, else the first nobody has [spec Q15].

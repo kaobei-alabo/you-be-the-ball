@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kaobei-alabo/you-be-the-ball/framework/consensus/room"
+	"github.com/kaobei-alabo/you-be-the-ball/framework/game"
 	"github.com/kaobei-alabo/you-be-the-ball/games/counter"
 )
 
@@ -560,5 +561,14 @@ func TestAnOpenRoomsSetupIsChecked(t *testing.T) {
 	closed.Open = false
 	if _, err := room.NewState(closed, counter.Game{}); err == nil {
 		t.Error("a closed room of one is still refused")
+	}
+}
+
+func TestAMatchOfOnePlayerAndTheComputerStarts(t *testing.T) {
+	now := time.Now()
+	m := game.MatchSetup{Game: "counter", Seats: []game.Seat{{ID: 0, Peer: "mia", Name: "Mia"}, {ID: 1, Bot: true}}}
+	s := room.Setup{ID: "solo", Players: 1, Created: now, Expires: now.Add(time.Hour), Roster: []room.Member{member("mia")}, Match: &m}
+	if _, err := room.NewState(s, counter.Game{}); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -226,16 +226,5 @@ func readKeys() scene.Keys {
 	}
 }
 
-// readShellKeys samples the presses the framework's match menu and end
-// screen read [spec Q14].
-func readShellKeys() shell.Keys {
-	return shell.Keys{
-		Esc:     inpututil.IsKeyJustPressed(ebiten.KeyEscape),
-		Up:      inpututil.IsKeyJustPressed(ebiten.KeyArrowUp),
-		Down:    inpututil.IsKeyJustPressed(ebiten.KeyArrowDown),
-		Confirm: inpututil.IsKeyJustPressed(ebiten.KeySpace) || inpututil.IsKeyJustPressed(ebiten.KeyEnter),
-	}
-}
-
 // readInput samples the held keys for a guest's actor.
 func readInput() sim.Input { return keys.Held() }

@@ -18,6 +18,7 @@ import (
 
 	"github.com/kaobei-alabo/you-be-the-ball/framework/game"
 	"github.com/kaobei-alabo/you-be-the-ball/framework/turn"
+	"github.com/kaobei-alabo/you-be-the-ball/shell/ui"
 )
 
 // Match tells a game's screen which match it shows.
@@ -29,10 +30,12 @@ type Match struct {
 
 // RealtimeView is a real-time game's screen. Every player runs one.
 type RealtimeView[S any, I comparable, E any] interface {
-	// Input reads this player's input for this frame (e.g. the keys held).
-	// It is not called while the match menu is open. Once the match is over,
-	// its input no longer counts.
-	Input() I
+	// Input turns this frame's keys into this player's input (e.g. the
+	// keys held). The framework reads the keyboard and hands in what the
+	// game may see: not ESC, Tab or F11, and nothing the match menu used
+	// until those keys are let go [spec Q19]. It is not called while the
+	// menu is open. Once the match is over, its input no longer counts.
+	Input(in ui.Input) I
 	// Update takes the picture to show and every event since the last call:
 	// play sounds, start effects. It runs every frame, menu open or not.
 	Update(state S, events []E)
@@ -42,10 +45,11 @@ type RealtimeView[S any, I comparable, E any] interface {
 
 // TurnView is a turn-based game's screen. Every player runs one.
 type TurnView interface {
-	// Update reads input and plays moves through the TurnPlay it was given.
-	// It is not called while the match menu is open. It keeps being called
-	// while the end of the match is shown, to finish the last move.
-	Update() error
+	// Update takes this frame's keys (as RealtimeView.Input does) and plays
+	// moves through the TurnPlay it was given. It is not called while the
+	// match menu is open. It keeps being called while the end of the match
+	// is shown, with no keys, to finish the last move.
+	Update(in ui.Input) error
 	Draw(dst *ebiten.Image)
 }
 

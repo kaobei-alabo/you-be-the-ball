@@ -8,22 +8,14 @@ import (
 	"image/png"
 	"io/fs"
 
-	"github.com/hajimehoshi/bitmapfont/v3"
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/text/v2"
 
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/assets"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/art/courtgen"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/art/sheet"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/roster"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/sim"
-)
-
-// FontFile is the embedded CJK pixel font (Fusion Pixel 12px, Traditional
-// Chinese, SIL OFL 1.1; see CREDITS.md). Its glyphs are designed for 12px.
-const (
-	FontFile = "fonts/fusion-pixel-12px-proportional-zh_hant.ttf"
-	FontSize = 12
+	"github.com/kaobei-alabo/you-be-the-ball/shell/ui"
 )
 
 // Load builds the art for chars from the embedded sprites. A character (or
@@ -60,7 +52,7 @@ func LoadFS(fsys fs.FS, chars []roster.Character) (*Art, error) {
 	if err := loadOverlays(fsys, a); err != nil {
 		return nil, err
 	}
-	a.Font, a.FontSmall = loadFonts(fsys)
+	a.Font, a.FontSmall = ui.Font(), ui.FontSmall() // the app's [spec Q18]
 	return a, nil
 }
 
@@ -134,17 +126,4 @@ func loadOverlays(fsys fs.FS, a *Art) error {
 	a.Crown = frame(sh, sheet.Crown())
 	a.Collar = frame(sh, sheet.Collar())
 	return nil
-}
-
-// loadFont returns the embedded pixel font, or bitmapfont if it is missing
-// or unreadable (CJK still renders, just in a different style).
-func loadFont(fsys fs.FS) text.Face {
-	raw, err := fs.ReadFile(fsys, FontFile)
-	if err == nil {
-		src, err := text.NewGoTextFaceSource(bytes.NewReader(raw))
-		if err == nil {
-			return &text.GoTextFace{Source: src, Size: FontSize}
-		}
-	}
-	return text.NewGoXFace(bitmapfont.Face)
 }
