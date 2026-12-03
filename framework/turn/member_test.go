@@ -129,7 +129,9 @@ func TestAHostLeavingHandsTheGameOver(t *testing.T) {
 	playMove(t, ms[2], "one")
 	start := time.Now()
 	_ = ms[0].Close()
-	waitHost(t, ms[1:], ns[1].ID(), time.Second)
+	// Usually well under 100ms; the bound is the design's, not the usual:
+	// a member may wait grace for the one ahead of it to notice.
+	waitHost(t, ms[1:], ns[1].ID(), 2*grace)
 	t.Logf("new host after %v", time.Since(start))
 	if seq := playMove(t, ms[2], "two"); seq != 3 {
 		t.Errorf("step %d, want 3", seq)
