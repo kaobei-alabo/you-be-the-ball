@@ -32,8 +32,21 @@ var Info = game.Info{
     MinPlayers: 2,          // 電腦座位也算在內
     MaxPlayers: 8,
     Bots:       true,       // 人數不夠時，能不能用電腦補位
+    Options: []game.Option{ // 開局前在房間裡選的選項，見下方「遊戲選項」
+        {Key: "laps", Label: "圈數", Choices: []string{"3", "5", "10"}, Default: 0},
+    },
 }
 ```
+
+## 遊戲選項
+
+遊戲用資料宣告選項，房間大廳的「這局」欄會照著畫出來：房主用 ←→ 調整，其他人看得到但不能改；值會存進房間狀態（換房主也不會丟），也會記在房主的 app 設定裡，下次選這款遊戲時沿用；對局中不能改。
+
+- 每個選項有固定的 `Key`、顯示的 `Label`、可選的值 `Choices`（顯示用的文字，依序排列）和預設值 `Default`（`Choices` 的索引）。
+- 值永遠是清單中的一個：開關就是兩個值（「關」／「開」），數字就列出提供的數字。
+- 開局時 `MatchSetup.Options` 是完整的一份 `game.Options`（每個 `Key` 對到選中值的索引）。用 `Info.Resolve(setup.Options)` 取用：沒設定或不合法的值會換成預設值。
+- 選項之間要連動時，讓規則實作選用的 `game.Adjuster`：`Adjust(o, changed)` 在房主改了 `changed` 之後回傳要用的整份選項。例如躲避球選「困難」時把球速和減速設成困難的值，手動改球速時難度變成「自訂」（`games/dodgeball/internal/rules/options.go`）。值的合理範圍跟著人數變的選項，也在這裡或開局時修正。
+- 範例：計數器的「目標」（`games/counter`）：選了目標，數到就結束這局（`Starter` 帶入目標，`Finisher` 判斷結束）。
 
 ## 開局：`game.MatchSetup`
 
@@ -41,14 +54,16 @@ var Info = game.Info{
 
 - `Seats`：每個座位的 `ID`（從 0 開始；座位 0 是開局時的房主）、`Peer`（玩家的固定身份）、`Name`（暱稱）、`Bot`（是不是電腦座位）、`Look`（這個座位的角色，見下方「角色」）
 - `Seed`：這局的隨機種子
-- `Options`：房間裡事先選好的遊戲選項（例如難度），內容由遊戲自己定義，框架不會讀它
+- `Options`：房間裡選好的遊戲選項，每個 `Info.Options` 都有一個值（見上方「遊戲選項」）
 
 ## 角色
 
 玩家在房間大廳選好角色，之後每款遊戲都沿用同一個角色；同一個房間裡不會有兩個人選同一個角色。角色清單和外觀特徵放在共用的 `characters` 套件裡。
 
 - 用 `characters.Of(seat)` 取得座位的角色 ID。電腦座位也可能帶有房間替它挑好的角色；沒有帶角色的座位，就由遊戲自己挑一個還沒人用的。
-- 每款遊戲用自己的畫風畫角色，依據是 `characters.Character` 裡的外觀特徵（例如躲避球用 `cmd/avatar` 產生自己的 sprite）。
+- 共用的畫法在 `characters/avatar`：依外觀特徵畫出像素角色，有站姿（四個方向）和大頭照；`characters/sprites` 是 13 位角色事先畫好的站姿和大頭照，`ui.DrawStanding`、`ui.DrawPortrait` 可以直接畫。
+- 遊戲需要其他姿勢（躲避球的走路、縮成球）就自己畫，用 `characters/avatar` 的工具；事先產生圖檔，再用測試確保圖檔是最新的（範例：`games/dodgeball/cmd/avatar`）。等第二款遊戲也需要同一個姿勢時，再把它搬進共用層。
+- 不能選的共用人物（Extras）：`characters.Extras()`（例如魔塔斯，躲避球的魔王）和 `avatar.Dogs`（兩隻狗），遊戲可以拿來當 NPC。
 - 「這一局扮演什麼」（陣營、職業、牌組）由遊戲自己決定，不屬於角色。
 - 每個人的角色都不一樣，所以房間和遊戲的人數上限都不能超過角色數量（v1 是 13 人）。
 
@@ -160,7 +175,7 @@ ui.DrawHints(dst, ui.Hint{Key: ui.KeyConfirm, Does: "出牌"}) // 底部提示�
 
 ## 畫面零件和音效
 
-不用自己找字型、寫選單：`shell/ui` 有 app 用的像素字型（含中文）、配色、文字、面板、清單和輸入框，遊戲畫起來會跟 app 一致。範例：`games/counter/screen`。
+不用自己找字型、寫選單：`shell/ui` 有 app 用的像素字型（含中文）、配色、文字、面板、清單、輸入框和角色（`DrawStanding`、`DrawPortrait`），遊戲畫起來會跟 app 一致。範例：`games/counter/screen`。
 
 ```go
 ui.Text(dst, "輪到你了", ui.ScreenW/2, 40, ui.Style{Face: ui.Title(), Color: ui.ColGold, Align: ui.AlignCenter})
