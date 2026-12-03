@@ -32,7 +32,8 @@ type Resources struct {
 	Sound *audio.Player // nil plays nothing
 }
 
-// Load reads the roster, the art and the sounds.
+// Load reads the roster, the art and the sounds. Without a working audio
+// device the game still loads, and plays in silence.
 func Load() (*Resources, error) {
 	chars, err := roster.Load()
 	if err != nil {
@@ -44,7 +45,8 @@ func Load() (*Resources, error) {
 	}
 	snd, err := audio.New()
 	if err != nil {
-		return nil, fmt.Errorf("dodgeball: init audio: %w", err)
+		log.Printf("dodgeball: no sound: %v", err)
+		snd = nil
 	}
 	return &Resources{Chars: chars, Art: a, Sound: snd}, nil
 }
@@ -103,6 +105,10 @@ func (v *View) Update(s rules.View, evs []rules.Event) {
 	}
 	v.res.Sound.PlayMusic(theme)
 }
+
+// Close implements shell.Closer: the match is over for this player, so its
+// music stops.
+func (v *View) Close() { v.res.Sound.PlayMusic(audio.ThemeNone) }
 
 // Draw implements shell.RealtimeView.
 func (v *View) Draw(dst *ebiten.Image) {

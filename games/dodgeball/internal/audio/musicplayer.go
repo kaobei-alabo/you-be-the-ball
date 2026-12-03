@@ -10,6 +10,7 @@ import (
 
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/audio/music"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/audio/synth"
+	"github.com/kaobei-alabo/you-be-the-ball/shell/sound"
 )
 
 const (
@@ -64,9 +65,10 @@ type musicEngine struct {
 
 	pl *ebaudio.Player // nil when the stream could not start
 
-	mu     sync.Mutex
-	wanted Theme
-	user   float64 // user music volume 0..1
+	mu      sync.Mutex
+	wanted  Theme
+	user    float64 // user music volume 0..1
+	applied float64 // the gain last set on pl
 }
 
 // newMusicEngine starts the (initially silent) music stream and pre-renders
@@ -77,7 +79,8 @@ func newMusicEngine(c *ebaudio.Context) *musicEngine {
 	pl, err := c.NewPlayer(e.mixer)
 	if err == nil {
 		e.pl = pl
-		pl.SetVolume(gain(musicVolume, 1))
+		e.applied = e.gain()
+		pl.SetVolume(e.applied)
 		pl.Play()
 	}
 	for t := range themeSong {
@@ -120,11 +123,31 @@ func (e *musicEngine) start(t Theme) {
 // from the current one. ThemeNone fades out; playing the theme that is
 // already playing does nothing. It never blocks on rendering and is safe to
 // call concurrently with Play.
+//
+// It also follows the app's music volume, which the player may change in
+// the app's settings at any time.
 func (p *Player) PlayMusic(t Theme) {
 	if p == nil || p.mus == nil {
 		return
 	}
 	p.mus.set(t)
+	p.mus.follow()
+}
+
+// gain is the music's: the master gain, this game's music volume and the
+// app's. Called with mu held, or before the engine is shared.
+func (e *musicEngine) gain() float64 { return gain(musicVolume, e.user*sound.Music()) }
+
+// follow sets the gain again if the app's music volume changed.
+func (e *musicEngine) follow() {
+	e.mu.Lock()
+	g := e.gain()
+	changed := g != e.applied
+	e.applied = g
+	e.mu.Unlock()
+	if changed && e.pl != nil {
+		e.pl.SetVolume(g)
+	}
 }
 
 // SetMusicVolume sets the user music volume (0..1) on top of the master
@@ -140,7 +163,8 @@ func (p *Player) SetMusicVolume(v float64) {
 func (e *musicEngine) setUserVolume(v float64) {
 	e.mu.Lock()
 	e.user = math.Max(0, math.Min(1, v))
-	g := gain(musicVolume, e.user)
+	g := e.gain()
+	e.applied = g
 	e.mu.Unlock()
 	if e.pl != nil {
 		e.pl.SetVolume(g)

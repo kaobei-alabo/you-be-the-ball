@@ -12,6 +12,7 @@ import (
 	ebaudio "github.com/hajimehoshi/ebiten/v2/audio"
 
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/audio/synth"
+	"github.com/kaobei-alabo/you-be-the-ball/shell/sound"
 )
 
 // Sound names a sound effect. The comment gives the pokesurvivor effect it
@@ -89,16 +90,6 @@ func (l *limiter) allow(s Sound, now time.Time) bool {
 	return true
 }
 
-var (
-	ctxOnce sync.Once
-	ctx     *ebaudio.Context
-)
-
-// sharedContext returns the process-wide audio context (ebiten allows one).
-func sharedContext() *ebaudio.Context {
-	ctxOnce.Do(func() { ctx = ebaudio.NewContext(synth.SampleRate) })
-	return ctx
-}
 
 // Player plays sound effects.
 type Player struct {
@@ -110,9 +101,11 @@ type Player struct {
 	sfx  float64 // user effects volume 0..1, guarded by mu
 }
 
-// New creates the audio player and pre-renders every sound.
+// New creates the audio player and pre-renders every sound. It plays
+// through the app's one audio output (shell/sound), at the app's volumes
+// times its own.
 func New() (*Player, error) {
-	c := sharedContext()
+	c := sound.Context()
 	if c.SampleRate() != synth.SampleRate {
 		return nil, fmt.Errorf("audio: context sample rate %d, want %d", c.SampleRate(), synth.SampleRate)
 	}
@@ -139,7 +132,7 @@ func (p *Player) Play(s Sound) {
 		return
 	}
 	pl := p.ctx.NewPlayerFromBytes(p.bufs[s])
-	pl.SetVolume(gain(masterVolume, user))
+	pl.SetVolume(gain(masterVolume, user*sound.SFX()))
 	pl.Play()
 }
 

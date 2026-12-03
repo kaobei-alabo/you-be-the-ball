@@ -17,6 +17,7 @@ import (
 	"github.com/kaobei-alabo/you-be-the-ball/characters"
 	"github.com/kaobei-alabo/you-be-the-ball/framework/home"
 	counter "github.com/kaobei-alabo/you-be-the-ball/games/counter/screen"
+	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball"
 	"github.com/kaobei-alabo/you-be-the-ball/shell"
 	"github.com/kaobei-alabo/you-be-the-ball/shell/party"
 	"github.com/kaobei-alabo/you-be-the-ball/shell/ui"
@@ -54,6 +55,11 @@ func run() error {
 		return err
 	}
 	shell.Register(counter.Game())
+	ball, err := dodgeball.Game()
+	if err != nil {
+		return err
+	}
+	shell.Register(ball)
 
 	app, err := party.New(party.Config{Dir: dir, App: Version, Listen: *listen, Cast: cast})
 	if err != nil {

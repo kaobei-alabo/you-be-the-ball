@@ -13,6 +13,7 @@ import (
 	"github.com/kaobei-alabo/you-be-the-ball/framework/game"
 	"github.com/kaobei-alabo/you-be-the-ball/framework/session"
 	"github.com/kaobei-alabo/you-be-the-ball/games/counter"
+	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball"
 	"github.com/kaobei-alabo/you-be-the-ball/shell"
 	"github.com/kaobei-alabo/you-be-the-ball/shell/ui"
 )
@@ -65,6 +66,11 @@ func (linked) Adjust(o game.Options, changed string) game.Options {
 }
 
 func init() {
+	ball, err := dodgeball.Game()
+	if err != nil {
+		panic(err)
+	}
+	shell.Register(ball)
 	shell.Register(shell.Turn(linkedInfo, linked{}, func(shell.Match, shell.TurnPlay) (shell.TurnView, error) {
 		return blankView{}, nil
 	}))
@@ -201,13 +207,23 @@ func moveTo(t *testing.T, a *App, label string) {
 // value is what the lobby's row labelled label shows.
 func value(t *testing.T, a *App, label string) string {
 	t.Helper()
+	v, ok := shows(t, a, label)
+	if !ok {
+		t.Fatalf("no row %q", label)
+	}
+	return v
+}
+
+// shows is what the row labelled label shows, if the lobby has that row
+// yet: for waiting on a room that is still catching up.
+func shows(t *testing.T, a *App, label string) (string, bool) {
+	t.Helper()
 	for _, r := range lobby(t, a).rows {
 		if r.item.Label == label {
-			return r.item.Value
+			return r.item.Value, true
 		}
 	}
-	t.Fatalf("no row %q", label)
-	return ""
+	return "", false
 }
 
 // chooseGame steps the 遊戲 row with → until the room has info's game.
@@ -726,5 +742,89 @@ func TestTabShowsTheRoomOnlyInAMatch(t *testing.T) {
 	step(t, host, ui.Input{})
 	if host.membersShown() {
 		t.Error("the members stay after Tab is let go")
+	}
+}
+
+// TestDodgeballInTheApp plays dodgeball from the room as people would: the
+// host picks it and 困難 (its speeds follow), two of the four play with
+// one computer seat, each in the character they have in the room, and
+// when both have left the match everyone is back in the lobby [spec P6].
+func TestDodgeballInTheApp(t *testing.T) {
+	apps := party(t, "Host", "Bea", "Cy", "Dee")
+	host, bea := apps[0], apps[1]
+	ball, ok := shell.Lookup("dodgeball")
+	if !ok {
+		t.Fatal("dodgeball is not registered")
+	}
+	chooseGame(t, host, ball.Info)
+	setOption(t, host, "難度", "困難")
+	run(t, 2*time.Second, "Bea sees 困難 and its speeds", func() bool {
+		level, _ := shows(t, bea, "難度")
+		speed, _ := shows(t, bea, "球速")
+		slow, _ := shows(t, bea, "減速")
+		return level == "困難" && speed == "8.0" && slow == "1.0"
+	}, apps...)
+
+	choose(t, host, LobbyPick)
+	onStage(t, host, "Cy")
+	onStage(t, host, "Dee")
+	step(t, host, ui.Input{Esc: true})
+	moveTo(t, host, LobbyBots)
+	step(t, host, ui.Press(ui.Right))
+	run(t, 2*time.Second, "two picked and a computer seat", func() bool {
+		s := bea.room.State()
+		return len(s.Picked) == 2 && s.Bots == 1
+	}, apps...)
+	if got := value(t, host, LobbyStart); got != fmt.Sprintf(LobbyStartBots, 2, 1) {
+		t.Errorf("開始 says %q", got)
+	}
+
+	choose(t, host, LobbyStart)
+	run(t, 5*time.Second, "Host and Bea play", func() bool {
+		return host.match != nil && host.match.scene != nil && bea.match != nil && bea.match.scene != nil
+	}, apps...)
+	for _, a := range apps[2:] {
+		if a.match != nil {
+			t.Errorf("%s plays", a.settings.Name)
+		}
+	}
+	s := host.room.State()
+	seats := s.Match.Setup.Seats
+	if len(seats) != 3 || !seats[2].Bot {
+		t.Fatalf("seats %+v: two players and a computer", seats)
+	}
+	for _, seat := range seats[:2] {
+		m, _ := s.Member(seat.Peer)
+		if characters.Of(seat) != m.Char {
+			t.Errorf("%s plays %s, has %s in the room", m.Name, characters.Of(seat), m.Char)
+		}
+	}
+	if got := s.Match.Setup.Options; got["difficulty"] != 2 {
+		t.Errorf("the match's options %v, want 困難", got)
+	}
+	steady(t, 500*time.Millisecond, apps...) // frames of play, nobody dropping out
+	dst := ebiten.NewImage(ui.ScreenW, ui.ScreenH)
+	host.Draw(dst)
+	bea.Draw(dst)
+
+	leaveMatch(t, bea)
+	leaveMatch(t, host)
+	run(t, 3*time.Second, "everyone is back in the lobby", func() bool {
+		for _, a := range apps {
+			if a.match != nil || a.room.State().Match != nil {
+				return false
+			}
+		}
+		return true
+	}, apps...)
+	for _, a := range apps {
+		if _, ok := a.screen.(*lobbyScreen); !ok {
+			t.Errorf("%s is on %T", a.settings.Name, a.screen)
+		}
+		for _, m := range a.room.State().Members {
+			if plays(a.room.State(), m.Peer) {
+				t.Errorf("%s shows %s playing", a.settings.Name, m.Name)
+			}
+		}
 	}
 }
