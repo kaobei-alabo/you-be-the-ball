@@ -204,6 +204,8 @@ ui.Panel(dst, image.Rect(24, 80, 360, 400))
 
 規則透過 `Over()`（即時制）或 `Finisher` 加 `Resulter`（回合制）告訴框架「結束了，結果是什麼」。框架會存戰績，並顯示結算畫面。想自己畫結算畫面的話，畫面可以實作 `shell.ResultView` 的 `DrawResult(dst, result)`。
 
+畫面如果開了會一直持續的東西（例如背景音樂），實作 `shell.Closer` 的 `Close()`：這局對這位玩家結束時（結束、離開或跟房主斷線）框架會呼叫一次，顯示結算時還不會呼叫。躲避球用它停掉對局音樂。
+
 ## 測試：`framework/gametest`
 
 不開畫面、不連網路，直接跑規則：
