@@ -39,8 +39,11 @@ jobs:
       # Private repos get 2-vCPU runners (public ones 4): there the 32-player
       # round test cannot meet its deadlines under -race, so it runs without
       # the race detector; everything else keeps -race.
+      # -p 1: one package at a time. lan's Raft, session's rooms, turn's
+      # hand-over and realtime all race the clock; run side by side under
+      # -race they starve each other past their deadlines.
       - run: nproc
-      - run: go test -race -skip '^TestThirtyTwoPlayersMoveAtOnce$' $CORE
+      - run: go test -race -p 1 -skip '^TestThirtyTwoPlayersMoveAtOnce$' $CORE
       - run: go test -run '^TestThirtyTwoPlayersMoveAtOnce$' ./framework/consensus/lan
       # Dodgeball game: -short skips the long AI-vs-AI matches.
       - run: xvfb-run -a go test -short $(go list ./... | grep -v -x -F "$(go list $CORE)")
