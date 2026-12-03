@@ -133,7 +133,7 @@ func fit(s string, w int) string {
 	return s + "…"
 }
 
-// drawMembers is the Tab overlay: who is in the room, anywhere in the app
+// drawMembers is the Tab overlay: who is in the room, held during a match
 // [spec Q19], as portrait cards in two columns.
 func drawMembers(a *App, dst *ebiten.Image) {
 	s := a.room.State()

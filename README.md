@@ -11,7 +11,7 @@ go run ./cmd/party                    # you
 go run ./cmd/party -profile second    # a second player on the same computer
 ```
 
-Keys are the same in every game: arrows or WASD move, Space or Enter confirms, X or Backspace cancels, ESC goes back (in a match it opens the menu), hold Tab to see who is in the room, F11 for full screen.
+Keys are the same in every game: arrows or WASD move, Space or Enter confirms, X or Backspace cancels, ESC goes back (in a match it opens the menu), hold Tab in a match to see who is in the room, F11 for full screen.
 
 ## Offline demo
 

@@ -95,5 +95,4 @@ const (
 	DoCancel  = "不換"
 	DoDone    = "完成"
 	DoPaste   = "貼上"
-	DoMembers = "成員"
 )

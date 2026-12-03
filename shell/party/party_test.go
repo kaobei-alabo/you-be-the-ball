@@ -703,3 +703,28 @@ func TestEveryLobbyViewDraws(t *testing.T) {
 		step(t, host, ui.Input{Esc: true})
 	}
 }
+
+// TestTabShowsTheRoomOnlyInAMatch: the lobby's stage already shows
+// everyone; in a match, whose screen is the game's, holding Tab does
+// [spec Q19].
+func TestTabShowsTheRoomOnlyInAMatch(t *testing.T) {
+	apps := party(t, "Host", "Bea")
+	host := apps[0]
+	step(t, host, ui.Input{Tab: true})
+	if host.membersShown() {
+		t.Error("Tab shows the members in the lobby")
+	}
+	chooseGame(t, host, counter.Info)
+	choose(t, host, LobbyStart)
+	run(t, 5*time.Second, "both play", func() bool {
+		return host.match != nil && host.match.scene != nil && apps[1].match != nil && apps[1].match.scene != nil
+	}, apps...)
+	step(t, host, ui.Input{Tab: true})
+	if !host.membersShown() {
+		t.Error("holding Tab in a match does not show the members")
+	}
+	step(t, host, ui.Input{})
+	if host.membersShown() {
+		t.Error("the members stay after Tab is let go")
+	}
+}

@@ -152,9 +152,15 @@ func (a *App) Draw(dst *ebiten.Image) {
 	if a.noticeLeft > 0 && a.notice != "" {
 		ui.Text(dst, a.notice, ui.ScreenW/2, ui.ScreenH-52, ui.Style{Color: ui.ColGold, Align: ui.AlignCenter, Shadow: true})
 	}
-	if a.tab && a.room != nil {
+	if a.membersShown() {
 		drawMembers(a, dst)
 	}
+}
+
+// membersShown is whether the Tab overlay is up: held during a match, whose
+// screen is the game's [spec Q19]. The lobby's stage already shows everyone.
+func (a *App) membersShown() bool {
+	return a.tab && a.room != nil && a.match != nil && a.match.scene != nil
 }
 
 // Close leaves the room and stops the node.

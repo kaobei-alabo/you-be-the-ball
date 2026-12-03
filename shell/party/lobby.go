@@ -574,7 +574,7 @@ func (l *lobbyScreen) drawHints(dst *ebiten.Image, host bool) {
 		if host {
 			hs = append(hs, ui.Hint{Key: ui.KeyLeftRight, Does: DoAdjust})
 		}
-		hs = append(hs, ui.Hint{Key: ui.KeyConfirm, Does: DoConfirm}, ui.Hint{Key: ui.KeyTab, Does: DoMembers}, ui.Hint{Key: ui.KeyEsc, Does: LobbyLeave})
+		hs = append(hs, ui.Hint{Key: ui.KeyConfirm, Does: DoConfirm}, ui.Hint{Key: ui.KeyEsc, Does: LobbyLeave})
 		ui.DrawHints(dst, hs...)
 	}
 }
