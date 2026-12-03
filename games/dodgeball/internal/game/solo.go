@@ -33,7 +33,7 @@ func soloSetup(chars []roster.Character, lm lobby.Match, seed uint64) (game.Matc
 	s := game.MatchSetup{
 		Game:    rules.Info.ID,
 		Seed:    seed,
-		Options: rules.Options{Rules: lm.Rules}.Encode(),
+		Options: rules.OptionsOf(lm.Rules),
 		Seats:   []game.Seat{{ID: 0, Peer: soloPeer, Name: "P1", Look: characters.SeatLook(lm.Chars[me])}},
 	}
 	for i, id := range lm.Chars {

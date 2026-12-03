@@ -120,6 +120,37 @@ func TestRegisterRefusesMistakes(t *testing.T) {
 	Register(g)
 }
 
+// fastAndLoud: the turbo option is only on at the loudest volume.
+type fastAndLoud struct{ tally }
+
+func (fastAndLoud) Adjust(o game.Options, changed string) game.Options {
+	if changed == "volume" && o["volume"] != 2 {
+		o["turbo"] = 0
+	}
+	if changed == "turbo" && o["turbo"] == 1 {
+		o["volume"] = 2
+	}
+	return o
+}
+
+func TestSetOptionAdjustsWhenTheRulesSaySo(t *testing.T) {
+	info := game.Info{ID: "loud", Name: "Loud", Version: "1", MinPlayers: 1, MaxPlayers: 2, Options: []game.Option{
+		{Key: "volume", Label: "音量", Choices: []string{"小", "中", "大"}},
+		{Key: "turbo", Label: "加速", Choices: []string{"關", "開"}},
+	}}
+	o, err := Turn(info, fastAndLoud{}, nil).SetOption(nil, "turbo", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o["turbo"] != 1 || o["volume"] != 2 {
+		t.Errorf("turbo on: %v, want the loudest volume", o)
+	}
+	o, err = Turn(info, tally{}, nil).SetOption(nil, "turbo", 1)
+	if err != nil || o["volume"] != 0 {
+		t.Errorf("rules that do not adjust: %v %v, want the volume left", o, err)
+	}
+}
+
 // ---- a real-time match, end to end ----------------------------------------
 
 // dash: press Go to move one step; reach 5 to win; the computer never moves.

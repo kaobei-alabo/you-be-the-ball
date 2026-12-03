@@ -1,6 +1,7 @@
 package game
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -20,6 +21,13 @@ func TestInfoValidate(t *testing.T) {
 		"max above limit": func(i *Info) { i.MaxPlayers = MaxSeats + 1 },
 		"no mode":         func(i *Info) { i.Mode = 0 },
 		"unknown mode":    func(i *Info) { i.Mode = 9 },
+		"option key":      func(i *Info) { i.Options = []Option{{Key: "a b", Label: "A", Choices: []string{"x"}}} },
+		"option label":    func(i *Info) { i.Options = []Option{{Key: "a", Choices: []string{"x"}}} },
+		"no choices":      func(i *Info) { i.Options = []Option{{Key: "a", Label: "A"}} },
+		"bad default":     func(i *Info) { i.Options = []Option{{Key: "a", Label: "A", Choices: []string{"x"}, Default: 1}} },
+		"two same keys": func(i *Info) {
+			i.Options = []Option{{Key: "a", Label: "A", Choices: []string{"x"}}, {Key: "a", Label: "B", Choices: []string{"y"}}}
+		},
 	} {
 		i := ok
 		change(&i)
@@ -61,5 +69,55 @@ func TestMatchSetupSeats(t *testing.T) {
 		} else if !strings.HasPrefix(err.Error(), "game:") {
 			t.Errorf("%s: error %q lacks the package prefix", name, err)
 		}
+	}
+}
+
+// cards has a hand size and a deck chosen by it: a big hand needs two decks.
+var cards = Info{ID: "cards", Name: "卡牌", Version: "1", MinPlayers: 2, MaxPlayers: 6, Mode: Turn, Options: []Option{
+	{Key: "hand", Label: "手牌", Choices: []string{"5", "7", "10"}, Default: 1},
+	{Key: "decks", Label: "牌組", Choices: []string{"一副", "兩副"}},
+}}
+
+type twoDecksForBigHands struct{}
+
+func (twoDecksForBigHands) Adjust(o Options, changed string) Options {
+	if changed == "hand" && o["hand"] == 2 {
+		o["decks"] = 1
+	}
+	return o
+}
+
+func TestResolveFillsDefaultsAndDropsTheRest(t *testing.T) {
+	if err := cards.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	got := cards.Resolve(Options{"hand": 9, "colour": 1})
+	if len(got) != 2 || got["hand"] != 1 || got["decks"] != 0 {
+		t.Errorf("resolved %v: every option, the defaults where unset or off its choices", got)
+	}
+	if got := cards.Resolve(nil); got["hand"] != 1 || got["decks"] != 0 {
+		t.Errorf("no options resolve to %v, want the defaults", got)
+	}
+	if got := cards.Choice(Options{"hand": 2}, "hand"); got != "10" {
+		t.Errorf("shown %q, want 10", got)
+	}
+}
+
+func TestSetAdjustsTheOthers(t *testing.T) {
+	o, err := cards.Set(nil, "hand", 2, twoDecksForBigHands{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o["hand"] != 2 || o["decks"] != 1 {
+		t.Errorf("a hand of 10: %v, want two decks", o)
+	}
+	if o, err = cards.Set(o, "hand", 0, nil); err != nil || o["decks"] != 1 {
+		t.Errorf("no adjuster: %v %v, want the decks kept", o, err)
+	}
+	if _, err := cards.Set(o, "hand", 3, nil); err == nil {
+		t.Error("a choice it does not have was set")
+	}
+	if _, err := cards.Set(o, "colour", 0, nil); !errors.Is(err, ErrUnknownOption) {
+		t.Errorf("an option it does not have: %v", err)
 	}
 }

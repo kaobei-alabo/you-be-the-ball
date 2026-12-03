@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+
+	"github.com/kaobei-alabo/you-be-the-ball/framework/game"
 )
 
 // SettingsFile is where a profile keeps the app's settings.
@@ -23,7 +25,7 @@ type Settings struct {
 	Music int    `json:"music"`
 	SFX   int    `json:"sfx"`
 	// Options are each game's options as last chosen, by game ID [spec Q17].
-	Options map[string]json.RawMessage `json:"options,omitempty"`
+	Options map[string]game.Options `json:"options,omitempty"`
 }
 
 // DefaultSettings are a first run's.

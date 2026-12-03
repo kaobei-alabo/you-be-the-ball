@@ -40,6 +40,8 @@ type Info struct {
 	// Bots: the game can fill empty seats with computer players [spec Q13].
 	Bots bool
 	Mode Mode
+	// Options are the choices the room offers before a match [spec Q17].
+	Options []Option
 }
 
 // Validate reports what is wrong with i, if anything.
@@ -56,7 +58,7 @@ func (i Info) Validate() error {
 	case i.Mode != Turn && i.Mode != Realtime:
 		return fmt.Errorf("game: unknown mode %d", i.Mode)
 	}
-	return nil
+	return validateOptions(i.Options)
 }
 
 func validID(id string) bool {
@@ -91,9 +93,9 @@ type MatchSetup struct {
 	Game  string // Info.ID
 	Seats []Seat // Seats[i].ID == i; seat 0 is the host's when the match starts
 	Seed  uint64 // for the game's randomness; turn games must record what they roll
-	// Options are the game's own choices made in the room before the start,
-	// such as a difficulty; the framework does not read them.
-	Options []byte `json:",omitempty"`
+	// Options are the choices made in the room before the start, such as a
+	// difficulty: one value for every option in Info.Options.
+	Options Options `json:",omitempty"`
 }
 
 // Validate reports what is wrong with s, if anything.

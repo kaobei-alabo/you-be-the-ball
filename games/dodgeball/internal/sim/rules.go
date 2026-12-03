@@ -38,3 +38,44 @@ func (r Rules) Validate() error {
 	}
 	return nil
 }
+
+// Difficulty is a named Rules preset; DiffCustom is anything else.
+type Difficulty int
+
+const (
+	DiffEasy Difficulty = iota
+	DiffNormal
+	DiffHard
+	DiffCustom
+)
+
+// Preset returns the Rules of a named difficulty; DiffNormal is
+// DefaultRules(). Easy/Hard values come from cmd/balance sweeps
+// [spec 18.3]. Preset(DiffCustom) returns DefaultRules().
+func Preset(d Difficulty) Rules {
+	switch d {
+	case DiffEasy:
+		return easyRules
+	case DiffHard:
+		return hardRules
+	default:
+		return DefaultRules()
+	}
+}
+
+// DifficultyOf names r's preset, or DiffCustom if it matches none.
+func DifficultyOf(r Rules) Difficulty {
+	for _, d := range []Difficulty{DiffEasy, DiffNormal, DiffHard} {
+		if r == Preset(d) {
+			return d
+		}
+	}
+	return DiffCustom
+}
+
+// Difficulty presets [spec 18.3], chosen with cmd/balance sweeps
+// (150 games, 13 employees): easy 66% inner wins, hard 17%.
+var (
+	easyRules = Rules{BallSpeed: 5.0, BallSlowdown: 1.5}
+	hardRules = Rules{BallSpeed: 8.0, BallSlowdown: 1.0}
+)

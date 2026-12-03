@@ -12,7 +12,8 @@ import (
 var cast = []string{"champion", "ziv", "ted", "mia"}
 
 var games = map[string]game.Info{
-	"ball":  {ID: "ball", Name: "Ball", Version: "1", MinPlayers: 3, MaxPlayers: 4, Bots: true, Mode: game.Realtime},
+	"ball": {ID: "ball", Name: "Ball", Version: "1", MinPlayers: 3, MaxPlayers: 4, Bots: true, Mode: game.Realtime,
+		Options: []game.Option{{Key: "speed", Label: "Speed", Choices: []string{"slow", "normal", "fast"}, Default: 1}}},
 	"cards": {ID: "cards", Name: "Cards", Version: "1", MinPlayers: 2, MaxPlayers: 3, Mode: game.Turn},
 }
 
@@ -151,7 +152,7 @@ func TestAStartedMatchHasTheHostFirstAndTheComputerFillsIn(t *testing.T) {
 	tb := newTable(t, "h")
 	tb.must("h", join("Host", "ted"))
 	tb.must("b", join("Bea", "champion"))
-	tb.must("h", Command{Op: OpGame, Game: "ball", Options: []byte(`{"speed":2}`)})
+	tb.must("h", Command{Op: OpGame, Game: "ball", Options: game.Options{"speed": 2}})
 	tb.must("h", Command{Op: OpStart})
 	s := tb.s()
 	if s.Match == nil || s.Match.Host != "h" {
@@ -164,7 +165,7 @@ func TestAStartedMatchHasTheHostFirstAndTheComputerFillsIn(t *testing.T) {
 	if string(seats[0].Look) != "ted" || string(seats[1].Look) != "champion" || string(seats[2].Look) != "ziv" {
 		t.Errorf("looks %s %s %s; a computer seat gets a character nobody in the room has", seats[0].Look, seats[1].Look, seats[2].Look)
 	}
-	if string(s.Match.Setup.Options) != `{"speed":2}` || s.Match.Setup.Game != "ball" {
+	if s.Match.Setup.Options["speed"] != 2 || s.Match.Setup.Game != "ball" {
 		t.Errorf("setup %+v", s.Match.Setup)
 	}
 	if err := tb.do("b", Command{Op: OpChar, Char: "mia"}); !errors.Is(err, ErrInMatch) {
@@ -295,5 +296,41 @@ func TestComputerSeatsDoNotKeepAMatchGoing(t *testing.T) {
 	tb.must("h", Command{Op: OpQuit})
 	if tb.s().Match != nil {
 		t.Fatal("only the computer is left, yet the match goes on")
+	}
+}
+
+// TestTheHostSetsTheGamesOptions: only the host, not mid-match; everyone
+// gets the same complete set, and who plays stays picked [spec Q17].
+func TestTheHostSetsTheGamesOptions(t *testing.T) {
+	tb := newTable(t, "h")
+	tb.must("h", join("Host", ""))
+	tb.must("b", join("Bea", ""))
+	if err := tb.do("h", Command{Op: OpOptions, Options: game.Options{"speed": 2}}); !errors.Is(err, ErrNoGame) {
+		t.Errorf("options before a game: %v", err)
+	}
+	tb.must("h", Command{Op: OpGame, Game: "ball"})
+	if got := tb.s().Options; got["speed"] != 1 || len(got) != 1 {
+		t.Errorf("a game chosen without options has %v, want the defaults", got)
+	}
+	tb.must("h", Command{Op: OpPick, Peers: []string{"h"}})
+	tb.must("h", Command{Op: OpOptions, Options: game.Options{"speed": 2, "colour": 4}})
+	s := tb.s()
+	if s.Options["speed"] != 2 || len(s.Options) != 1 {
+		t.Errorf("options %v: the speed set and nothing the game does not have", s.Options)
+	}
+	if !slices.Equal(s.Picked, []string{"h"}) {
+		t.Errorf("picked %v after the options changed, want [h]", s.Picked)
+	}
+	tb.must("h", Command{Op: OpOptions, Options: game.Options{"speed": 9}})
+	if got := tb.s().Options["speed"]; got != 1 {
+		t.Errorf("a choice it does not have: speed %d, want the default", got)
+	}
+	if err := tb.do("b", Command{Op: OpOptions, Options: game.Options{"speed": 0}}); !errors.Is(err, ErrNotHost) {
+		t.Errorf("a guest setting options: %v", err)
+	}
+	tb.must("h", Command{Op: OpBots, Bots: 2})
+	tb.must("h", Command{Op: OpStart})
+	if err := tb.do("h", Command{Op: OpOptions, Options: game.Options{"speed": 0}}); !errors.Is(err, ErrInMatch) {
+		t.Errorf("options mid-match: %v", err)
 	}
 }

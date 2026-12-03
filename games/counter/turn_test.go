@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/kaobei-alabo/you-be-the-ball/framework/consensus/room"
+	"github.com/kaobei-alabo/you-be-the-ball/framework/game"
 	"github.com/kaobei-alabo/you-be-the-ball/framework/turn"
 	"github.com/kaobei-alabo/you-be-the-ball/games/counter"
 )
@@ -49,5 +50,38 @@ func TestCounterOverTurn(t *testing.T) {
 	}
 	if string(h.State()) != "2" {
 		t.Fatalf("counter = %s, want 2", h.State())
+	}
+}
+
+// TestATargetEndsTheCount: with a target the match ends when the count
+// reaches it [spec Q17]; without one the state is the plain count, as
+// before options.
+func TestATargetEndsTheCount(t *testing.T) {
+	g := counter.Game{}
+	none, err := g.Start(game.MatchSetup{})
+	if err != nil || string(none) != "0" {
+		t.Fatalf("no options start at %q %v, want 0", none, err)
+	}
+	st, err := g.Start(game.MatchSetup{Options: game.Options{counter.OptTarget: 1}})
+	if err != nil || string(st) != "0/10" {
+		t.Fatalf("a target of 10 starts at %q %v", st, err)
+	}
+	for i := 0; i < 10; i++ {
+		if g.Finished(st) {
+			t.Fatalf("finished at %s", st)
+		}
+		ev, err := g.Decide(st, "alice", []byte("inc"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st, err = g.Apply(st, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if string(st) != "10/10" || !g.Finished(st) {
+		t.Errorf("after ten: %s, finished %v", st, g.Finished(st))
+	}
+	if _, err := g.Decide(st, "alice", []byte("inc")); err == nil {
+		t.Error("counted past the target")
 	}
 }
