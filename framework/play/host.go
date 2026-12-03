@@ -211,7 +211,14 @@ func (h *Host[C, I, U]) write(c *hconn[C, I, U]) {
 		case <-c.box.wake:
 			msgs, final = c.box.take(c.acked.Load())
 		case <-t.C:
-			if !sent && h.welcomed(c) {
+			// A beat must never pass the welcome. Welcome marks the guest
+			// and queues the welcome under h.mu, so asking before take
+			// means a welcomed guest's welcome is already in this take
+			// (or went out earlier); asking after could see the mark
+			// without the message.
+			in := h.welcomed(c)
+			msgs, final = c.box.take(c.acked.Load())
+			if len(msgs) == 0 && !sent && in {
 				msgs = []toGuest[U]{{Kind: gBeat}}
 			}
 			sent = false
