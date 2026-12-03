@@ -3,6 +3,7 @@ package party
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -46,7 +47,27 @@ func (stillView) Input(ui.Input) noInput                     { return noInput{} 
 func (stillView) Update(int, []int)                          {}
 func (stillView) Draw(*ebiten.Image)                         {}
 
+// linked is a game with a difficulty that sets its speed, as dodgeball's
+// does: the app must adjust the speed when the host picks a difficulty.
+var linkedInfo = game.Info{ID: "linked", Name: "連動遊戲", Version: "1", MinPlayers: 1, MaxPlayers: 4, Mode: game.Turn,
+	Options: []game.Option{
+		{Key: "level", Label: "難度", Choices: []string{"簡單", "困難"}},
+		{Key: "speed", Label: "速度", Choices: []string{"慢", "中", "快"}},
+	}}
+
+type linked struct{ counter.Game }
+
+func (linked) Adjust(o game.Options, changed string) game.Options {
+	if changed == "level" {
+		o["speed"] = 2 * o["level"]
+	}
+	return o
+}
+
 func init() {
+	shell.Register(shell.Turn(linkedInfo, linked{}, func(shell.Match, shell.TurnPlay) (shell.TurnView, error) {
+		return blankView{}, nil
+	}))
 	shell.Register(shell.Realtime[int, noInput, int](stillInfo, still{}, func(shell.Match) (shell.RealtimeView[int, noInput, int], error) {
 		return stillView{}, nil
 	}))
@@ -115,11 +136,10 @@ func list(t *testing.T, a *App) *ui.List {
 	case *settingsScreen:
 		return &s.list
 	case *lobbyScreen:
-		if s.mode == modeActions {
-			s.actions.Items = s.actionItems(a, a.room.State(), a.room.State().Host == a.Me())
-			return &s.actions
+		if s.mode == modeRows {
+			s.build(a, a.room.State())
+			return &s.list
 		}
-		return &s.pick
 	}
 	t.Fatalf("%T has no list", a.screen)
 	return nil
@@ -128,6 +148,11 @@ func list(t *testing.T, a *App) *ui.List {
 // choose moves to the item labelled label and confirms it.
 func choose(t *testing.T, a *App, label string) {
 	t.Helper()
+	if _, ok := a.screen.(*lobbyScreen); ok {
+		moveTo(t, a, label)
+		step(t, a, ui.Press(ui.Confirm))
+		return
+	}
 	l := list(t, a)
 	i := slices.IndexFunc(l.Items, func(it ui.Item) bool { return it.Label == label })
 	if i < 0 {
@@ -139,6 +164,95 @@ func choose(t *testing.T, a *App, label string) {
 	}
 	l.Cursor = i
 	step(t, a, ui.Press(ui.Confirm))
+}
+
+// lobby is a's lobby with its rows as the room now is.
+func lobby(t *testing.T, a *App) *lobbyScreen {
+	t.Helper()
+	l, ok := a.screen.(*lobbyScreen)
+	if !ok {
+		t.Fatalf("%s is on %T, not the lobby", a.settings.Name, a.screen)
+	}
+	l.build(a, a.room.State())
+	return l
+}
+
+// moveTo presses ↓ until the lobby's cursor is on the row labelled label,
+// as a player would.
+func moveTo(t *testing.T, a *App, label string) {
+	t.Helper()
+	l := lobby(t, a)
+	for range 2*len(l.rows) + 2 {
+		if l.list.Cursor < len(l.rows) && l.rows[l.list.Cursor].item.Label == label {
+			return
+		}
+		step(t, a, ui.Press(ui.Down))
+		l = lobby(t, a)
+	}
+	var have []string
+	for _, r := range l.rows {
+		if !r.item.Disabled {
+			have = append(have, r.item.Label)
+		}
+	}
+	t.Fatalf("%s cannot reach %q in %v", a.settings.Name, label, have)
+}
+
+// value is what the lobby's row labelled label shows.
+func value(t *testing.T, a *App, label string) string {
+	t.Helper()
+	for _, r := range lobby(t, a).rows {
+		if r.item.Label == label {
+			return r.item.Value
+		}
+	}
+	t.Fatalf("no row %q", label)
+	return ""
+}
+
+// chooseGame steps the 遊戲 row with → until the room has info's game.
+func chooseGame(t *testing.T, a *App, info game.Info) {
+	t.Helper()
+	moveTo(t, a, LobbyGame)
+	for range len(shell.Games()) + 1 {
+		before := a.room.State().Game
+		if before == info.ID {
+			return
+		}
+		step(t, a, ui.Press(ui.Right))
+		run(t, 2*time.Second, "the next game", func() bool { return a.room.State().Game != before }, a)
+	}
+	t.Fatalf("%s never came round", info.Name)
+}
+
+// setOption steps the option row labelled label with → until it shows
+// choice; the room has it a moment later.
+func setOption(t *testing.T, a *App, label, choice string) {
+	t.Helper()
+	moveTo(t, a, label)
+	for range 64 {
+		if strings.Contains(value(t, a, label), " "+choice+" ") {
+			return
+		}
+		step(t, a, ui.Press(ui.Right))
+	}
+	t.Fatalf("%s never showed %s", label, choice)
+}
+
+// onStage moves the stage's cursor with → to the member called name and
+// presses Confirm.
+func onStage(t *testing.T, a *App, name string) {
+	t.Helper()
+	l := lobby(t, a)
+	members := a.room.State().Members
+	for range len(members) + 1 {
+		if l.stage < len(members) && members[l.stage].Name == name {
+			step(t, a, ui.Press(ui.Confirm))
+			return
+		}
+		step(t, a, ui.Press(ui.Right))
+	}
+	t.Fatalf("%s is not on the stage", name)
 }
 
 // run steps every app until ok, failing after within.
@@ -224,8 +338,7 @@ func TestPlayersMeetInARoomByInvite(t *testing.T) {
 func TestAMatchStartsForThePlayersAndEndsBackInTheLobby(t *testing.T) {
 	apps := party(t, "Host", "Bea")
 	host := apps[0]
-	choose(t, host, LobbyGame)
-	choose(t, host, counter.Info.Name)
+	chooseGame(t, host, counter.Info)
 	run(t, 2*time.Second, "the game is chosen", func() bool { return apps[1].room.State().Game == counter.Info.ID }, apps...)
 	choose(t, host, LobbyStart)
 	run(t, 5*time.Second, "both play", func() bool {
@@ -246,13 +359,12 @@ func TestAMatchStartsForThePlayersAndEndsBackInTheLobby(t *testing.T) {
 func TestOnlyThePickedPlayTheGameOfTwo(t *testing.T) {
 	apps := party(t, "Host", "Bea", "Cy", "Dee")
 	host := apps[0]
-	choose(t, host, LobbyGame)
-	choose(t, host, pairInfo.Name)
+	chooseGame(t, host, pairInfo)
 	run(t, 2*time.Second, "the game is chosen", func() bool { return host.room.State().Game == pairInfo.ID }, apps...)
 	choose(t, host, LobbyPick)
-	// The first two are ticked; untick Bea and tick Dee.
-	choose(t, host, "Bea")
-	choose(t, host, "Dee")
+	// The first two are ticked; untick Bea and tick Dee, on the stage.
+	onStage(t, host, "Bea")
+	onStage(t, host, "Dee")
 	step(t, host, ui.Input{Esc: true})
 	run(t, 2*time.Second, "the pick is in", func() bool { return len(host.room.State().Picked) == 2 }, apps...)
 	choose(t, host, LobbyStart)
@@ -272,7 +384,7 @@ func TestOnlyThePickedPlayTheGameOfTwo(t *testing.T) {
 func TestAKickedPlayerIsSentHome(t *testing.T) {
 	apps := party(t, "Host", "Bea")
 	choose(t, apps[0], LobbyKick)
-	choose(t, apps[0], "Bea")
+	onStage(t, apps[0], "Bea")
 	run(t, 3*time.Second, "Bea is home", func() bool {
 		_, home := apps[1].screen.(*homeScreen)
 		return home && apps[1].room == nil
@@ -284,21 +396,37 @@ func TestAKickedPlayerIsSentHome(t *testing.T) {
 
 func TestATakenCharacterCannotBePicked(t *testing.T) {
 	apps := party(t, "Host", "Bea")
-	hostChar := func() string { m, _ := apps[0].room.State().Member(apps[0].Me()); return m.Char }()
-	choose(t, apps[1], LobbyChar)
-	l := list(t, apps[1])
-	for i, it := range l.Items {
-		if apps[1].cfg.Cast[i].ID == hostChar && !it.Disabled {
-			t.Fatalf("%s is the host's, yet pickable", it.Label)
+	bea := apps[1]
+	hostChar := mine(apps[0].room.State(), apps[0]).Char
+	beaChar := mine(bea.room.State(), bea).Char
+	choose(t, bea, LobbyChar)
+	// The picker is a grid; → walks it.
+	pick := func(id string) {
+		t.Helper()
+		l := bea.screen.(*lobbyScreen)
+		for range len(bea.cfg.Cast) + 1 {
+			if bea.cfg.Cast[l.char].ID == id {
+				step(t, bea, ui.Press(ui.Confirm))
+				return
+			}
+			step(t, bea, ui.Press(ui.Right))
 		}
+		t.Fatalf("no %s in the picker", id)
 	}
-	want := apps[1].cfg.Cast[len(l.Items)-1]
-	choose(t, apps[1], want.NameZH)
+	pick(hostChar)
+	if l := bea.screen.(*lobbyScreen); l.mode != modeChar {
+		t.Fatal("the host's character was taken")
+	}
+	steady(t, 300*time.Millisecond, apps...)
+	if got := mine(apps[0].room.State(), bea).Char; got != beaChar {
+		t.Fatalf("Bea has %s, the host's being %s", got, hostChar)
+	}
+	want := bea.cfg.Cast[len(bea.cfg.Cast)-1]
+	pick(want.ID)
 	run(t, 2*time.Second, "Bea has "+want.NameZH, func() bool {
-		m, _ := apps[0].room.State().Member(apps[1].Me())
-		return m.Char == want.ID
+		return mine(apps[0].room.State(), bea).Char == want.ID
 	}, apps...)
-	if apps[1].settings.Char != want.ID {
+	if bea.settings.Char != want.ID {
 		t.Error("the choice is kept for the next room")
 	}
 }
@@ -318,8 +446,7 @@ func TestLeavingTakesTwoPressesOfEsc(t *testing.T) {
 
 func TestStartingWithTooFewSaysWhy(t *testing.T) {
 	apps := party(t, "Host")
-	choose(t, apps[0], LobbyGame)
-	choose(t, apps[0], counter.Info.Name)
+	chooseGame(t, apps[0], counter.Info)
 	run(t, 2*time.Second, "chosen", func() bool { return apps[0].room.State().Game != "" }, apps...)
 	choose(t, apps[0], LobbyStart)
 	want := fmt.Sprintf(ErrStartFmt, "人數不符合這款遊戲")
@@ -346,8 +473,7 @@ func leaveMatch(t *testing.T, a *App) {
 func TestTheLastPlayerToLeaveAMatchEndsIt(t *testing.T) {
 	apps := party(t, "Host", "Bea")
 	host, bea := apps[0], apps[1]
-	choose(t, host, LobbyGame)
-	choose(t, host, counter.Info.Name)
+	chooseGame(t, host, counter.Info)
 	run(t, 2*time.Second, "chosen", func() bool { return bea.room.State().Game == counter.Info.ID }, apps...)
 	choose(t, host, LobbyStart)
 	run(t, 5*time.Second, "both play", func() bool {
@@ -380,8 +506,7 @@ func TestTheLastPlayerToLeaveAMatchEndsIt(t *testing.T) {
 func TestARealtimeHostLeavingEndsTheMatchForEveryone(t *testing.T) {
 	apps := party(t, "Host", "Bea")
 	host, bea := apps[0], apps[1]
-	choose(t, host, LobbyGame)
-	choose(t, host, stillInfo.Name)
+	chooseGame(t, host, stillInfo)
 	run(t, 2*time.Second, "chosen", func() bool { return bea.room.State().Game == stillInfo.ID }, apps...)
 	choose(t, host, LobbyStart)
 	run(t, 5*time.Second, "both play", func() bool {
@@ -420,8 +545,7 @@ func steady(t *testing.T, d time.Duration, apps ...*App) {
 func TestAHostOutOfATurnMatchKeepsTheRoomSteady(t *testing.T) {
 	apps := party(t, "Host", "Bea")
 	host, bea := apps[0], apps[1]
-	choose(t, host, LobbyGame)
-	choose(t, host, counter.Info.Name)
+	chooseGame(t, host, counter.Info)
 	run(t, 2*time.Second, "chosen", func() bool { return bea.room.State().Game == counter.Info.ID }, apps...)
 	choose(t, host, LobbyStart)
 	run(t, 5*time.Second, "both play", func() bool {
@@ -442,8 +566,7 @@ func TestAHostOutOfATurnMatchKeepsTheRoomSteady(t *testing.T) {
 func TestLeavingAMatchWhileCutOffReachesTheRoomOnceBack(t *testing.T) {
 	apps := party(t, "Host", "Bea")
 	host, bea := apps[0], apps[1]
-	choose(t, host, LobbyGame)
-	choose(t, host, counter.Info.Name)
+	chooseGame(t, host, counter.Info)
 	run(t, 2*time.Second, "chosen", func() bool { return bea.room.State().Game == counter.Info.ID }, apps...)
 	choose(t, host, LobbyStart)
 	run(t, 5*time.Second, "both play", func() bool {
@@ -459,4 +582,124 @@ func TestLeavingAMatchWhileCutOffReachesTheRoomOnceBack(t *testing.T) {
 	run(t, 10*time.Second, "the host's room has the match over", func() bool {
 		return host.room.State().Match == nil && bea.room.Host() == host.Me() && bea.room.State().Match == nil
 	}, apps...)
+}
+
+// TestTheHostSetsTheOptionsAndEveryoneSeesThem: options are the host's to
+// change, from the lobby; everyone sees them, the host's app keeps them for
+// next time, and the match is started with them [spec Q17].
+func TestTheHostSetsTheOptionsAndEveryoneSeesThem(t *testing.T) {
+	apps := party(t, "Host", "Bea")
+	host, bea := apps[0], apps[1]
+	chooseGame(t, host, counter.Info)
+	setOption(t, host, "目標", "20")
+	run(t, 2*time.Second, "Bea sees a target of 20", func() bool {
+		return bea.room.State().Options[counter.OptTarget] == 2
+	}, apps...)
+	if got := value(t, bea, "目標"); got != "20" {
+		t.Errorf("Bea's lobby shows %q, want 20 (no arrows: not hers to change)", got)
+	}
+	for _, r := range lobby(t, bea).rows {
+		if !r.right && !r.item.Disabled {
+			t.Errorf("Bea can change %s", r.item.Label)
+		}
+	}
+	if host.settings.Options[counter.Info.ID][counter.OptTarget] != 2 {
+		t.Error("the host's app does not keep the target")
+	}
+
+	// Away to another game and back: the counter comes back as it was.
+	chooseGame(t, host, pairInfo)
+	chooseGame(t, host, counter.Info)
+	run(t, 2*time.Second, "the target is back", func() bool { return bea.room.State().Options[counter.OptTarget] == 2 }, apps...)
+
+	choose(t, host, LobbyStart)
+	run(t, 5*time.Second, "both play", func() bool {
+		return host.match != nil && host.match.scene != nil && bea.match != nil && bea.match.scene != nil
+	}, apps...)
+	if got := host.room.State().Match.Setup.Options[counter.OptTarget]; got != 2 {
+		t.Errorf("the match's target is choice %d, want 2", got)
+	}
+}
+
+// TestQuickPressesAddUp: → pressed three times before the room answers
+// moves three steps, not one.
+func TestQuickPressesAddUp(t *testing.T) {
+	apps := party(t, "Host")
+	host := apps[0]
+	// No game yet, so the computer seats can be asked for.
+	moveTo(t, host, LobbyBots)
+	step(t, host, ui.Press(ui.Right))
+	step(t, host, ui.Press(ui.Right))
+	run(t, 2*time.Second, "two computer seats", func() bool { return host.room.State().Bots == 2 }, host)
+	steady(t, 200*time.Millisecond, host)
+	if got := host.room.State().Bots; got != 2 {
+		t.Errorf("%d computer seats after it settled, want 2", got)
+	}
+
+	chooseGame(t, host, counter.Info)
+	moveTo(t, host, "目標")
+	for range 3 {
+		step(t, host, ui.Press(ui.Right))
+	}
+	run(t, 2*time.Second, "the target is 50", func() bool { return host.room.State().Options[counter.OptTarget] == 3 }, host)
+	steady(t, 200*time.Millisecond, host)
+	if got := host.room.State().Options[counter.OptTarget]; got != 3 {
+		t.Errorf("target choice %d after it settled, want 3", got)
+	}
+
+	// The same for the game.
+	games := shell.Games()
+	i := slices.IndexFunc(games, func(g shell.Game) bool { return g.Info.ID == counter.Info.ID })
+	want := games[(i+2)%len(games)].Info
+	moveTo(t, host, LobbyGame)
+	step(t, host, ui.Press(ui.Right))
+	step(t, host, ui.Press(ui.Right))
+	run(t, 2*time.Second, "two games on: "+want.Name, func() bool { return host.room.State().Game == want.ID }, host)
+}
+
+// TestAnOptionSetsTheOnesItStandsFor: the game's Adjust runs in the host's
+// lobby, and everyone gets the result.
+func TestAnOptionSetsTheOnesItStandsFor(t *testing.T) {
+	apps := party(t, "Host", "Bea")
+	host, bea := apps[0], apps[1]
+	chooseGame(t, host, linkedInfo)
+	setOption(t, host, "難度", "困難")
+	run(t, 2*time.Second, "Bea sees 困難 and its speed", func() bool {
+		o := bea.room.State().Options
+		return o["level"] == 1 && o["speed"] == 2
+	}, apps...)
+	if got := value(t, host, "速度"); got != "◀ 快 ▶" {
+		t.Errorf("the host's lobby shows the speed as %q", got)
+	}
+}
+
+// TestEveryLobbyViewDraws draws the lobby as the host and a guest, in each
+// of its modes, and the members overlay, with a pick and a computer seat
+// on the stage.
+func TestEveryLobbyViewDraws(t *testing.T) {
+	apps := party(t, "Host", "Bea")
+	host, bea := apps[0], apps[1]
+	dst := ebiten.NewImage(ui.ScreenW, ui.ScreenH)
+	draw := func(a *App) {
+		t.Helper()
+		a.Draw(dst)
+		a.tab = true
+		a.Draw(dst)
+		a.tab = false
+	}
+	// No game yet: the computer seats asked for stand as shadows.
+	moveTo(t, host, LobbyBots)
+	step(t, host, ui.Press(ui.Right))
+	step(t, host, ui.Press(ui.Right))
+	run(t, 2*time.Second, "two computer seats", func() bool { return bea.room.State().Bots == 2 }, apps...)
+	draw(host)
+	draw(bea)
+	chooseGame(t, host, counter.Info)
+	draw(host)
+	draw(bea)
+	for _, label := range []string{LobbyPick, LobbyKick, LobbyChar} {
+		choose(t, host, label)
+		draw(host)
+		step(t, host, ui.Input{Esc: true})
+	}
 }
