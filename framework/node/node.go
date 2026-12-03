@@ -13,12 +13,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"os"
 	"path/filepath"
 	"sync"
-	"time"
 
 	libp2p "github.com/libp2p/go-libp2p"
 	"github.com/libp2p/go-libp2p/core/control"
@@ -28,7 +26,6 @@ import (
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/libp2p/go-libp2p/core/peerstore"
 	"github.com/libp2p/go-libp2p/core/protocol"
-	"github.com/libp2p/go-libp2p/p2p/discovery/mdns"
 	"github.com/libp2p/go-libp2p/p2p/net/swarm"
 	ma "github.com/multiformats/go-multiaddr"
 	msmux "github.com/multiformats/go-multistream"
@@ -198,66 +195,22 @@ func (n *Node) Announce(service string) error {
 	if n.announced[service] != nil {
 		return nil
 	}
-	srv := mdns.NewMdnsService(n.h, service, found(func(peer.AddrInfo) {}))
-	if err := srv.Start(); err != nil {
-		stopMDNS(srv)
+	a, err := n.announce(service)
+	if err != nil {
 		return fmt.Errorf("node: announce: %w", err)
 	}
-	n.announced[service] = srv
+	n.announced[service] = a
 	return nil
-}
-
-// mdnsStop is how long stopping mDNS may take. The mDNS library says
-// goodbye with a multicast write that can block for good (seen on macOS
-// with many interfaces); past this, it is left to finish on its own, so a
-// room or the program is never stuck closing.
-const mdnsStop = 2 * time.Second
-
-func stopMDNS(srv io.Closer) {
-	done := make(chan struct{})
-	go func() {
-		_ = srv.Close()
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(mdnsStop):
-		log.Printf("node: mDNS is still stopping after %v; carrying on", mdnsStop)
-	}
 }
 
 // Discover calls f, from its own goroutine, for each other node announcing
 // service, until ctx ends. A node may be reported more than once.
 func (n *Node) Discover(ctx context.Context, service string, f func(peer.AddrInfo)) error {
-	peers := make(chan peer.AddrInfo, 32)
-	srv := mdns.NewMdnsService(n.h, service, found(func(p peer.AddrInfo) {
-		if p.ID == n.h.ID() {
-			return
-		}
-		select {
-		case peers <- p:
-		default: // a burst of answers: the next round of mDNS repeats them
-		}
-	}))
-	if err := srv.Start(); err != nil {
-		stopMDNS(srv)
+	if err := n.discover(ctx, service, f); err != nil {
 		return fmt.Errorf("node: discover: %w", err)
 	}
-	defer stopMDNS(srv)
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case p := <-peers:
-			n.Learn(p)
-			f(p)
-		}
-	}
+	return nil
 }
-
-type found func(peer.AddrInfo)
-
-func (f found) HandlePeerFound(p peer.AddrInfo) { f(p) }
 
 // identity reads dir's key, or makes one and keeps it. A new key is written
 // to a temporary file and linked into place, so two programs starting at
