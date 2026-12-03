@@ -1,6 +1,6 @@
 [
-  {"id": "moataz",   "name_en": "Moataz",   "name_zh": "魔塔斯", "boss": true,  "shirt": "#f4f2ee", "photo": "Moataz.jpeg",
+  {"id": "moataz",   "name_en": "Moataz",   "name_zh": "魔塔斯", "shirt": "#f4f2ee", "photo": "Moataz.jpeg",
    "look": {"hair": "side_part", "hair_color": "#4a4446", "skin": "tan", "beard": "goatee", "outfit": "suit",
             "inner": "#ffffff", "pants": "#ecebe6", "shoes": "#6a4026", "accent": "#d0303a",
-            "expression": "smile", "accessories": ["watch"]}}
+            "expression": "smile", "accessories": ["gold_watch"]}}
 ]

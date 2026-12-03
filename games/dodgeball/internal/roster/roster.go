@@ -11,12 +11,11 @@ import (
 	"io/fs"
 
 	"github.com/kaobei-alabo/you-be-the-ball/characters"
-	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/assets"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/sim"
 )
 
-// BossFile lists dodgeball's own characters, in assets.
-const BossFile = "boss.json"
+// BossID is the extra dodgeball's boss is [spec Q15].
+const BossID = "moataz"
 
 // Character is one roster entry. Index in the slice returned by Load is the
 // character's sim.ActorID outside a match (art, the lobby).
@@ -27,21 +26,26 @@ type Character struct {
 
 // Load is the boss followed by the shared cast.
 func Load() ([]Character, error) {
-	return LoadFrom(assets.FS, characters.FS)
+	return LoadFrom(characters.FS)
 }
 
-// LoadFrom reads BossFile from game and the cast from cast, laid out like
-// assets.FS and characters.FS (cmd/avatar reads them from disk).
-func LoadFrom(game, cast fs.FS) ([]Character, error) {
-	own, err := parse(game, BossFile)
-	if err != nil {
-		return nil, err
-	}
-	shared, err := characters.LoadFS(cast, "characters.json")
+// LoadFrom reads the boss from the extras and the cast from fsys, laid out
+// like characters.FS (cmd/avatar reads it from disk).
+func LoadFrom(fsys fs.FS) ([]Character, error) {
+	extras, err := characters.LoadFS(fsys, characters.ExtrasFile)
 	if err != nil {
 		return nil, fmt.Errorf("roster: %w", err)
 	}
-	for _, c := range shared {
+	boss, ok := characters.Find(extras, BossID)
+	if !ok {
+		return nil, fmt.Errorf("roster: no extra %q to be the boss", BossID)
+	}
+	cast, err := characters.LoadFS(fsys, characters.CastFile)
+	if err != nil {
+		return nil, fmt.Errorf("roster: %w", err)
+	}
+	own := []Character{{Character: boss, Boss: true}}
+	for _, c := range cast {
 		own = append(own, Character{Character: c})
 	}
 	return check(own)

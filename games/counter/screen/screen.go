@@ -4,6 +4,7 @@ package screen
 
 import (
 	"fmt"
+	"strconv"
 
 	"github.com/hajimehoshi/ebiten/v2"
 
@@ -45,7 +46,15 @@ func (v *View) Update(in ui.Input) error {
 func (v *View) Draw(dst *ebiten.Image) {
 	dst.Fill(ui.ColBack)
 	ui.Text(dst, counter.Info.Name, ui.ScreenW/2, 48, ui.Style{Face: ui.Title(), Color: ui.ColGold, Align: ui.AlignCenter})
-	ui.Text(dst, string(v.play.State()), ui.ScreenW/2, 160, ui.Style{Face: ui.Scaled(ui.Font(), 4), Align: ui.AlignCenter})
+	c := counter.Count(v.play.State())
+	ui.Text(dst, strconv.Itoa(c.N), ui.ScreenW/2, 160, ui.Style{Face: ui.Scaled(ui.Font(), 4), Align: ui.AlignCenter})
+	if c.Target > 0 {
+		goal, col := fmt.Sprintf("目標 %d", c.Target), ui.ColDim
+		if c.Done() {
+			goal, col = "達到目標！", ui.ColGold
+		}
+		ui.Text(dst, goal, ui.ScreenW/2, 240, ui.Style{Color: col, Align: ui.AlignCenter})
+	}
 	ui.Text(dst, v.last, ui.ScreenW/2, 280, ui.Style{Color: ui.ColDim, Align: ui.AlignCenter})
 	ui.DrawHints(dst, ui.Hint{Key: ui.KeyConfirm, Does: "加一"}, ui.Hint{Key: ui.KeyEsc, Does: "選單"})
 }

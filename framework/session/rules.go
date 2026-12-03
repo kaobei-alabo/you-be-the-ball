@@ -66,14 +66,14 @@ type Ended struct {
 // State is the room as every member has it.
 type State struct {
 	Host    string
-	Members []Member // in the order they joined
-	Banned  []string `json:",omitempty"`
-	Game    string   `json:",omitempty"` // the game the host chose
-	Options []byte   `json:",omitempty"` // its options, the game's own
-	Picked  []string `json:",omitempty"` // who plays the next match; empty: the first to join [spec Q13]
-	Bots    int      `json:",omitempty"` // computer seats the host asked for
-	Match   *Running `json:",omitempty"`
-	Last    *Ended   `json:",omitempty"`
+	Members []Member     // in the order they joined
+	Banned  []string     `json:",omitempty"`
+	Game    string       `json:",omitempty"` // the game the host chose
+	Options game.Options `json:",omitempty"` // its options, complete [spec Q17]
+	Picked  []string     `json:",omitempty"` // who plays the next match; empty: the first to join [spec Q13]
+	Bots    int          `json:",omitempty"` // computer seats the host asked for
+	Match   *Running     `json:",omitempty"`
+	Last    *Ended       `json:",omitempty"`
 }
 
 // Member finds peer.
@@ -98,7 +98,8 @@ const (
 	OpChar    Op = "char"    // Char: pick another character
 	OpName    Op = "name"    // Name
 	OpKick    Op = "kick"    // Peer (host)
-	OpGame    Op = "game"    // Game, Options (host)
+	OpGame    Op = "game"    // Game, Options (host): those not given take their defaults
+	OpOptions Op = "options" // Options (host): the chosen game's, all of them
 	OpPick    Op = "pick"    // Peers (host): who plays
 	OpBots    Op = "bots"    // Bots (host)
 	OpStart   Op = "start"   // (host): start the match
@@ -114,15 +115,15 @@ const (
 // as its Op says.
 type Command struct {
 	Op      Op
-	Name    string   `json:",omitempty"`
-	Char    string   `json:",omitempty"`
-	Addrs   []string `json:",omitempty"`
-	Peer    string   `json:",omitempty"`
-	Peers   []string `json:",omitempty"`
-	Game    string   `json:",omitempty"`
-	Options []byte   `json:",omitempty"`
-	Bots    int      `json:",omitempty"`
-	Result  []byte   `json:",omitempty"`
+	Name    string       `json:",omitempty"`
+	Char    string       `json:",omitempty"`
+	Addrs   []string     `json:",omitempty"`
+	Peer    string       `json:",omitempty"`
+	Peers   []string     `json:",omitempty"`
+	Game    string       `json:",omitempty"`
+	Options game.Options `json:",omitempty"`
+	Bots    int          `json:",omitempty"`
+	Result  []byte       `json:",omitempty"`
 }
 
 // event is a decided command: who sent it and what the host chose.
@@ -213,9 +214,23 @@ func (r *rules) Decide(state []byte, actor string, cmd []byte) ([]byte, error) {
 		if s.Match != nil {
 			return nil, ErrInMatch
 		}
-		if _, ok := r.games(c.Game); !ok {
+		info, ok := r.games(c.Game)
+		if !ok {
 			return nil, ErrNoGame
 		}
+		e.Options = info.Resolve(c.Options)
+	case OpOptions:
+		if !host {
+			return nil, ErrNotHost
+		}
+		if s.Match != nil {
+			return nil, ErrInMatch
+		}
+		info, ok := r.games(s.Game)
+		if !ok {
+			return nil, ErrNoGame
+		}
+		e.Options = info.Resolve(c.Options)
 	case OpPick:
 		if !host {
 			return nil, ErrNotHost
@@ -317,6 +332,8 @@ func (r *rules) Apply(state, ev []byte) ([]byte, error) {
 		}
 	case OpGame:
 		s.Game, s.Options, s.Picked = e.Game, e.Options, nil
+	case OpOptions:
+		s.Options = e.Options
 	case OpPick:
 		s.Picked = e.Peers
 	case OpBots:
@@ -404,7 +421,7 @@ func (r *rules) matchSetup(s State, host string) (game.MatchSetup, error) {
 	if n := len(players) + bots; n < info.MinPlayers || n > info.MaxPlayers {
 		return game.MatchSetup{}, ErrPlayers
 	}
-	setup := game.MatchSetup{Game: info.ID, Seed: seed(), Options: s.Options}
+	setup := game.MatchSetup{Game: info.ID, Seed: seed(), Options: info.Resolve(s.Options)}
 	order := append([]string{host}, slices.DeleteFunc(slices.Clone(players), func(p string) bool { return p == host })...)
 	used := map[string]bool{}
 	for _, m := range s.Members {

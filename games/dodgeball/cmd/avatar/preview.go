@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/kaobei-alabo/you-be-the-ball/characters/avatar"
 	"image"
 	"image/draw"
 	"path/filepath"
@@ -20,12 +21,12 @@ const (
 )
 
 var (
-	previewBG    = rgb(0x6c7088)
-	sceneWall    = rgb(0xb8c0d8)
-	sceneFloor   = rgb(0xf4ead8)
-	sceneGrout   = rgb(0xe6d8c0)
-	sceneCarpet  = rgb(0xc8c8e4)
-	sceneCarpetE = rgb(0xb0b0d4)
+	previewBG    = avatar.RGB(0x6c7088)
+	sceneWall    = avatar.RGB(0xb8c0d8)
+	sceneFloor   = avatar.RGB(0xf4ead8)
+	sceneGrout   = avatar.RGB(0xe6d8c0)
+	sceneCarpet  = avatar.RGB(0xc8c8e4)
+	sceneCarpetE = avatar.RGB(0xb0b0d4)
 )
 
 // writePreview renders the sheets on disk (so it shows exactly what the
@@ -56,7 +57,7 @@ func writePreview(chars []roster.Character, spritesDir, outPath string) error {
 	draw.Draw(out, out.Bounds(), image.NewUniform(previewBG), image.Point{}, draw.Src)
 	y := 0
 	for _, part := range []*image.RGBA{charRows, dogRows, scene} {
-		Blit(out, part, 0, y)
+		avatar.Blit(out, part, 0, y)
 		y += part.Bounds().Dy()
 	}
 	if err := writePNG(outPath, out); err != nil {
@@ -84,7 +85,7 @@ func scaled(src *image.RGBA, k int) *image.RGBA {
 
 func layered(base *image.RGBA, over *image.RGBA) *image.RGBA {
 	out := sub(base, base.Bounds())
-	Blit(out, over, 0, 0)
+	avatar.Blit(out, over, 0, 0)
 	return out
 }
 
@@ -103,7 +104,7 @@ func charContact(chars []roster.Character, sheets map[string]*image.RGBA) *image
 		y := i * rowH
 		x := 0
 		add := func(img *image.RGBA, w int) {
-			Blit(canvas, img, x, y)
+			avatar.Blit(canvas, img, x, y)
 			x += w + cellPad
 		}
 		for d := 0; d < 4; d++ {
@@ -135,10 +136,10 @@ func dogContact(sheets map[string]*image.RGBA) *image.RGBA {
 		sh := sheets[id+".png"]
 		y := i * rowH
 		for f := 0; f < sheet.DogFrames; f++ {
-			Blit(canvas, sub(sh, sheet.DogRun(f)), f*cellW, y)
-			Blit(canvas, sub(sh, sheet.DogCarry(f)), (f+sheet.DogFrames)*cellW, y)
+			avatar.Blit(canvas, sub(sh, sheet.DogRun(f)), f*cellW, y)
+			avatar.Blit(canvas, sub(sh, sheet.DogCarry(f)), (f+sheet.DogFrames)*cellW, y)
 		}
-		Blit(canvas, sub(sh, sheet.DogHero()), 2*sheet.DogFrames*cellW+i*sheet.HeroW, rowH*len(sheet.DogIDs)-sheet.HeroH)
+		avatar.Blit(canvas, sub(sh, sheet.DogHero()), 2*sheet.DogFrames*cellW+i*sheet.HeroW, rowH*len(sheet.DogIDs)-sheet.HeroH)
 	}
 	return scaled(canvas, previewScale)
 }
@@ -179,12 +180,12 @@ func mockScene(chars []roster.Character, sheets map[string]*image.RGBA) *image.R
 		}
 		x := gap*(col+1) - sheet.CharW/2
 		y := 90 + row*120
-		Blit(img, sub(sh, frame), x, y)
+		avatar.Blit(img, sub(sh, frame), x, y)
 	}
 	dogY := 350
-	Blit(img, sub(sheets[sheet.DogIDs[0]+".png"], sheet.DogRun(0)), 120, dogY)
-	Blit(img, sub(sheets[sheet.DogIDs[1]+".png"], sheet.DogCarry(1)), 240, dogY)
-	Blit(img, sub(sheets[chars[1].ID+".png"], sheet.Carried()), 280, dogY-28)
-	Blit(img, sub(sheets[chars[2].ID+".png"], sheet.Ball()), 480, dogY+8)
+	avatar.Blit(img, sub(sheets[sheet.DogIDs[0]+".png"], sheet.DogRun(0)), 120, dogY)
+	avatar.Blit(img, sub(sheets[sheet.DogIDs[1]+".png"], sheet.DogCarry(1)), 240, dogY)
+	avatar.Blit(img, sub(sheets[chars[1].ID+".png"], sheet.Carried()), 280, dogY-28)
+	avatar.Blit(img, sub(sheets[chars[2].ID+".png"], sheet.Ball()), 480, dogY+8)
 	return img
 }

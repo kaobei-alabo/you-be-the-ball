@@ -36,33 +36,7 @@ var Info = game.Info{
 	MaxPlayers: castSize,
 	Bots:       true,
 	Mode:       game.Realtime,
-}
-
-// Options are the match's choices made before the start, carried in
-// MatchSetup.Options.
-type Options struct {
-	Rules sim.Rules `json:"rules"`
-}
-
-// Encode is o as MatchSetup.Options.
-func (o Options) Encode() []byte {
-	raw, err := json.Marshal(o)
-	if err != nil {
-		panic(err) // plain numbers: this cannot fail
-	}
-	return raw
-}
-
-// decodeOptions reads MatchSetup.Options; none means the default rules.
-func decodeOptions(raw []byte) (Options, error) {
-	o := Options{Rules: sim.DefaultRules()}
-	if len(raw) == 0 {
-		return o, nil
-	}
-	if err := json.Unmarshal(raw, &o); err != nil {
-		return Options{}, fmt.Errorf("dodgeball: options: %w", err)
-	}
-	return o, nil
+	Options:    options(),
 }
 
 // Input is one seat's keys for one frame. Pausing is the framework's.
@@ -119,15 +93,11 @@ func (g Game) NewMatch(setup game.MatchSetup) (game.RealtimeMatch[View, Input, E
 	if err := setup.Validate(); err != nil {
 		return nil, err
 	}
-	opts, err := decodeOptions(setup.Options)
-	if err != nil {
-		return nil, err
-	}
 	chars, err := cast(g.chars, setup)
 	if err != nil {
 		return nil, err
 	}
-	st, err := sim.New(roster.SetupFor(chars, setup.Seed, 0, opts.Rules))
+	st, err := sim.New(roster.SetupFor(chars, setup.Seed, 0, RulesOf(setup.Options)))
 	if err != nil {
 		return nil, fmt.Errorf("dodgeball: %w", err)
 	}

@@ -1,8 +1,8 @@
-// Command avatar builds every character, dog and overlay sprite from
-// hand-authored pixel parts (hair, face, glasses, beard, clothes) chosen by
-// the "look" traits of the shared cast (characters/characters.json) and of
-// the boss (assets/boss.json) [spec 15.2]. It reads no photos: likeness
-// comes from exaggerated traits, not downscaled pixels.
+// Command avatar builds dodgeball's character, dog and overlay sprite
+// sheets with the shared drawing layer (characters/avatar), from the "look"
+// traits of the cast (characters/characters.json) and of the boss, an
+// extra (characters/extras.json) [spec 15.2, Q15]. It reads no photos:
+// likeness comes from exaggerated traits, not downscaled pixels.
 //
 //	go run ./games/dodgeball/cmd/avatar          # write games/dodgeball/assets/sprites/*.png
 //	go run ./games/dodgeball/cmd/avatar -preview dist/preview.png  # also write a review sheet
@@ -14,6 +14,8 @@ package main
 import (
 	"flag"
 	"fmt"
+	"github.com/kaobei-alabo/you-be-the-ball/characters"
+	"github.com/kaobei-alabo/you-be-the-ball/characters/avatar"
 	"image"
 	"image/png"
 	"os"
@@ -24,20 +26,19 @@ import (
 )
 
 func main() {
-	assetsDir := flag.String("assets", "games/dodgeball/assets", "dodgeball's assets directory, holding "+roster.BossFile)
-	castDir := flag.String("characters", "characters", "the shared cast's directory, holding characters.json")
+	castDir := flag.String("characters", "characters", "the shared characters' directory, holding "+characters.CastFile+" and "+characters.ExtrasFile)
 	out := flag.String("out", "games/dodgeball/assets/sprites", "output directory for sprite sheets")
 	preview := flag.String("preview", "", "if set, also write a review contact sheet to this PNG")
 	heroPreview := flag.String("hero-preview", "", "if set, also write the cinematic hero mock-up to this PNG")
 	flag.Parse()
-	if err := run(*assetsDir, *castDir, *out, *preview, *heroPreview); err != nil {
+	if err := run(*castDir, *out, *preview, *heroPreview); err != nil {
 		fmt.Fprintln(os.Stderr, "avatar:", err)
 		os.Exit(1)
 	}
 }
 
-func run(assetsDir, castDir, outDir, previewPath, heroPreviewPath string) error {
-	chars, err := roster.LoadFrom(os.DirFS(assetsDir), os.DirFS(castDir))
+func run(castDir, outDir, previewPath, heroPreviewPath string) error {
+	chars, err := roster.LoadFrom(os.DirFS(castDir))
 	if err != nil {
 		return err
 	}
@@ -59,14 +60,14 @@ func run(assetsDir, castDir, outDir, previewPath, heroPreviewPath string) error 
 func Sheets(chars []roster.Character) (map[string]*image.RGBA, error) {
 	files := map[string]*image.RGBA{}
 	for _, c := range chars {
-		a, err := AvatarFor(c)
+		a, err := avatar.For(c.Character)
 		if err != nil {
 			return nil, err
 		}
-		files[c.ID+".png"] = a.Sheet()
+		files[c.ID+".png"] = charSheet(a)
 	}
-	for i, id := range sheet.DogIDs {
-		files[id+".png"] = dogLooks[i].DogSheet()
+	for i, d := range avatar.Dogs {
+		files[d.ID+".png"] = dogSheet(d, heroStyles[i])
 	}
 	files[sheet.OverlayFile] = Overlays()
 	return files, nil
@@ -114,6 +115,6 @@ func readPNG(path string) (*image.RGBA, error) {
 		return nil, fmt.Errorf("decode %s: %w", path, err)
 	}
 	out := image.NewRGBA(image.Rect(0, 0, img.Bounds().Dx(), img.Bounds().Dy()))
-	Blit(out, img, 0, 0)
+	avatar.Blit(out, img, 0, 0)
 	return out, nil
 }

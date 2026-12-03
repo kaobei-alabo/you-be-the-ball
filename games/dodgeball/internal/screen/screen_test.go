@@ -3,6 +3,7 @@ package screen
 import (
 	"encoding/json"
 	"net"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -50,7 +51,7 @@ func firstPicture(t *testing.T, res *Resources, s game.MatchSetup) rules.View {
 }
 
 func TestGameIsDodgeball(t *testing.T) {
-	if g := Game(resources(t)); g.Info != rules.Info || g.TPS() != sim.TPS {
+	if g := Game(resources(t)); !reflect.DeepEqual(g.Info, rules.Info) || g.TPS() != sim.TPS {
 		t.Errorf("game %+v at %d TPS", g.Info, g.TPS())
 	}
 }

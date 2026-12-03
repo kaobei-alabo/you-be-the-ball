@@ -9,5 +9,5 @@ import "embed"
 
 // FS holds every embedded asset. Paths are relative to this directory.
 //
-//go:embed boss.json sprites
+//go:embed sprites
 var FS embed.FS

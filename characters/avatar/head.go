@@ -1,4 +1,4 @@
-package main
+package avatar
 
 import "fmt"
 
@@ -33,17 +33,17 @@ const (
 
 func faceShape(v View) Shape {
 	if v == ViewSide {
-		return or(roundRectS(11, 9, 31, 31, 8), ellipseS(31.6, 25.6, 1.4, 1.5))
+		return Any(RoundBox(11, 9, 31, 31, 8), Ellipse(31.6, 25.6, 1.4, 1.5))
 	}
-	return roundRectS(9, 9, 30, 31, 8)
+	return RoundBox(9, 9, 30, 31, 8)
 }
 
 // earShapes are the ears visible in view v.
 func earShapes(v View) []Shape {
 	if v == ViewSide {
-		return []Shape{ellipseS(16.5, 22.5, 2.3, 3.1)}
+		return []Shape{Ellipse(16.5, 22.5, 2.3, 3.1)}
 	}
-	return []Shape{ellipseS(8.7, 22.5, 2.3, 3.1), ellipseS(31.3, 22.5, 2.3, 3.1)}
+	return []Shape{Ellipse(8.7, 22.5, 2.3, 3.1), Ellipse(31.3, 22.5, 2.3, 3.1)}
 }
 
 // drawFaceBase paints the ears and face shapes.
@@ -102,7 +102,7 @@ func (f figure) drawFaceDetails(c *Canvas, headDY int) {
 		'k': {eyeMat.Deep, eyeMat.Line}, 'w': {eyeMat.Hi, eyeMat.Line}, 'i': {eyeMat.Base, eyeMat.Line},
 		'b': {a.Hair.Deep, a.Hair.Line}, 'n': InkOf(a.Skin, ToneShade),
 		'm': InkOf(mouthMat, ToneDeep), 'M': InkOf(a.Skin, ToneDeep),
-		't': InkOf(mouthMat, ToneHi), 'T': InkOf(tongueMat, ToneBase), 'c': {blushCol, a.Skin.Line},
+		't': InkOf(mouthMat, ToneHi), 'T': InkOf(Tongue, ToneBase), 'c': {blushCol, a.Skin.Line},
 	}
 	y := headDY
 	closed := f.pos.Eyes == EyesClosed
@@ -173,10 +173,10 @@ func (f figure) drawBeard() {
 		panic(fmt.Sprintf("beard: no part for %q", style))
 	}
 	for _, s := range shapes {
-		f.p.Add(and(s, faceOrChin(f.pos.View)), a.Hair, Opt{Group: gBeard, Shade: 1, NoLine: true, Strand: true})
+		f.p.Add(All(s, faceOrChin(f.pos.View)), a.Hair, Opt{Group: gBeard, Shade: 1, NoLine: true, Strand: true})
 	}
 	if style == "moustache" || style == "stubble" {
-		stub := and(faceShape(f.pos.View), jaw(f.pos.View), func(v vec) bool { return (int(v.X)+2*int(v.Y))%3 == 0 })
+		stub := All(faceShape(f.pos.View), jaw(f.pos.View), func(v Vec) bool { return (int(v.X)+2*int(v.Y))%3 == 0 })
 		f.p.Add(stub, a.Stubble, Opt{Group: gFace, Flat: true, NoLine: true})
 	}
 }
@@ -184,39 +184,39 @@ func (f figure) drawBeard() {
 // faceOrChin lets a beard hang a little below the chin.
 func faceOrChin(v View) Shape {
 	if v == ViewSide {
-		return or(faceShape(v), ellipseS(27, 31, 4, 3))
+		return Any(faceShape(v), Ellipse(27, 31, 4, 3))
 	}
-	return or(faceShape(v), ellipseS(20, 31, 5, 3.5))
+	return Any(faceShape(v), Ellipse(20, 31, 5, 3.5))
 }
 
 // jaw is the lower face where stubble grows.
 func jaw(v View) Shape {
 	if v == ViewSide {
-		return and(below(25.5), rightOf(18), minus(rightOf(0), ellipseS(27, 25, 3, 2.5)))
+		return All(Below(25.5), RightOf(18), Minus(RightOf(0), Ellipse(27, 25, 3, 2.5)))
 	}
-	return and(below(25.5), minus(rightOf(0), ellipseS(20, 25, 5, 2.5)))
+	return All(Below(25.5), Minus(RightOf(0), Ellipse(20, 25, 5, 2.5)))
 }
 
 func beardShapes(style string, v View) ([]Shape, bool) {
 	side := v == ViewSide
-	moustache := capsuleS(vec{17.2, 27.4}, vec{22.8, 27.4}, 0.85)
+	moustache := Capsule(Vec{17.2, 27.4}, Vec{22.8, 27.4}, 0.85)
 	if side {
-		moustache = capsuleS(vec{27, 27.5}, vec{31, 27.3}, 1.1)
+		moustache = Capsule(Vec{27, 27.5}, Vec{31, 27.3}, 1.1)
 	}
 	switch style {
 	case "goatee":
 		if side {
-			return []Shape{moustache, ellipseS(28.5, 31, 2.8, 2.6), capsuleS(vec{27.5, 28}, vec{28, 30.5}, 0.8)}, true
+			return []Shape{moustache, Ellipse(28.5, 31, 2.8, 2.6), Capsule(Vec{27.5, 28}, Vec{28, 30.5}, 0.8)}, true
 		}
 		return []Shape{
-			moustache, ellipseS(20, 31.5, 2.5, 2.4),
-			capsuleS(vec{17.2, 28}, vec{17.8, 30}, 0.5), capsuleS(vec{22.8, 28}, vec{22.2, 30}, 0.5),
+			moustache, Ellipse(20, 31.5, 2.5, 2.4),
+			Capsule(Vec{17.2, 28}, Vec{17.8, 30}, 0.5), Capsule(Vec{22.8, 28}, Vec{22.2, 30}, 0.5),
 		}, true
 	case "full":
 		if side {
-			return []Shape{and(below(21), rightOf(17.5), minus(rightOf(0), ellipseS(27.5, 25, 4.5, 3.5))), moustache}, true
+			return []Shape{All(Below(21), RightOf(17.5), Minus(RightOf(0), Ellipse(27.5, 25, 4.5, 3.5))), moustache}, true
 		}
-		return []Shape{minus(and(faceShape(v), below(21)), ellipseS(20, 24.5, 8, 4.2)), moustache}, true
+		return []Shape{Minus(All(faceShape(v), Below(21)), Ellipse(20, 24.5, 8, 4.2)), moustache}, true
 	case "moustache":
 		return []Shape{moustache}, true
 	case "stubble":

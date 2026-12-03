@@ -114,13 +114,65 @@ func TestOptionsSetTheRules(t *testing.T) {
 	rules := sim.DefaultRules()
 	rules.BallSpeed++
 	s := setup([]string{"mia"}, 1)
-	s.Options = Options{Rules: rules}.Encode()
+	s.Options = OptionsOf(rules)
 	if got := start(t, s).State.State.Rules; got != rules {
 		t.Errorf("rules = %+v, want %+v", got, rules)
 	}
-	s.Options = []byte("{")
-	if _, err := newGame(t).NewMatch(s); err == nil {
-		t.Error("bad options started; want an error")
+	s.Options = nil
+	if got := start(t, s).State.State.Rules; got != sim.DefaultRules() {
+		t.Errorf("no options: rules = %+v, want the defaults", got)
+	}
+	s.Options = game.Options{OptBallSpeed: 999}
+	if got := start(t, s).State.State.Rules; got != sim.DefaultRules() {
+		t.Errorf("a choice it does not have: rules = %+v, want the defaults", got)
+	}
+}
+
+func TestOptionsAreValidAndDefaultToNormal(t *testing.T) {
+	if err := Info.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	o := Info.Resolve(nil)
+	if RulesOf(o) != sim.DefaultRules() || o[OptDifficulty] != int(sim.DiffNormal) {
+		t.Errorf("defaults %v are %+v, want 普通", o, RulesOf(o))
+	}
+	for _, d := range []sim.Difficulty{sim.DiffEasy, sim.DiffNormal, sim.DiffHard} {
+		if got := RulesOf(OptionsOf(sim.Preset(d))); got != sim.Preset(d) {
+			t.Errorf("difficulty %d: %+v round-trips to %+v", d, sim.Preset(d), got)
+		}
+	}
+}
+
+// TestADifficultySetsItsSpeeds: picking 困難 sets its speeds; a speed set by
+// hand makes it 自訂, and setting it back names the difficulty again.
+func TestADifficultySetsItsSpeeds(t *testing.T) {
+	g := newGame(t)
+	o, err := Info.Set(nil, OptDifficulty, int(sim.DiffHard), g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if RulesOf(o) != sim.Preset(sim.DiffHard) {
+		t.Errorf("困難 is %+v, want %+v", RulesOf(o), sim.Preset(sim.DiffHard))
+	}
+	hard := o[OptBallSpeed]
+	if o, err = Info.Set(o, OptBallSpeed, hard+1, g); err != nil {
+		t.Fatal(err)
+	}
+	if o[OptDifficulty] != int(sim.DiffCustom) {
+		t.Errorf("a faster ball is difficulty %d, want 自訂", o[OptDifficulty])
+	}
+	if o, err = Info.Set(o, OptBallSpeed, hard, g); err != nil {
+		t.Fatal(err)
+	}
+	if o[OptDifficulty] != int(sim.DiffHard) {
+		t.Errorf("back to its speed is difficulty %d, want 困難", o[OptDifficulty])
+	}
+	custom, err := Info.Set(o, OptDifficulty, int(sim.DiffCustom), g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if RulesOf(custom) != RulesOf(o) {
+		t.Errorf("自訂 changed the speeds: %+v, want %+v", RulesOf(custom), RulesOf(o))
 	}
 }
 

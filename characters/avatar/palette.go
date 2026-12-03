@@ -1,4 +1,4 @@
-package main
+package avatar
 
 import (
 	"image/color"
@@ -38,12 +38,12 @@ func (m Mat) At(t Tone) color.RGBA {
 	return m.Base
 }
 
-func rgb(hex uint32) color.RGBA {
+func RGB(hex uint32) color.RGBA {
 	return color.RGBA{uint8(hex >> 16), uint8(hex >> 8), uint8(hex), 0xff}
 }
 
-func mat(hi, base, shade, deep, line uint32) Mat {
-	return Mat{rgb(hi), rgb(base), rgb(shade), rgb(deep), rgb(line)}
+func NewMat(hi, base, shade, deep, line uint32) Mat {
+	return Mat{RGB(hi), RGB(base), RGB(shade), RGB(deep), RGB(line)}
 }
 
 // Hue targets for shading: highlights drift warm, shadows drift cool, the
@@ -149,7 +149,7 @@ func clamp01(v float64) float64 { return math.Max(0, math.Min(1, v)) }
 
 func luma(c color.RGBA) int { return 299*int(c.R) + 587*int(c.G) + 114*int(c.B) }
 
-func blend(a, b color.RGBA, f float64) color.RGBA {
+func Blend(a, b color.RGBA, f float64) color.RGBA {
 	mix := func(x, y uint8) uint8 { return uint8(float64(x)*(1-f) + float64(y)*f + 0.5) }
 	return color.RGBA{mix(a.R, b.R), mix(a.G, b.G), mix(a.B, b.B), 0xff}
 }
@@ -157,28 +157,25 @@ func blend(a, b color.RGBA, f float64) color.RGBA {
 // Hand-picked materials for parts whose colour is not taken from the roster.
 var (
 	skinMats = map[string]Mat{
-		"light":  mat(0xffeadb, 0xfdd5bb, 0xeeb294, 0xd18e74, 0x7c4536),
-		"medium": mat(0xfbdcbc, 0xeebc92, 0xd69a6e, 0xb77a52, 0x6c3a26),
-		"tan":    mat(0xf0c49a, 0xd9a173, 0xbb8054, 0x99613c, 0x55301c),
-		"brown":  mat(0xd29a6c, 0xb07a4e, 0x8e5c36, 0x704426, 0x3e2214),
+		"light":  NewMat(0xffeadb, 0xfdd5bb, 0xeeb294, 0xd18e74, 0x7c4536),
+		"medium": NewMat(0xfbdcbc, 0xeebc92, 0xd69a6e, 0xb77a52, 0x6c3a26),
+		"tan":    NewMat(0xf0c49a, 0xd9a173, 0xbb8054, 0x99613c, 0x55301c),
+		"brown":  NewMat(0xd29a6c, 0xb07a4e, 0x8e5c36, 0x704426, 0x3e2214),
 	}
-	eyeMat     = mat(0xffffff, 0x4a3a40, 0x2a2026, 0x1c1622, 0x1c1622) // Hi = catch-light, Base = iris
-	mouthMat   = mat(0xffffff, 0xc0505a, 0x9a3444, 0x6a2030, 0x4a1824) // Hi = teeth
-	blushCol   = rgb(0xf6a8a0)
-	whiteMat   = MatFrom(rgb(0xf8f8fc))
-	tieMat     = mat(0xf0605a, 0xd0303a, 0xa8202e, 0x80182a, 0x4c0e1a)
-	goldMat    = mat(0xfff2a8, 0xf8c840, 0xd89a28, 0xa86a18, 0x5a3010)
-	silverMat  = mat(0xffffff, 0xd8dce8, 0xaab0c4, 0x7a8098, 0x3a3e52)
-	glassFrame = rgb(0x2c2a3a)
-	lensTint   = rgb(0xc4dce8)
-	lensShine  = rgb(0xffffff)
-	shadeLens  = mat(0x8a7058, 0x5a4434, 0x46342a, 0x2c2420, 0x1c1622) // brown aviator tint
+	eyeMat     = NewMat(0xffffff, 0x4a3a40, 0x2a2026, 0x1c1622, 0x1c1622) // Hi = catch-light, Base = iris
+	mouthMat   = NewMat(0xffffff, 0xc0505a, 0x9a3444, 0x6a2030, 0x4a1824) // Hi = teeth
+	blushCol   = RGB(0xf6a8a0)
+	White      = MatFrom(RGB(0xf8f8fc))
+	tieMat     = NewMat(0xf0605a, 0xd0303a, 0xa8202e, 0x80182a, 0x4c0e1a)
+	Gold       = NewMat(0xfff2a8, 0xf8c840, 0xd89a28, 0xa86a18, 0x5a3010)
+	Silver     = NewMat(0xffffff, 0xd8dce8, 0xaab0c4, 0x7a8098, 0x3a3e52)
+	glassFrame = RGB(0x2c2a3a)
+	lensTint   = RGB(0xc4dce8)
+	lensShine  = RGB(0xffffff)
+	shadeLens  = NewMat(0x8a7058, 0x5a4434, 0x46342a, 0x2c2420, 0x1c1622) // brown aviator tint
 
-	tongueMat  = mat(0xffb8c4, 0xf27e96, 0xd25a76, 0xa8405a, 0x6a2438)
-	noseMat    = mat(0x6a6070, 0x2a2430, 0x1c1820, 0x141018, 0x14101a)
-	dogTieBlue = mat(0xa8dcff, 0x3c9cf0, 0x2462c0, 0x1a4890, 0x162a60)
-	dogTieRed  = mat(0xffa090, 0xe83c40, 0xa82030, 0x801828, 0x4a1018)
-	collarMat  = mat(0xf87070, 0xd0303a, 0xa02030, 0x781826, 0x4a0c14)
-	studMat    = silverMat
-	gemMat     = mat(0xffb0bc, 0xe0304a, 0xb01c36, 0x801028, 0x5a0c1c)
+	Tongue     = NewMat(0xffb8c4, 0xf27e96, 0xd25a76, 0xa8405a, 0x6a2438)
+	noseMat    = NewMat(0x6a6070, 0x2a2430, 0x1c1820, 0x141018, 0x14101a)
+	DogTieBlue = NewMat(0xa8dcff, 0x3c9cf0, 0x2462c0, 0x1a4890, 0x162a60)
+	DogTieRed  = NewMat(0xffa090, 0xe83c40, 0xa82030, 0x801828, 0x4a1018)
 )

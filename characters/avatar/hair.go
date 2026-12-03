@@ -1,4 +1,4 @@
-package main
+package avatar
 
 import "math"
 
@@ -87,20 +87,20 @@ func (f figure) drawBackHair() {
 	switch f.pos.View {
 	case ViewFront:
 		if h.Long() {
-			f.p.Add(roundRectS(7, 14, 32, int(h.Nape), 5), m, Opt{Group: gBackHair, Shade: 2, Tone: f.lockLines(5)})
+			f.p.Add(RoundBox(7, 14, 32, int(h.Nape), 5), m, Opt{Group: gBackHair, Shade: 2, Tone: f.lockLines(5)})
 		}
 		if h.Tail == "bun" {
-			f.p.Add(ellipseS(20, 4, 5, 4), m, Opt{Group: gBackHair, Shade: 1})
+			f.p.Add(Ellipse(20, 4, 5, 4), m, Opt{Group: gBackHair, Shade: 1})
 		}
 	case ViewSide:
 		if h.Long() {
-			f.p.Add(roundRectS(7, 14, 19, int(h.Nape), 4), m, Opt{Group: gBackHair, Shade: 2, Tone: f.lockLines(4)})
+			f.p.Add(RoundBox(7, 14, 19, int(h.Nape), 4), m, Opt{Group: gBackHair, Shade: 2, Tone: f.lockLines(4)})
 		}
 		switch h.Tail {
 		case "pony":
-			f.p.Add(lockS(vec{10, 12}, vec{3, 22}, vec{7, 36}, 8), m, Opt{Group: gBackHair, Shade: 1})
+			f.p.Add(Lock(Vec{10, 12}, Vec{3, 22}, Vec{7, 36}, 8), m, Opt{Group: gBackHair, Shade: 1})
 		case "bun":
-			f.p.Add(ellipseS(11, 6, 4.5, 4), m, Opt{Group: gBackHair, Shade: 1})
+			f.p.Add(Ellipse(11, 6, 4.5, 4), m, Opt{Group: gBackHair, Shade: 1})
 		}
 	}
 }
@@ -132,10 +132,10 @@ func (f figure) hairFront(h HairSpec) {
 	cx, cy := frameCX, 17.5-h.Top/2
 	rx, ry := 13.8+h.Vol, 14.5+h.Top/2+h.Vol/2
 	if h.Bald {
-		f.p.Add(and(ellipseS(cx, cy, rx, ry), below(15), func(v vec) bool { return math.Abs(v.X-cx) > 10 }), m, hairOpt())
+		f.p.Add(All(Ellipse(cx, cy, rx, ry), Below(15), func(v Vec) bool { return math.Abs(v.X-cx) > 10 }), m, hairOpt())
 		return
 	}
-	hairline := func(v vec) bool {
+	hairline := func(v Vec) bool {
 		side := h.SideY
 		if v.X > cx {
 			side += h.Asym
@@ -144,7 +144,7 @@ func (f figure) hairFront(h HairSpec) {
 	}
 	o := hairOpt()
 	o.Shade, o.Tone = 2, f.capTone(cx, cy, rx, ry, h)
-	f.p.Add(and(ellipseS(cx, cy, rx, ry), hairline), m, o)
+	f.p.Add(All(Ellipse(cx, cy, rx, ry), hairline), m, o)
 	if h.SideY > 18 {
 		f.sideLocks(h, cx)
 	}
@@ -162,10 +162,10 @@ func (f figure) sideLocks(h HairSpec, cx float64) {
 		if s > 0 {
 			bottom += h.Asym
 		}
-		root, ctrl, tip := vec{cx - 10*s, 9}, vec{cx - 13.5*s, 16}, vec{cx - 11.5*s, bottom}
-		f.p.Add(lockS(root, ctrl, tip, 6+h.Vol), f.a.Hair, hairOpt())
+		root, ctrl, tip := Vec{cx - 10*s, 9}, Vec{cx - 13.5*s, 16}, Vec{cx - 11.5*s, bottom}
+		f.p.Add(Lock(root, ctrl, tip, 6+h.Vol), f.a.Hair, hairOpt())
 		if bottom > 24 {
-			f.p.Add(lockS(vec{cx - 8*s, 10}, vec{cx - 10*s, 18}, vec{cx - 9*s, bottom - 2}, 5), f.a.Hair, hairOpt())
+			f.p.Add(Lock(Vec{cx - 8*s, 10}, Vec{cx - 10*s, 18}, Vec{cx - 9*s, bottom - 2}, 5), f.a.Hair, hairOpt())
 		}
 	}
 }
@@ -186,10 +186,10 @@ func (f figure) curtains(h HairSpec) {
 			if i%2 == 1 {
 				sign = -1
 			}
-			root := vec{frameCX - l.rx*s, l.ry}
-			ctrl := vec{frameCX - (l.cx+wave*sign)*s, (l.ry + l.ty) / 2}
-			tip := vec{frameCX - (l.tx-wave*sign*0.5)*s, l.ty}
-			f.p.Add(lockS(root, ctrl, tip, l.w), f.a.Hair, hairOpt())
+			root := Vec{frameCX - l.rx*s, l.ry}
+			ctrl := Vec{frameCX - (l.cx+wave*sign)*s, (l.ry + l.ty) / 2}
+			tip := Vec{frameCX - (l.tx-wave*sign*0.5)*s, l.ty}
+			f.p.Add(Lock(root, ctrl, tip, l.w), f.a.Hair, hairOpt())
 		}
 	}
 }
@@ -201,17 +201,17 @@ func (f figure) quiffAndSpikes(h HairSpec, cx, lean float64) {
 	}
 	if h.Quiff > 0 {
 		top := 7 - h.Quiff*0.4
-		f.p.Add(and(ellipseS(cx+1.5+lean, top, 10, 3+h.Quiff*0.6), above(12)), m, hairOpt())
+		f.p.Add(All(Ellipse(cx+1.5+lean, top, 10, 3+h.Quiff*0.6), Above(12)), m, hairOpt())
 		for i := -2; i <= 2; i++ {
 			x := cx + float64(i)*3.5 + lean
-			f.p.Add(lockS(vec{x - 1, 11}, vec{x, top - 1}, vec{x + 3 + lean, top - h.Quiff*0.3}, 4.5), m, hairOpt())
+			f.p.Add(Lock(Vec{x - 1, 11}, Vec{x, top - 1}, Vec{x + 3 + lean, top - h.Quiff*0.3}, 4.5), m, hairOpt())
 		}
 	}
 	for i := 0; i < h.Spikes; i++ {
 		t := float64(i)/math.Max(1, float64(h.Spikes-1)) - 0.5
 		x := cx + t*18 + lean
 		tipY := 2.5 - h.Top - (0.5-math.Abs(t))*2
-		f.p.Add(lockS(vec{x, 9}, vec{x + 0.5, 5}, vec{x + 1.5 + t*3, tipY}, 4.5), m, hairOpt())
+		f.p.Add(Lock(Vec{x, 9}, Vec{x + 0.5, 5}, Vec{x + 1.5 + t*3, tipY}, 4.5), m, hairOpt())
 	}
 }
 
@@ -220,8 +220,8 @@ func (f figure) fringe(h HairSpec, cx float64) {
 	m := f.a.Hair
 	if h.PartC {
 		for _, s := range []float64{-1, 1} {
-			f.p.Add(lockS(vec{cx + 0.5*s, 5}, vec{cx + 7*s, 6.5}, vec{cx + 11*s, 19}, 8), m, hairOpt())
-			f.p.Add(lockS(vec{cx + 1*s, 6}, vec{cx + 5*s, 8}, vec{cx + 9*s, 13}, 4), m, hairOpt())
+			f.p.Add(Lock(Vec{cx + 0.5*s, 5}, Vec{cx + 7*s, 6.5}, Vec{cx + 11*s, 19}, 8), m, hairOpt())
+			f.p.Add(Lock(Vec{cx + 1*s, 6}, Vec{cx + 5*s, 8}, Vec{cx + 9*s, 13}, 4), m, hairOpt())
 		}
 		return
 	}
@@ -248,10 +248,10 @@ func (f figure) fringe(h HairSpec, cx float64) {
 		if h.Wavy {
 			curl = 1.5 * float64(i%2*2-1)
 		}
-		root := vec{x - h.Sweep*0.3, 6}
-		ctrl := vec{x + h.Sweep*0.4, (6+tipY)/2 - 1}
-		tip := vec{x + h.Sweep + curl, tipY}
-		f.p.Add(lockS(root, ctrl, tip, span/float64(n)*1.8), m, hairOpt())
+		root := Vec{x - h.Sweep*0.3, 6}
+		ctrl := Vec{x + h.Sweep*0.4, (6+tipY)/2 - 1}
+		tip := Vec{x + h.Sweep + curl, tipY}
+		f.p.Add(Lock(root, ctrl, tip, span/float64(n)*1.8), m, hairOpt())
 	}
 }
 
@@ -261,33 +261,33 @@ func (f figure) hairBack(h HairSpec) {
 	rx, ry := 13.8+h.Vol, 14.5+h.Top/2+h.Vol/2
 	nape := math.Min(h.Nape, 30)
 	if h.Bald {
-		f.p.Add(and(ellipseS(cx, cy, rx, ry), below(15), above(27)), m, hairOpt())
+		f.p.Add(All(Ellipse(cx, cy, rx, ry), Below(15), Above(27)), m, hairOpt())
 		return
 	}
-	earGap := func(v vec) bool { return h.CoversEar() || v.Y < 18 || math.Abs(v.X-cx) < 11.2 }
+	earGap := func(v Vec) bool { return h.CoversEar() || v.Y < 18 || math.Abs(v.X-cx) < 11.2 }
 	o := hairOpt()
 	o.Shade, o.Tone = 2, f.capTone(cx, cy, rx, ry, h)
-	f.p.Add(and(ellipseS(cx, cy, rx, ry+1), above(nape+1), earGap), m, o)
+	f.p.Add(All(Ellipse(cx, cy, rx, ry+1), Above(nape+1), earGap), m, o)
 	for i := 0; i < 6; i++ {
 		t := (float64(i) + 0.5) / 6
 		x := cx - 11 + t*22
-		f.p.Add(and(lockS(vec{cx + (x-cx)*0.2, 6}, vec{x, 14}, vec{x + (x-cx)*0.1, nape}, 6.5), earGap), m, hairOpt())
+		f.p.Add(All(Lock(Vec{cx + (x-cx)*0.2, 6}, Vec{x, 14}, Vec{x + (x-cx)*0.1, nape}, 6.5), earGap), m, hairOpt())
 	}
 	if h.Long() {
-		f.p.Add(roundRectS(7, 16, 32, int(h.Nape), 5), m, Opt{Group: gHair, Shade: 2, Tone: f.lockLines(5)})
+		f.p.Add(RoundBox(7, 16, 32, int(h.Nape), 5), m, Opt{Group: gHair, Shade: 2, Tone: f.lockLines(5)})
 		for i := 0; i < 5; i++ {
 			x := 9.5 + float64(i)*5
-			f.p.Add(lockS(vec{x, 20}, vec{x + 1, h.Nape - 6}, vec{x, h.Nape + 1}, 5.5), m, hairOpt())
+			f.p.Add(Lock(Vec{x, 20}, Vec{x + 1, h.Nape - 6}, Vec{x, h.Nape + 1}, 5.5), m, hairOpt())
 		}
 	}
 	f.quiffAndSpikes(h, cx, 0)
 	switch h.Tail {
 	case "pony":
-		f.p.Add(lockS(vec{20, 13}, vec{22, 25}, vec{20, 40}, 8), m, hairOpt())
-		f.p.Add(roundRectS(18, 13, 21, 14, 0.8), f.a.Accent, Opt{Group: gHeadAcc})
+		f.p.Add(Lock(Vec{20, 13}, Vec{22, 25}, Vec{20, 40}, 8), m, hairOpt())
+		f.p.Add(RoundBox(18, 13, 21, 14, 0.8), f.a.Accent, Opt{Group: gHeadAcc})
 	case "bun":
-		f.p.Add(ellipseS(20, 5, 5, 4), m, hairOpt())
-		f.p.Add(roundRectS(17, 8, 22, 9, 0.8), f.a.Accent, Opt{Group: gHeadAcc})
+		f.p.Add(Ellipse(20, 5, 5, 4), m, hairOpt())
+		f.p.Add(RoundBox(17, 8, 22, 9, 0.8), f.a.Accent, Opt{Group: gHeadAcc})
 	}
 }
 
@@ -296,7 +296,7 @@ func (f figure) hairSide(h HairSpec) {
 	cx, cy := 19.0, 17.5-h.Top/2
 	rx, ry := 13.8+h.Vol, 14.5+h.Top/2+h.Vol/2
 	if h.Bald {
-		f.p.Add(and(ellipseS(cx, cy, rx, ry), below(15), leftOf(16), above(27)), m, hairOpt())
+		f.p.Add(All(Ellipse(cx, cy, rx, ry), Below(15), LeftOf(16), Above(27)), m, hairOpt())
 		return
 	}
 	nape := math.Min(h.Nape, 30)
@@ -304,7 +304,7 @@ func (f figure) hairSide(h HairSpec) {
 	if h.CoversEar() {
 		ear = nape
 	}
-	clip := func(v vec) bool {
+	clip := func(v Vec) bool {
 		switch {
 		case v.X >= 22:
 			return v.Y < 10.5
@@ -315,17 +315,17 @@ func (f figure) hairSide(h HairSpec) {
 	}
 	o := hairOpt()
 	o.Shade, o.Tone = 2, f.capTone(cx, cy, rx, ry, h)
-	f.p.Add(and(ellipseS(cx, cy, rx, ry), clip), m, o)
-	for i, l := range []struct{ r, c, t vec }{
-		{vec{20, 5}, vec{9, 9}, vec{8, nape - 1}},
-		{vec{21, 6}, vec{13, 12}, vec{12, nape}},
-		{vec{22, 8}, vec{16, 13}, vec{16.5, ear}},
+	f.p.Add(All(Ellipse(cx, cy, rx, ry), clip), m, o)
+	for i, l := range []struct{ r, c, t Vec }{
+		{Vec{20, 5}, Vec{9, 9}, Vec{8, nape - 1}},
+		{Vec{21, 6}, Vec{13, 12}, Vec{12, nape}},
+		{Vec{22, 8}, Vec{16, 13}, Vec{16.5, ear}},
 	} {
 		w := 7.0 - float64(i)
-		f.p.Add(and(lockS(l.r, l.c, l.t, w), clip), m, hairOpt())
+		f.p.Add(All(Lock(l.r, l.c, l.t, w), clip), m, hairOpt())
 	}
 	if h.Long() || h.CoversEar() {
-		f.p.Add(lockS(vec{19, 10}, vec{14.5, 20}, vec{16, math.Min(h.Nape, h.SideY+h.Asym)}, 7), m, hairOpt())
+		f.p.Add(Lock(Vec{19, 10}, Vec{14.5, 20}, Vec{16, math.Min(h.Nape, h.SideY+h.Asym)}, 7), m, hairOpt())
 	}
 	f.quiffAndSpikes(h, cx+1.5, 1.5)
 	f.fringeSide(h)
@@ -335,7 +335,7 @@ func (f figure) fringeSide(h HairSpec) {
 	m := f.a.Hair
 	switch {
 	case h.PartC:
-		f.p.Add(lockS(vec{21, 5}, vec{27, 8}, vec{31, 15}, 9), m, hairOpt())
+		f.p.Add(Lock(Vec{21, 5}, Vec{27, 8}, Vec{31, 15}, 9), m, hairOpt())
 		return
 	case h.Fringe == 0:
 		return
@@ -347,6 +347,6 @@ func (f figure) fringeSide(h HairSpec) {
 			tipY -= h.Choppy
 		}
 		tipX := math.Min(x+6+math.Max(h.Sweep, 0)*0.4, 32)
-		f.p.Add(lockS(vec{x, 5}, vec{x + 4, 7}, vec{tipX, tipY}, 7), m, hairOpt())
+		f.p.Add(Lock(Vec{x, 5}, Vec{x + 4, 7}, Vec{tipX, tipY}, 7), m, hairOpt())
 	}
 }

@@ -6,7 +6,7 @@ import (
 	"slices"
 )
 
-// Look is a character's identifying traits, which cmd/avatar assembles
+// Look is a character's identifying traits, which characters/avatar assembles
 // into pixel art from hand-made parts [spec 15.2, 16.2]. Every field is
 // optional in characters.json; a missing field takes DefaultLook's value.
 // The character's top-level "shirt" colour is the outfit's main colour.
@@ -38,7 +38,7 @@ type Look struct {
 // MaxAccessories keeps each character to a couple of signature items.
 const MaxAccessories = 3
 
-// Trait vocabularies. cmd/avatar has a part for every value.
+// Trait vocabularies. characters/avatar has a part for every value.
 var (
 	HairStyles = []string{
 		"short", "buzz", "crop_up", "fringe", "side_part", "pompadour", "mop",
@@ -54,7 +54,7 @@ var (
 	LegwearStyles = []string{"pants", "shorts", "skirt"}
 	Expressions   = []string{"neutral", "smile", "grin"}
 	Accessories   = []string{
-		"headphones", "earrings", "hoops", "watch", "lanyard", "scarf",
+		"headphones", "earrings", "hoops", "watch", "gold_watch", "lanyard", "scarf",
 		"fur_collar", "bag_strap", "hairclip", "necklace",
 	}
 )

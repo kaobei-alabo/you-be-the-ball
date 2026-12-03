@@ -84,8 +84,9 @@ type ResultView interface {
 
 // Game is a registered game: what it is, and how to run its matches.
 type Game struct {
-	Info game.Info
-	run  runner
+	Info   game.Info
+	run    runner
+	adjust game.Adjuster // the rules, when they link options; else nil
 }
 
 // runner starts matches of one game; it hides the game's own types.
@@ -98,13 +99,21 @@ type runner interface {
 // Realtime makes a Game of a real-time game's rules and screen.
 func Realtime[S any, I comparable, E any](info game.Info, rules game.RealtimeGame[S, I, E], screen func(Match) (RealtimeView[S, I, E], error)) Game {
 	info.Mode = game.Realtime
-	return Game{Info: info, run: realtimeRunner[S, I, E]{info, rules, screen}}
+	a, _ := rules.(game.Adjuster)
+	return Game{Info: info, run: realtimeRunner[S, I, E]{info, rules, screen}, adjust: a}
 }
 
 // Turn makes a Game of a turn-based game's rules and screen.
 func Turn(info game.Info, rules game.TurnGame, screen func(Match, TurnPlay) (TurnView, error)) Game {
 	info.Mode = game.Turn
-	return Game{Info: info, run: turnRunner{info, rules, screen}}
+	a, _ := rules.(game.Adjuster)
+	return Game{Info: info, run: turnRunner{info, rules, screen}, adjust: a}
+}
+
+// SetOption is o with option key moved to choice v and the others adjusted
+// to it, as the game's rules say when they are a game.Adjuster [spec Q17].
+func (g Game) SetOption(o game.Options, key string, v int) (game.Options, error) {
+	return g.Info.Set(o, key, v, g.adjust)
 }
 
 // TPS is how many frames a second the app must run while showing a match of

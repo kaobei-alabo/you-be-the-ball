@@ -22,15 +22,18 @@ package sheet
 import (
 	"fmt"
 	"image"
+
+	"github.com/kaobei-alabo/you-be-the-ball/characters/avatar"
 )
 
-// Frame sizes; internal/art asserts these equal art.CharW etc.
+// Frame sizes; internal/art asserts these equal art.CharW etc. A person's
+// and a dog's frames are the shared layer's.
 const (
-	CharW, CharH         = 40, 56
+	CharW, CharH         = avatar.FrameW, avatar.FrameH
 	BallW, BallH         = 20, 20 // curled into a dodgeball [spec 17.1]
-	DogW, DogH           = 48, 36
+	DogW, DogH           = avatar.DogW, avatar.DogH
 	HeroW, HeroH         = 104, 120
-	PortraitW, PortraitH = 40, 40
+	PortraitW, PortraitH = avatar.PortraitW, avatar.PortraitH
 	WalkFrames           = 3
 	DogFrames            = 4
 )

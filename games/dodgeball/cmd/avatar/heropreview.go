@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/kaobei-alabo/you-be-the-ball/characters/avatar"
 	"image"
 	"image/draw"
 	"math"
@@ -21,8 +22,8 @@ const (
 )
 
 var (
-	heroPreviewBG = rgb(0x14101e)
-	heroRingGold  = rgb(0xf8c840)
+	heroPreviewBG = avatar.RGB(0x14101e)
+	heroRingGold  = avatar.RGB(0xf8c840)
 )
 
 // writeHeroPreview shows the committed heroes on a dark background: each
@@ -70,7 +71,7 @@ func stackRows(rows [][]*image.RGBA) *image.RGBA {
 	for i, row := range rows {
 		x := heroPad
 		for _, img := range row {
-			Blit(out, img, x, y+heights[i]-img.Bounds().Dy())
+			avatar.Blit(out, img, x, y+heights[i]-img.Bounds().Dy())
 			x += img.Bounds().Dx() + heroPad
 		}
 		y += heights[i] + heroPad
@@ -100,7 +101,7 @@ func heroRingPanel(heroes []*image.RGBA) *image.RGBA {
 	x := (heroPanel - total) / 2
 	for _, h := range heroes {
 		b := h.Bounds()
-		Blit(img, h, x, (heroPanel-b.Dy())/2)
+		avatar.Blit(img, h, x, (heroPanel-b.Dy())/2)
 		x += b.Dx() + heroPairGap
 	}
 	return img

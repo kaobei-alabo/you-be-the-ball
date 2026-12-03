@@ -54,14 +54,15 @@ type State struct {
 // HeadCount is the number of seats (employees, not counting the boss).
 func (s State) HeadCount() int { return len(s.Slots) }
 
-// Difficulty is a named Rules preset; DiffCustom is anything else.
-type Difficulty int
+// Difficulty is a named Rules preset; DiffCustom is anything else. The
+// presets are the game's (sim).
+type Difficulty = sim.Difficulty
 
 const (
-	DiffEasy Difficulty = iota
-	DiffNormal
-	DiffHard
-	DiffCustom
+	DiffEasy   = sim.DiffEasy
+	DiffNormal = sim.DiffNormal
+	DiffHard   = sim.DiffHard
+	DiffCustom = sim.DiffCustom
 )
 
 // Errors returned by commands. Callers compare with errors.Is.
@@ -281,33 +282,8 @@ func Start(s State, by PlayerNo) (Match, error) {
 	return m, nil
 }
 
-// Preset returns the Rules of a named difficulty; DiffNormal is
-// sim.DefaultRules(). Easy/Hard values come from cmd/balance sweeps
-// [spec 18.3]. Preset(DiffCustom) returns DefaultRules().
-func Preset(d Difficulty) sim.Rules {
-	switch d {
-	case DiffEasy:
-		return easyRules
-	case DiffHard:
-		return hardRules
-	default:
-		return sim.DefaultRules()
-	}
-}
+// Preset returns the Rules of a named difficulty (sim.Preset).
+func Preset(d Difficulty) sim.Rules { return sim.Preset(d) }
 
-// DifficultyOf names r's preset, or DiffCustom if it matches none.
-func DifficultyOf(r sim.Rules) Difficulty {
-	for _, d := range []Difficulty{DiffEasy, DiffNormal, DiffHard} {
-		if r == Preset(d) {
-			return d
-		}
-	}
-	return DiffCustom
-}
-
-// Difficulty presets [spec 18.3], chosen with cmd/balance sweeps
-// (150 games, 13 employees): easy 66% inner wins, hard 17%.
-var (
-	easyRules = sim.Rules{BallSpeed: 5.0, BallSlowdown: 1.5}
-	hardRules = sim.Rules{BallSpeed: 8.0, BallSlowdown: 1.0}
-)
+// DifficultyOf names r's preset (sim.DifficultyOf).
+func DifficultyOf(r sim.Rules) Difficulty { return sim.DifficultyOf(r) }
