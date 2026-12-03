@@ -193,7 +193,10 @@ type dashView struct {
 	frame  int
 	shown  []int
 	events int
+	closed int // times Close was called
 }
+
+func (v *dashView) Close() { v.closed++ }
 
 func (v *dashView) Input(ui.Input) dashKeys {
 	v.frame++
@@ -276,9 +279,20 @@ func TestARealtimeMatchToTheEnd(t *testing.T) {
 	if gv.events == 0 || hv.events == 0 {
 		t.Fatal("events did not reach the screens")
 	}
+	if gv.closed != 0 {
+		t.Fatal("the view was closed while it showed the results")
+	}
 	_ = guest.Update(ui.Press(ui.Confirm))
 	if out, done := guest.Done(); !done || !out.Over || string(out.Result) != "2" {
 		t.Fatalf("guest outcome %+v, %v", out, done)
+	}
+	_ = guest.Close()
+	if gv.closed != 1 {
+		t.Errorf("the guest's view was closed %d times, want once when its match was over", gv.closed)
+	}
+	_ = host.Close()
+	if hv.closed != 1 {
+		t.Errorf("the host's view was closed %d times, want once", hv.closed)
 	}
 }
 

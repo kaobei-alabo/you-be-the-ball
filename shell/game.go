@@ -76,6 +76,13 @@ type Menu interface {
 	MenuItems() []MenuItem
 }
 
+// Closer is optional for a view: Close is called once, when the match is
+// over for this player (it ended, they left it, or the host was lost), to
+// stop what the view started, such as its music.
+type Closer interface {
+	Close()
+}
+
 // ResultView is optional for a view: it draws the end of the match from the
 // game's result. Without it the app shows its own.
 type ResultView interface {

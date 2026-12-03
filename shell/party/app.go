@@ -142,6 +142,10 @@ func (a *App) Step(in ui.Input) error {
 }
 
 // Draw implements ebiten.Game.
+// noticeY is where a notice shows: just over the key hints, clear of every
+// screen's panels.
+const noticeY = ui.ScreenH - 42
+
 func (a *App) Draw(dst *ebiten.Image) {
 	if a.match != nil && a.match.scene != nil {
 		a.match.scene.Draw(dst)
@@ -150,7 +154,7 @@ func (a *App) Draw(dst *ebiten.Image) {
 		a.screen.draw(a, dst)
 	}
 	if a.noticeLeft > 0 && a.notice != "" {
-		ui.Text(dst, a.notice, ui.ScreenW/2, ui.ScreenH-52, ui.Style{Color: ui.ColGold, Align: ui.AlignCenter, Shadow: true})
+		ui.Text(dst, a.notice, ui.ScreenW/2, noticeY, ui.Style{Color: ui.ColGold, Align: ui.AlignCenter, Shadow: true})
 	}
 	if a.membersShown() {
 		drawMembers(a, dst)

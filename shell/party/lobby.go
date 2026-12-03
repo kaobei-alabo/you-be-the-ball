@@ -24,8 +24,8 @@ import (
 // invite, leave). One cursor runs down 這局 and on into 房間.
 const (
 	headerY   = 12
-	colsTop   = 232
-	colsBot   = 400
+	colsTop   = 212
+	colsBot   = 388
 	colLeftX  = 16
 	colRightX = 392
 	colW      = 360
@@ -467,7 +467,7 @@ func (l *lobbyScreen) draw(a *App, dst *ebiten.Image) {
 	drawStage(a, dst, s, l)
 	l.drawColumns(a, dst, s)
 	if m := mine(s, a); m.Want != "" && a.noticeLeft == 0 {
-		ui.Text(dst, fmt.Sprintf(SwappedFmt, charName(a, m.Want), charName(a, m.Char)), ui.ScreenW/2, colsBot+6, ui.Style{Color: ui.ColDim, Align: ui.AlignCenter})
+		ui.Text(dst, fmt.Sprintf(SwappedFmt, charName(a, m.Want), charName(a, m.Char)), ui.ScreenW/2, noticeY, ui.Style{Color: ui.ColDim, Align: ui.AlignCenter})
 	}
 	if l.mode == modeChar {
 		l.drawPicker(a, dst, s)
