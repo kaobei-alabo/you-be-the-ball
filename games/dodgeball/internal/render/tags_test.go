@@ -3,8 +3,6 @@ package render
 import (
 	"testing"
 
-	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/lobby"
-	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/scene"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/sim"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/ui"
 )
@@ -38,25 +36,5 @@ func TestRosterTag(t *testing.T) {
 		if got := rosterTag(s, tt.tags, tt.id); got != tt.want {
 			t.Errorf("rosterTag(%d) = %q, want %q", tt.id, got, tt.want)
 		}
-	}
-}
-
-func TestMyPlayerAndReadyLabel(t *testing.T) {
-	if (View{}).myPlayer() != lobby.Host {
-		t.Error("MyPlayer 0 means the host")
-	}
-	st := lobby.State{Slots: []lobby.Slot{{Player: lobby.Host}, {Player: 2, Ready: true}, {Player: 3}}}
-	if readyLabel(st, 2) != ui.LobbyUnready || readyLabel(st, 3) != ui.LobbyReady {
-		t.Error("ready button should read 取消準備 once ready")
-	}
-}
-
-func TestLANLines(t *testing.T) {
-	if got := lanLines(0); len(got) != 4 || got[1].item != -1 || got[2].item != scene.LANItemIP(0) {
-		t.Errorf("empty list rows %+v", got)
-	}
-	got := lanLines(2)
-	if len(got) != 5 || got[2].room != 1 || got[4].item != scene.LANItemBack(2) {
-		t.Errorf("two-room rows %+v", got)
 	}
 }

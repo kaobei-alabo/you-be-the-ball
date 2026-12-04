@@ -71,7 +71,7 @@ func TestPlayersAreLabelledBySeat(t *testing.T) {
 	if !slices.Equal(got, []string{"P1", "P2"}) {
 		t.Errorf("labels %v, want [P1 P2]", got)
 	}
-	if f := v.frame(0); f.Me != 1 {
+	if f := v.frame(false); f.Me != 1 {
 		t.Errorf("me = actor %d, want seat 1's", f.Me)
 	}
 }

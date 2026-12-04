@@ -5,7 +5,6 @@ import (
 
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/art"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/audio"
-	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/scene"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/sim"
 )
 
@@ -103,26 +102,6 @@ func TestSoundFor(t *testing.T) {
 				t.Errorf("got %v,%v want %v,%v", got, ok, tt.want, tt.ok)
 			}
 		})
-	}
-}
-
-func TestCueSound(t *testing.T) {
-	tests := []struct {
-		c    scene.Cue
-		want audio.Sound
-		ok   bool
-	}{
-		{scene.CueNone, 0, false},
-		{scene.CueMove, audio.SoundMenuMove, true},
-		{scene.CueOK, audio.SoundMenuOK, true},
-		{scene.CueBack, audio.SoundMenuBack, true},
-		{scene.CuePause, audio.SoundPause, true},
-	}
-	for _, tt := range tests {
-		got, ok := CueSound(tt.c)
-		if ok != tt.ok || (ok && got != tt.want) {
-			t.Errorf("CueSound(%v) = %v,%v", tt.c, got, ok)
-		}
 	}
 }
 

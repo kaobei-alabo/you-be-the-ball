@@ -97,14 +97,6 @@ func overlay(dst *ebiten.Image, opacity float64) {
 	fillRect(dst, 0, 0, sim.ScreenW, sim.ScreenH, color.NRGBA{0, 0, 0, a})
 }
 
-// drawShadowedLeft paints s with its top-left at (x, y) over a 1 px shadow.
-func drawShadowedLeft(dst *ebiten.Image, face text.Face, s string, x, y float64, st textStyle) {
-	shadow := st
-	shadow.col = colShadow
-	drawText(dst, face, s, x+st.scale, y+st.scale, shadow)
-	drawText(dst, face, s, x, y, st)
-}
-
 // overlayColor tints the whole screen with c at the given opacity (0..1).
 func overlayColor(dst *ebiten.Image, c color.NRGBA, opacity float64) {
 	if opacity <= 0 {

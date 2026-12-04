@@ -10,7 +10,6 @@ import (
 
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/art"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/audio"
-	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/scene"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/sim"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/ui"
 )
@@ -80,23 +79,6 @@ func SoundFor(ev sim.Event) (audio.Sound, bool) {
 			return audio.SoundWin, true
 		}
 		return audio.SoundLose, true
-	}
-	return 0, false
-}
-
-// CueSound maps a menu cue to its sound.
-func CueSound(c scene.Cue) (audio.Sound, bool) {
-	switch c {
-	case scene.CueMove:
-		return audio.SoundMenuMove, true
-	case scene.CueOK:
-		return audio.SoundMenuOK, true
-	case scene.CueBack:
-		return audio.SoundMenuBack, true
-	case scene.CuePause:
-		return audio.SoundPause, true
-	case scene.CueVolume:
-		return audio.SoundMenuMove, true
 	}
 	return 0, false
 }

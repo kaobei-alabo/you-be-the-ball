@@ -3,8 +3,6 @@ package view
 import (
 	"math"
 
-	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/audio"
-	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/scene"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/sim"
 )
 
@@ -101,17 +99,6 @@ func CineFrameAt(p float64) CineFrame {
 // (settled). Letters drop in one after another.
 func (f CineFrame) LetterAt(i int) float64 {
 	return clamp01((f.q - CineTitleStart - float64(i)*cineLetterGap) / cineLetterLen)
-}
-
-// ThemeFor is the background music of a scene [spec 15.6]. Pause keeps the
-// match theme playing, and so does a guest's menu (the match runs on).
-func ThemeFor(s scene.Scene) audio.Theme {
-	switch s {
-	case scene.ScenePlay, scene.ScenePause, scene.SceneGuestMenu:
-		return audio.ThemeMatch
-	default:
-		return audio.ThemeMenu
-	}
 }
 
 func clamp01(v float64) float64 { return math.Max(0, math.Min(1, v)) }
