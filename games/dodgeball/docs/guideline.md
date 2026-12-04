@@ -50,6 +50,8 @@
 
 ## 5. 專案結構（以方案 A 為例）
 
+> 早期構想。現在的結構見 README 的 Dodgeball game 一節：躲避球從 party app 進入，沒有自己的 `cmd/dodgeball`。
+
 ```text
 cmd/dodgeball/            # 進入點：只負責組裝，不放邏輯
 internal/
