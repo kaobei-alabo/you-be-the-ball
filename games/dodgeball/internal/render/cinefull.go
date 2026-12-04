@@ -110,7 +110,7 @@ func (r *Renderer) heroImage(dog int) *ebiten.Image {
 
 // drawCineFull paints the full-screen part: darkness, rays, ring, hero and
 // title. f.Dark is also applied during the carry part by the caller.
-func (r *Renderer) drawCineFull(dst *ebiten.Image, f view.CineFrame, hit sim.HitInfo, paused bool) {
+func (r *Renderer) drawCineFull(dst *ebiten.Image, f view.CineFrame, hit sim.HitInfo) {
 	if f.RayAlpha > 0 {
 		r.drawRays(dst, f)
 	}
@@ -120,7 +120,7 @@ func (r *Renderer) drawCineFull(dst *ebiten.Image, f view.CineFrame, hit sim.Hit
 	if f.HeroAlpha > 0 {
 		r.drawHeroes(dst, f)
 	}
-	if f.TitleAlpha > 0 && !paused {
+	if f.TitleAlpha > 0 {
 		r.drawCineTitle(dst, f, r.Chars[hit.Victim].NameZH)
 	}
 }

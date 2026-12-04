@@ -2,7 +2,6 @@ package audio
 
 import (
 	"fmt"
-	"math"
 	"sync"
 	"time"
 
@@ -67,7 +66,6 @@ type musicEngine struct {
 
 	mu      sync.Mutex
 	wanted  Theme
-	user    float64 // user music volume 0..1
 	applied float64 // the gain last set on pl
 }
 
@@ -75,7 +73,7 @@ type musicEngine struct {
 // both themes in background goroutines so New returns immediately.
 func newMusicEngine(c *ebaudio.Context) *musicEngine {
 	frames := int(crossfade.Seconds() * synth.SampleRate)
-	e := &musicEngine{mixer: music.NewMixer(frames), user: 1}
+	e := &musicEngine{mixer: music.NewMixer(frames)}
 	pl, err := c.NewPlayer(e.mixer)
 	if err == nil {
 		e.pl = pl
@@ -134,9 +132,8 @@ func (p *Player) PlayMusic(t Theme) {
 	p.mus.follow()
 }
 
-// gain is the music's: the master gain, this game's music volume and the
-// app's. Called with mu held, or before the engine is shared.
-func (e *musicEngine) gain() float64 { return gain(musicVolume, e.user*sound.Music()) }
+// gain is the music's: the master gain times the app's music volume. Called with mu held, or before the engine is shared.
+func (e *musicEngine) gain() float64 { return gain(musicVolume, sound.Music()) }
 
 // follow sets the gain again if the app's music volume changed.
 func (e *musicEngine) follow() {
@@ -146,27 +143,6 @@ func (e *musicEngine) follow() {
 	e.applied = g
 	e.mu.Unlock()
 	if changed && e.pl != nil {
-		e.pl.SetVolume(g)
-	}
-}
-
-// SetMusicVolume sets the user music volume (0..1) on top of the master
-// music gain. It takes effect immediately, also while music plays, and is
-// safe to call concurrently.
-func (p *Player) SetMusicVolume(v float64) {
-	if p == nil || p.mus == nil {
-		return
-	}
-	p.mus.setUserVolume(v)
-}
-
-func (e *musicEngine) setUserVolume(v float64) {
-	e.mu.Lock()
-	e.user = math.Max(0, math.Min(1, v))
-	g := e.gain()
-	e.applied = g
-	e.mu.Unlock()
-	if e.pl != nil {
 		e.pl.SetVolume(g)
 	}
 }

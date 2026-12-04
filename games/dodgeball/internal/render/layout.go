@@ -9,7 +9,6 @@ const (
 	textBody       = 1.0 // body text, roster names, settings rows
 	textHeading    = 2.0 // headings, menu items, the cinematic title
 	textBigNumber  = 4.0 // countdown digits, GO
-	textGameTitle  = 4.0 // the title screen's game name
 	textResultHead = 2.0 // results headline
 )
 

@@ -16,7 +16,6 @@ import (
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/render"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/roster"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/rules"
-	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/scene"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/sim"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/ui"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/view"
@@ -99,9 +98,9 @@ func (v *View) Update(s rules.View, evs []rules.Event) {
 			v.res.Sound.Play(snd)
 		}
 	}
-	theme := view.ThemeFor(scene.ScenePlay)
+	theme := audio.ThemeMatch
 	if s.State.Phase == sim.PhaseOver {
-		theme = view.ThemeFor(scene.SceneResults)
+		theme = audio.ThemeMenu
 	}
 	v.res.Sound.PlayMusic(theme)
 }
@@ -116,7 +115,7 @@ func (v *View) Draw(dst *ebiten.Image) {
 		dst.DrawImage(v.res.Art.Court, nil) // until the host's first picture
 		return
 	}
-	v.rnd.Draw(dst, v.frame(scene.ScenePlay))
+	v.rnd.Draw(dst, v.frame(false))
 }
 
 // DrawResult implements shell.ResultView: the results over the last picture.
@@ -124,18 +123,18 @@ func (v *View) DrawResult(dst *ebiten.Image, _ []byte) {
 	if v.rnd == nil {
 		return
 	}
-	f := v.frame(scene.SceneResults)
+	f := v.frame(true)
 	f.ResultsHint = ui.ResultsLeave
 	v.rnd.Draw(dst, f)
 }
 
-func (v *View) frame(sc scene.Scene) render.View {
+func (v *View) frame(results bool) render.View {
 	return render.View{
-		Flow:  scene.Flow{Scene: sc},
-		State: v.shown.State,
-		Fx:    v.fx,
-		Me:    sim.ActorID(v.m.Me),
-		Tags:  v.tags(),
+		Results: results,
+		State:   v.shown.State,
+		Fx:      v.fx,
+		Me:      sim.ActorID(v.m.Me),
+		Tags:    v.tags(),
 	}
 }
 

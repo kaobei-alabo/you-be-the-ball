@@ -4,10 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/audio"
-	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/scene"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/sim"
-	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/ui"
 )
 
 func TestFullEndWithinTimeline(t *testing.T) {
@@ -126,47 +123,6 @@ func TestCarryProgress(t *testing.T) {
 	}
 }
 
-func TestThemeFor(t *testing.T) {
-	tests := []struct {
-		sc   scene.Scene
-		want audio.Theme
-	}{
-		{scene.SceneTitle, audio.ThemeMenu},
-		{scene.SceneSettings, audio.ThemeMenu},
-		{scene.SceneResults, audio.ThemeMenu},
-		{scene.ScenePlay, audio.ThemeMatch},
-		{scene.ScenePause, audio.ThemeMatch}, // music keeps playing under the pause menu
-		{scene.SceneGuestMenu, audio.ThemeMatch},
-		{scene.SceneLAN, audio.ThemeMenu},
-	}
-	for _, tt := range tests {
-		if got := ThemeFor(tt.sc); got != tt.want {
-			t.Errorf("ThemeFor(%v) = %v, want %v", tt.sc, got, tt.want)
-		}
-	}
-}
-
-func TestSettingsPagesFit(t *testing.T) {
-	m := func(s string) float64 { return EstimateWidth(s, 12) }
-	if len(ui.SettingsPages) < 2 {
-		t.Fatal("expected several pages")
-	}
-	for _, p := range ui.SettingsPages {
-		lines := SettingsLines(p, m)
-		if len(lines) == 0 || len(lines) > SettingsMaxLines {
-			t.Errorf("page %q: %d lines, want 1..%d", p.Title, len(lines), SettingsMaxLines)
-		}
-		for _, l := range lines {
-			if w := m(l.Text); w > SettingsTextW-SettingsBulletW {
-				t.Errorf("page %q line %q is %v px wide", p.Title, l.Text, w)
-			}
-		}
-		if SettingsTopY+float64(len(lines))*SettingsLineH > SettingsFooterY {
-			t.Errorf("page %q runs into the footer", p.Title)
-		}
-	}
-}
-
 func TestPairLayout(t *testing.T) {
 	tests := []struct {
 		name               string
@@ -195,23 +151,7 @@ func TestPairLayout(t *testing.T) {
 	}
 }
 
-func TestSettingsRowsAndResultsColumns(t *testing.T) {
-	ys := SettingsRowYs(4)
-	if len(ys) != 4 {
-		t.Fatalf("rows = %d", len(ys))
-	}
-	for i := 1; i < len(ys); i++ {
-		if ys[i]-ys[i-1] < FontPx {
-			t.Errorf("rows %d and %d overlap", i-1, i)
-		}
-	}
-	if last := ys[3] + FontPx; last > SettingsFooterY {
-		t.Errorf("last row bottom %v runs into the footer %v", last, SettingsFooterY)
-	}
-	if SettingsLabelX >= SettingsBarX {
-		t.Error("label column must precede the bar column")
-	}
-
+func TestResultsColumns(t *testing.T) {
 	w := ResultsColW()
 	if w <= 0 {
 		t.Fatalf("column width %v", w)
@@ -227,7 +167,7 @@ func TestSettingsRowsAndResultsColumns(t *testing.T) {
 	if prevRight > sim.ScreenW-ResultsMarginX {
 		t.Errorf("columns end at %v, beyond the right margin", prevRight)
 	}
-	if bottom := ResultsRowY + ResultsMaxRows*ResultsPitch; bottom > ResultsButtonY {
+	if bottom := ResultsRowY + ResultsMaxRows*ResultsPitch; bottom > ResultsHintY {
 		t.Errorf("results rows reach %v, too low", bottom)
 	}
 }

@@ -18,10 +18,12 @@ import (
 	"github.com/kaobei-alabo/you-be-the-ball/framework/game"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/ai"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/control"
-	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/lobby"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/roster"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/sim"
 )
+
+// minPlayers is the smallest match: two employees, the boss aside.
+const minPlayers = 2
 
 // castSize is how many characters players pick from; a match has a seat
 // for each at most.
@@ -32,7 +34,7 @@ var Info = game.Info{
 	ID:         "dodgeball",
 	Name:       "躲避球",
 	Version:    "1",
-	MinPlayers: lobby.MinPlayers,
+	MinPlayers: minPlayers,
 	MaxPlayers: castSize,
 	Bots:       true,
 	Mode:       game.Realtime,

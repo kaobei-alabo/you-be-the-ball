@@ -58,11 +58,11 @@ func (r *Renderer) drawCinematic(dst *ebiten.Image, v View) {
 	f := view.CineFrameAt(p)
 	overlayColor(dst, colCineDark, f.Dark)
 	if f.Full {
-		r.drawCineFull(dst, f, s.LastHit, v.Paused)
+		r.drawCineFull(dst, f, s.LastHit)
 	} else {
 		r.drawCarry(dst, v, p)
 	}
-	if v.Fx.Skippable && !v.Paused {
+	if v.Fx.Skippable {
 		r.drawSkipHint(dst, f.Full)
 	}
 }

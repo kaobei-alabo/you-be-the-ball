@@ -1,7 +1,6 @@
 package render
 
 import (
-	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/lobby"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/sim"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/ui"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/view"
@@ -22,14 +21,6 @@ func (v View) me() sim.ActorID {
 		return v.Me
 	}
 	return v.State.P1
-}
-
-// myPlayer is the local player's lobby seat number.
-func (v View) myPlayer() lobby.PlayerNo {
-	if v.MyPlayer == 0 {
-		return lobby.Host
-	}
-	return v.MyPlayer
 }
 
 // tagFor finds id's head label.
