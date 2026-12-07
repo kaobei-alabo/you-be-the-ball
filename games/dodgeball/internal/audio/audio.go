@@ -1,6 +1,7 @@
 // Package audio plays the game's sound effects [spec 11]. Effects are
-// synthesised in Go from parameters ported from pokesurvivor
-// (PolyForm Noncommercial — see CREDITS.md); there are no audio files.
+// synthesised in Go (shell/sound/synth) from parameters ported from
+// pokesurvivor (PolyForm Noncommercial — see CREDITS.md); there are no
+// audio files. The music is the app's (shell/sound.PlayMusic).
 package audio
 
 import (
@@ -11,8 +12,8 @@ import (
 
 	ebaudio "github.com/hajimehoshi/ebiten/v2/audio"
 
-	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/audio/synth"
 	"github.com/kaobei-alabo/you-be-the-ball/shell/sound"
+	"github.com/kaobei-alabo/you-be-the-ball/shell/sound/synth"
 )
 
 // Sound names a sound effect. The comment gives the pokesurvivor effect it
@@ -88,7 +89,6 @@ type Player struct {
 	bufs [soundCount][]byte
 	mu   sync.Mutex
 	lim  *limiter
-	mus  *musicEngine
 }
 
 // New creates the audio player and pre-renders every sound. It plays
@@ -98,7 +98,7 @@ func New() (*Player, error) {
 	if c.SampleRate() != synth.SampleRate {
 		return nil, fmt.Errorf("audio: context sample rate %d, want %d", c.SampleRate(), synth.SampleRate)
 	}
-	p := &Player{ctx: c, bufs: renderAll(), lim: newLimiter(minGap), mus: newMusicEngine(c)}
+	p := &Player{ctx: c, bufs: renderAll(), lim: newLimiter(minGap)}
 	for s := Sound(0); s < soundCount; s++ {
 		if len(p.bufs[s]) == 0 {
 			return nil, fmt.Errorf("audio: no samples rendered for sound %d", s)
@@ -123,17 +123,6 @@ func (p *Player) Play(s Sound) {
 	pl.SetVolume(gain(masterVolume, sound.SFX()))
 	pl.Play()
 }
-
-// Theme names a background music track [spec 11]. Tracks are sequenced and
-// synthesised in Go, ported from pokesurvivor's music engine.
-type Theme int
-
-const (
-	ThemeNone  Theme = iota // silence
-	ThemeMenu               // the results
-	ThemeMatch              // during a match
-	themeCount
-)
 
 // gain is a master gain scaled by the app's volume, clamped into 0..1.
 func gain(master, user float64) float64 {

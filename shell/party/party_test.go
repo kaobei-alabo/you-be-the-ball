@@ -15,6 +15,8 @@ import (
 	"github.com/kaobei-alabo/you-be-the-ball/games/counter"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball"
 	"github.com/kaobei-alabo/you-be-the-ball/shell"
+	"github.com/kaobei-alabo/you-be-the-ball/shell/sound"
+	"github.com/kaobei-alabo/you-be-the-ball/shell/sound/music"
 	"github.com/kaobei-alabo/you-be-the-ball/shell/ui"
 )
 
@@ -826,5 +828,57 @@ func TestDodgeballInTheApp(t *testing.T) {
 				t.Errorf("%s shows %s playing", a.settings.Name, m.Name)
 			}
 		}
+	}
+}
+
+// The app plays music.Village on every screen but a match's; in a match
+// the game's own plays [spec Q18]. The music is one for the program, so
+// these tests run one app, or apps that are all in the same place.
+func TestTheRoomHasMusicAndTheMatchItsOwn(t *testing.T) {
+	a := newApp(t, nil)
+	typeName(t, a, "Solo")
+	step(t, a, ui.Input{})
+	if got := sound.Song(); got != music.Village {
+		t.Errorf("home plays %q, want %q", got, music.Village)
+	}
+	choose(t, a, HomeCreate)
+	step(t, a, ui.Input{})
+	if got := sound.Song(); got != music.Village {
+		t.Errorf("the room plays %q, want %q", got, music.Village)
+	}
+
+	ball, _ := shell.Lookup("dodgeball")
+	chooseGame(t, a, ball.Info)
+	moveTo(t, a, LobbyBots)
+	step(t, a, ui.Press(ui.Right))
+	run(t, 2*time.Second, "a computer seat", func() bool { return a.room.State().Bots == 1 }, a)
+	choose(t, a, LobbyStart)
+	run(t, 5*time.Second, "dodgeball's music in its match", func() bool {
+		return a.match != nil && a.match.scene != nil && sound.Song() == music.Forest
+	}, a)
+
+	leaveMatch(t, a)
+	run(t, 3*time.Second, "the room's music back in the room", func() bool {
+		_, inLobby := a.screen.(*lobbyScreen)
+		return inLobby && a.match == nil && sound.Song() == music.Village
+	}, a)
+}
+
+func TestAGameWithoutMusicPlaysInQuiet(t *testing.T) {
+	apps := party(t, "Host", "Bea")
+	host := apps[0]
+	chooseGame(t, host, stillInfo)
+	choose(t, host, LobbyStart)
+	run(t, 5*time.Second, "both play", func() bool {
+		for _, a := range apps {
+			if a.match == nil || a.match.scene == nil {
+				return false
+			}
+		}
+		return true
+	}, apps...)
+	steady(t, 200*time.Millisecond, apps...)
+	if got := sound.Song(); got != "" {
+		t.Errorf("a match of a game with no music plays %q", got)
 	}
 }

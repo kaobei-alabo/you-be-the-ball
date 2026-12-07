@@ -1,12 +1,13 @@
-// Package synth renders the game's sound effects to float32 PCM. It has no
-// ebiten dependency, so it is fully testable.
+// Package synth renders sound effects to float32 PCM, and is the music's
+// instruments' building blocks. It has no ebiten dependency, so it is
+// fully testable.
 //
 // LICENCE NOTICE: the sound recipes (waveforms, frequencies, durations,
 // volumes, envelopes) in recipes.go are ported from pokesurvivor's
 // js/core/audio.js, Copyright 2026 JPTER78
 // (https://github.com/JPTER78/pokesurvivor), licensed under the PolyForm
-// Noncommercial License 1.0.0. This game must therefore stay non-commercial.
-// See CREDITS.md.
+// Noncommercial License 1.0.0. The app and its games must therefore stay
+// non-commercial. See shell/sound/CREDITS.md.
 package synth
 
 import (

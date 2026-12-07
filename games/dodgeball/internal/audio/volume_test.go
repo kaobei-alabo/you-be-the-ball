@@ -18,7 +18,6 @@ func TestGain(t *testing.T) {
 		{"mute", 0.8, 0, 0},
 		{"below zero clamps", 0.8, -1, 0},
 		{"above one clamps", 0.8, 3, 0.8},
-		{"music master", musicVolume, 0.7, musicVolume * 0.7},
 	}
 	for _, tt := range tests {
 		if got := gain(tt.master, tt.user); math.Abs(got-tt.want) > 1e-12 {
@@ -37,21 +36,5 @@ func TestItPlaysThroughTheAppsOutput(t *testing.T) {
 	}
 	if p.ctx != app {
 		t.Error("dodgeball has an audio context of its own")
-	}
-}
-
-// TestTheAppsVolumesApply: the player sets the volumes once, in the app.
-func TestTheAppsVolumesApply(t *testing.T) {
-	defer sound.SetVolumes(1, 1)
-	sound.SetVolumes(0.5, 0.25)
-	e := &musicEngine{}
-	e.follow()
-	if want := gain(musicVolume, 0.5); math.Abs(e.applied-want) > 1e-12 {
-		t.Errorf("music gain %v, want %v (the app's)", e.applied, want)
-	}
-	sound.SetVolumes(0, 0.25)
-	e.follow()
-	if e.applied != 0 {
-		t.Errorf("music gain %v with the app's music off, want 0", e.applied)
 	}
 }

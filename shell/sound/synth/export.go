@@ -3,7 +3,7 @@ package synth
 import "math"
 
 // Exported building blocks reused by the music engine
-// (internal/audio/music).
+// (shell/sound/music).
 
 // WaveAt evaluates a unit oscillator of shape w at phase p in [0, 1).
 func WaveAt(w Wave, p float64) float64 { return waveAt(w, p) }
