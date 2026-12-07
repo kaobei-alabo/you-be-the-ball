@@ -182,7 +182,9 @@ ui.Text(dst, "輪到你了", ui.ScreenW/2, 40, ui.Style{Face: ui.Title(), Color:
 ui.Panel(dst, image.Rect(24, 80, 360, 400))
 ```
 
-音效：一個程式只能有一個音訊輸出，音量是 app 的設定。遊戲的聲音放在遊戲自己的套件裡，用 `sound.Context()` 播放，音量乘上 `sound.SFX()` 或 `sound.Music()`（`shell/sound`）。
+音效：一個程式只能有一個音訊輸出，音量是 app 的設定。遊戲的音效放在遊戲自己的套件裡，用 `sound.Context()` 播放，音量乘上 `sound.SFX()`（`shell/sound`）。
+
+音樂：整個程式同時只放一首，由 `sound.PlayMusic(曲名)` 切換（淡入淡出；傳 `""` 是停止；每個畫面都呼叫也沒關係）。app 在自己的畫面放 `music.Village`；一進比賽 app 就停掉自己的曲子，讓遊戲在畫面的 `Update` 裡放自己要的，不放就是安靜。曲子在 `shell/sound/music`，授權是 PolyForm Noncommercial，見 `shell/sound/CREDITS.md`。
 
 畫面大小固定是 `ui.ScreenW`×`ui.ScreenH`（768×432），視窗會等比例放大。
 

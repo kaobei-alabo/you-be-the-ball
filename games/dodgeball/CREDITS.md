@@ -23,22 +23,10 @@
 
 ## Audio
 
-All sound effects are synthesised at run time in Go (`internal/audio/synth`);
-there are no audio files. The sound recipes (waveforms, frequencies, durations,
-volumes and envelopes) are ported from the sound-effect code of
-[pokesurvivor](https://github.com/JPTER78/pokesurvivor) (`js/core/audio.js`).
-
-The background music is also generated at run time, by a Go port of
-pokesurvivor's music engine (`internal/audio/music`): the song data
-(chords, melodies, patterns and drums of the "village" menu theme and the
-"forest" match theme, from `js/data/music.js`), the sequencer rules (swing,
-chord/pattern compilation) and the instrument designs (flute, bell, pluck,
-bass, pad, drums, from `js/core/audio.js`). Songs are rendered to PCM loops in
-memory; no music files are shipped.
-
-Required Notice: Copyright 2026 JPTER78 (https://github.com/JPTER78/pokesurvivor)
-
-Licence: [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/)
-
-Because of this licence, this game must stay non-commercial: no charging for
-it and no advertising.
+Dodgeball's sound effects are synthesised at run time from recipes in
+`shell/sound/synth`, and its match music is "forest" from
+`shell/sound/music`; there are no audio files. Both are ported from
+[pokesurvivor](https://github.com/JPTER78/pokesurvivor) (PolyForm
+Noncommercial 1.0.0): the notice, the licence and what it means for the app
+are in [`shell/sound/CREDITS.md`](../../shell/sound/CREDITS.md). In short,
+this game must stay non-commercial: no charging for it and no advertising.
