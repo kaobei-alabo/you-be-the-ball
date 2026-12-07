@@ -24,6 +24,7 @@ import (
 	"github.com/kaobei-alabo/you-be-the-ball/framework/turn"
 	"github.com/kaobei-alabo/you-be-the-ball/shell"
 	"github.com/kaobei-alabo/you-be-the-ball/shell/sound"
+	"github.com/kaobei-alabo/you-be-the-ball/shell/sound/music"
 	"github.com/kaobei-alabo/you-be-the-ball/shell/ui"
 )
 
@@ -65,6 +66,9 @@ type App struct {
 	tab         bool
 	leaveArmed  bool
 	setFullscrn func()
+	// playing is whether the last frame was a match's (inMatch), so the
+	// app's song stops once as a match starts.
+	playing bool
 }
 
 // screen is one of the app's screens.
@@ -134,12 +138,25 @@ func (a *App) Step(in ui.Input) error {
 	if a.room != nil {
 		a.followMatch()
 	}
-	if a.match != nil && a.match.scene != nil {
-		return a.match.update(a, in)
+	if a.inMatch() && !a.playing {
+		sound.PlayMusic("") // the app's song stops before the game's first frame
 	}
-	a.screen.update(a, in)
-	return nil
+	var err error
+	if a.inMatch() {
+		err = a.match.update(a, in)
+	} else {
+		a.screen.update(a, in)
+	}
+	if a.playing = a.inMatch(); !a.playing {
+		sound.PlayMusic(music.Village)
+	}
+	return err
 }
+
+// inMatch is whether the player's screen is a match's. The music follows
+// it: the app's song on the app's screens; in a match the game's own, or
+// none [spec Q18].
+func (a *App) inMatch() bool { return a.match != nil && a.match.scene != nil }
 
 // Draw implements ebiten.Game.
 // noticeY is where a notice shows: just over the key hints, clear of every
@@ -147,7 +164,7 @@ func (a *App) Step(in ui.Input) error {
 const noticeY = ui.ScreenH - 42
 
 func (a *App) Draw(dst *ebiten.Image) {
-	if a.match != nil && a.match.scene != nil {
+	if a.inMatch() {
 		a.match.scene.Draw(dst)
 	} else {
 		dst.Fill(ui.ColBack)
@@ -163,9 +180,7 @@ func (a *App) Draw(dst *ebiten.Image) {
 
 // membersShown is whether the Tab overlay is up: held during a match, whose
 // screen is the game's [spec Q19]. The lobby's stage already shows everyone.
-func (a *App) membersShown() bool {
-	return a.tab && a.room != nil && a.match != nil && a.match.scene != nil
-}
+func (a *App) membersShown() bool { return a.tab && a.room != nil && a.inMatch() }
 
 // Close leaves the room and stops the node.
 func (a *App) Close() error {
