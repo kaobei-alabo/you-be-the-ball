@@ -4,7 +4,7 @@ import (
 	"math"
 	"math/rand/v2"
 
-	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/audio/synth"
+	"github.com/kaobei-alabo/you-be-the-ball/shell/sound/synth"
 )
 
 // Instruments ported (as approximations of the Web Audio graphs) from

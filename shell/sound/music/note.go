@@ -6,8 +6,8 @@
 // instrument designs are ported from pokesurvivor's js/data/music.js and
 // js/core/audio.js, Copyright 2026 JPTER78
 // (https://github.com/JPTER78/pokesurvivor), licensed under the PolyForm
-// Noncommercial License 1.0.0. This game must therefore stay
-// non-commercial. See CREDITS.md.
+// Noncommercial License 1.0.0. The app and its games must therefore stay
+// non-commercial. See shell/sound/CREDITS.md.
 package music
 
 import (

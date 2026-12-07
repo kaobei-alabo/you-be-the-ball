@@ -59,3 +59,10 @@ func TestNewAndPlay(t *testing.T) {
 		p.Play(s)
 	}
 }
+
+func TestCinematicRecipeRendered(t *testing.T) {
+	bufs := renderAll()
+	if len(bufs[SoundCinematic]) == 0 {
+		t.Fatal("cinematic sting empty")
+	}
+}

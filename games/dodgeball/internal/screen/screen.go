@@ -20,6 +20,8 @@ import (
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/ui"
 	"github.com/kaobei-alabo/you-be-the-ball/games/dodgeball/internal/view"
 	"github.com/kaobei-alabo/you-be-the-ball/shell"
+	"github.com/kaobei-alabo/you-be-the-ball/shell/sound"
+	"github.com/kaobei-alabo/you-be-the-ball/shell/sound/music"
 	shui "github.com/kaobei-alabo/you-be-the-ball/shell/ui"
 )
 
@@ -98,16 +100,16 @@ func (v *View) Update(s rules.View, evs []rules.Event) {
 			v.res.Sound.Play(snd)
 		}
 	}
-	theme := audio.ThemeMatch
+	song := music.Forest
 	if s.State.Phase == sim.PhaseOver {
-		theme = audio.ThemeMenu
+		song = music.Village // the results: as the room's, which comes next
 	}
-	v.res.Sound.PlayMusic(theme)
+	sound.PlayMusic(song)
 }
 
 // Close implements shell.Closer: the match is over for this player, so its
 // music stops.
-func (v *View) Close() { v.res.Sound.PlayMusic(audio.ThemeNone) }
+func (v *View) Close() { sound.PlayMusic("") }
 
 // Draw implements shell.RealtimeView.
 func (v *View) Draw(dst *ebiten.Image) {

@@ -46,10 +46,19 @@ var forest = Song{
 	},
 }
 
-var songs = map[string]Song{"village": village, "forest": forest}
+// The songs' names.
+const (
+	// Village is calm: the app plays it on every screen but a match's.
+	Village = "village"
+	// Forest is D minor at 122 bpm, a driving groove with a 16-bar loop
+	// (about 31 s): dodgeball's matches.
+	Forest = "forest"
+)
+
+var songs = map[string]Song{Village: village, Forest: forest}
 
 // Names lists the available songs in a stable order.
-func Names() []string { return []string{"village", "forest"} }
+func Names() []string { return []string{Village, Forest} }
 
 // Lookup returns the named song.
 func Lookup(name string) (Song, bool) {
