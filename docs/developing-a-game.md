@@ -31,6 +31,7 @@ var Info = game.Info{
     Version:    "1",        // 規則或資料格式改了就要改；版本不同的玩家不能一起玩
     MinPlayers: 2,          // 電腦座位也算在內
     MaxPlayers: 8,
+    PlayerStep: 2,          // 選用：人數要雙數（分兩隊），大廳會先說明，單數開不了局；0 或 1 就是不限
     Bots:       true,       // 人數不夠時，能不能用電腦補位
     Options: []game.Option{ // 開局前在房間裡選的選項，見下方「遊戲選項」
         {Key: "laps", Label: "圈數", Choices: []string{"3", "5", "10"}, Default: 0},
@@ -157,17 +158,19 @@ type RealtimeView[S any, I comparable, E any] interface {
 | **共用定義**（建議使用） | `↑↓←→`、`WASD` | `ui.Up`、`ui.Down`、`ui.Left`、`ui.Right` |
 | | `空白鍵`、`Enter` | `ui.Confirm`：確定、主要動作 |
 | | `X`、`Backspace` | `ui.Cancel`：次要動作、取消選擇 |
-| **自由使用** | 其他字母、數字鍵 | 遊戲自己決定 |
+| **自由使用** | 字母鍵（實體位置）`in.Letter('J')`、`in.HoldsLetter('Q')` | 遊戲自己的動作；⌘／Ctrl 按著時不算；選單用過的鍵放開前一樣不會交給遊戲（`W`、`A`、`S`、`D`、`X` 也是共用動作，請用上面的 `ui.Up` 等讀） |
+| | 數字鍵等其他鍵 | 遊戲自己決定 |
 
 **遊戲不自己讀鍵盤**：框架每格讀一次鍵盤，把這一格的按鍵交給 `Update(in)`（回合制）或 `Input(in)`（即時制）。
 
 ```go
 if in.Is(ui.Confirm) { ... }    // 這一格剛按下：選單、出牌
 if in.Holds(ui.Left) { ... }    // 正按著：移動
+if in.Letter('J') { ... }       // 這一格剛按下 J（實體位置，大小寫都可以）：遊戲自己的動作
 ui.DrawHints(dst, ui.Hint{Key: ui.KeyConfirm, Does: "出牌"}) // 底部提示：「空白鍵 出牌」
 ```
 
-交給遊戲的按鍵已經扣掉框架用掉的：沒有 ESC、Tab、F11；在對局選單按的鍵（例如選「繼續」的 Enter），**放開之前**都不會交給遊戲，所以不會出現「關選單時多出一下」或「放開選單就丟出球」。測試時也可以直接把按鍵餵給畫面。
+交給遊戲的按鍵已經扣掉框架用掉的：沒有 ESC、Tab、F11；在對局選單按的鍵（例如選「繼續」的 Enter），**放開之前**都不會交給遊戲，所以不會出現「關選單時多出一下」或「放開選單就丟出球」。測試時也可以直接把按鍵餵給畫面（`ui.Press(ui.Confirm)`、`ui.PressLetter('J')`）。
 
 - **結束 app** 依照作業系統的慣例（Mac 是 ⌘Q，Windows 是 Alt+F4 或關閉視窗）
 - 遊戲可以在對局選單裡加項目：畫面實作 `shell.Menu` 的 `MenuItems()`。`HostOnly: true` 的項目只有房主看得到
@@ -187,6 +190,8 @@ ui.Panel(dst, image.Rect(24, 80, 360, 400))
 音樂：整個程式同時只放一首，由 `sound.PlayMusic(曲名)` 切換（淡入淡出；傳 `""` 是停止；每個畫面都呼叫也沒關係）。app 在自己的畫面放 `music.Village`；一進比賽 app 就停掉自己的曲子，讓遊戲在畫面的 `Update` 裡放自己要的，不放就是安靜。曲子在 `shell/sound/music`，授權是 PolyForm Noncommercial，見 `shell/sound/CREDITS.md`。
 
 畫面大小固定是 `ui.ScreenW`×`ui.ScreenH`（768×432），視窗會等比例放大。
+
+即時制的畫面實作 `shell.Detailed` 的 `Detail()`（回傳 1 或 2，每個畫格都會問）就可以畫在 1536×864，例如 3D 畫面；選單、暫停、提示和 Tab 名單仍是 768×432，用最近點放大疊在上面。畫面的大小要看 `dst.Bounds()`，不要看 `Detail()`：剛開局和剛改設定的那一格，`dst` 可能還是舊的大小。躲避球和數數沒有實作，畫面一樣是 768×432。
 
 ## 暫停（即時制）
 
