@@ -19,6 +19,9 @@ func TestInfoValidate(t *testing.T) {
 		"min below one":   func(i *Info) { i.MinPlayers = 0 },
 		"max below min":   func(i *Info) { i.MaxPlayers = 1 },
 		"max above limit": func(i *Info) { i.MaxPlayers = MaxSeats + 1 },
+		"negative step":   func(i *Info) { i.PlayerStep = -2 },
+		"min off step":    func(i *Info) { i.MinPlayers, i.PlayerStep = 3, 2 },
+		"max off step":    func(i *Info) { i.MaxPlayers, i.PlayerStep = 5, 2 },
 		"no mode":         func(i *Info) { i.Mode = 0 },
 		"unknown mode":    func(i *Info) { i.Mode = 9 },
 		"option key":      func(i *Info) { i.Options = []Option{{Key: "a b", Label: "A", Choices: []string{"x"}}} },
@@ -33,6 +36,29 @@ func TestInfoValidate(t *testing.T) {
 		change(&i)
 		if i.Validate() == nil {
 			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestFitsIsTheOldCheckWithoutAStep(t *testing.T) {
+	for _, step := range []int{0, 1} {
+		i := Info{MinPlayers: 2, MaxPlayers: 6, PlayerStep: step}
+		for n := 0; n <= MaxSeats+1; n++ {
+			if got, want := i.Fits(n), n >= i.MinPlayers && n <= i.MaxPlayers; got != want {
+				t.Errorf("step %d, %d seats: fits %v, want %v", step, n, got, want)
+			}
+		}
+	}
+}
+
+func TestFitsWantsEven(t *testing.T) {
+	i := Info{ID: "brawl", Name: "亂打", Version: "1", MinPlayers: 2, MaxPlayers: 6, PlayerStep: 2, Mode: Realtime}
+	if err := i.Validate(); err != nil {
+		t.Fatal("2 to 6 in steps of 2 refused:", err)
+	}
+	for n, want := range map[int]bool{0: false, 1: false, 2: true, 3: false, 4: true, 5: false, 6: true, 7: false, 8: false} {
+		if got := i.Fits(n); got != want {
+			t.Errorf("%d seats: fits %v, want %v", n, got, want)
 		}
 	}
 }

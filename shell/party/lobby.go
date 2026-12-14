@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
 
@@ -334,13 +335,33 @@ func bots(s session.State) int {
 	return s.Bots
 }
 
-// startSummary says how many play next.
+// startSummary says how many play next, and that the count must be even
+// when the game splits it in two and it is not, before the host tries.
 func startSummary(s session.State, a *App) string {
 	n := len(players(s, a))
+	text := fmt.Sprintf(LobbyStartFmt, n)
 	if b := bots(s); b > 0 {
-		return fmt.Sprintf(LobbyStartBots, n, b)
+		text = fmt.Sprintf(LobbyStartBots, n, b)
 	}
-	return fmt.Sprintf(LobbyStartFmt, n)
+	if uneven(s, a) {
+		text += LobbyStartUneven
+	}
+	return text
+}
+
+// uneven is whether the next match's seats cannot be split as the game
+// needs: counted as the room will count them (session's matchSetup), the
+// players plus the computer seats, those filling in for too few included.
+func uneven(s session.State, a *App) bool {
+	info, ok := gameInfo(s.Game)
+	if !ok || info.PlayerStep <= 1 {
+		return false
+	}
+	n := len(players(s, a)) + bots(s)
+	if info.Bots && n < info.MinPlayers {
+		n = info.MinPlayers
+	}
+	return n%info.PlayerStep != 0
 }
 
 // plays is whether peer is still in the room's match: not once they left it.
@@ -437,11 +458,12 @@ func (l *lobbyScreen) nextOther(a *App, s session.State, i, step int) int {
 // refusal says why the room refused a command.
 func refusal(err error) string {
 	reason := map[error]string{
-		session.ErrPlayers:   "人數不符合這款遊戲",
-		session.ErrHostPlays: "房主要參加",
-		session.ErrNoGame:    "還沒選遊戲",
-		session.ErrInMatch:   "對局中不能改",
-		session.ErrNotHost:   "只有房主能做",
+		session.ErrPlayers:    "人數不符合這款遊戲",
+		session.ErrPlayerStep: "人數要能平分（雙數）",
+		session.ErrHostPlays:  "房主要參加",
+		session.ErrNoGame:     "還沒選遊戲",
+		session.ErrInMatch:    "對局中不能改",
+		session.ErrNotHost:    "只有房主能做",
 	}
 	for e, s := range reason {
 		if errors.Is(err, e) {
@@ -453,6 +475,19 @@ func refusal(err error) string {
 
 // ---- drawing ------------------------------------------------------------------
 
+// playerCounts is how many may play, for the header: each count a game of
+// even teams takes, as 「2、4、6」, else the range as before, 「2–4」.
+func playerCounts(info game.Info) string {
+	if info.PlayerStep <= 1 {
+		return fmt.Sprintf(LobbyCountRangeFmt, info.MinPlayers, info.MaxPlayers)
+	}
+	var counts []string
+	for n := info.MinPlayers; n <= info.MaxPlayers; n += info.PlayerStep {
+		counts = append(counts, strconv.Itoa(n))
+	}
+	return strings.Join(counts, LobbyCountSep)
+}
+
 func (l *lobbyScreen) draw(a *App, dst *ebiten.Image) {
 	s := a.room.State()
 	l.build(a, s) // the room may have changed since the last update
@@ -460,7 +495,7 @@ func (l *lobbyScreen) draw(a *App, dst *ebiten.Image) {
 	title := fmt.Sprintf(LobbyTitleFmt, hostM.Name)
 	ui.Text(dst, title, colLeftX, headerY, ui.Style{Face: ui.Title(), Color: ui.ColGold, Shadow: true})
 	if info, ok := gameInfo(gameOf(s)); ok {
-		ui.Text(dst, fmt.Sprintf(LobbyGameFmt, info.Name, info.MinPlayers, info.MaxPlayers),
+		ui.Text(dst, fmt.Sprintf(LobbyGameCountsFmt, info.Name, playerCounts(info)),
 			colLeftX+ui.Width(ui.Title(), title)+16, headerY+10, ui.Style{Color: ui.ColDim})
 	}
 	ui.Text(dst, l.headerRight(a, s), ui.ScreenW-colLeftX, headerY+10, ui.Style{Color: l.headerColour(), Align: ui.AlignRight})

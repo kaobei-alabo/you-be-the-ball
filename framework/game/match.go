@@ -37,6 +37,9 @@ type Info struct {
 	Version string // the game's own version: players with different ones cannot play together
 	// MinPlayers and MaxPlayers count every seat, computer ones included.
 	MinPlayers, MaxPlayers int
+	// PlayerStep: when above 1, the seat count must be a multiple of it, as
+	// a game of two even teams needs 2; 0 or 1: any count between the two.
+	PlayerStep int
 	// Bots: the game can fill empty seats with computer players [spec Q13].
 	Bots bool
 	Mode Mode
@@ -55,10 +58,18 @@ func (i Info) Validate() error {
 		return errors.New("game: no version")
 	case i.MinPlayers < 1 || i.MaxPlayers < i.MinPlayers || i.MaxPlayers > MaxSeats:
 		return fmt.Errorf("game: players %d to %d (want 1 to %d)", i.MinPlayers, i.MaxPlayers, MaxSeats)
+	case i.PlayerStep < 0 || i.PlayerStep > 1 && (i.MinPlayers%i.PlayerStep != 0 || i.MaxPlayers%i.PlayerStep != 0):
+		return fmt.Errorf("game: players %d to %d do not go in steps of %d", i.MinPlayers, i.MaxPlayers, i.PlayerStep)
 	case i.Mode != Turn && i.Mode != Realtime:
 		return fmt.Errorf("game: unknown mode %d", i.Mode)
 	}
 	return validateOptions(i.Options)
+}
+
+// Fits is whether a match of n seats, computer ones included, can be
+// played: between MinPlayers and MaxPlayers, and a multiple of PlayerStep.
+func (i Info) Fits(n int) bool {
+	return n >= i.MinPlayers && n <= i.MaxPlayers && (i.PlayerStep <= 1 || n%i.PlayerStep == 0)
 }
 
 func validID(id string) bool {
