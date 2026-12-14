@@ -161,6 +161,13 @@ package's direct imports must be a subset of its allowed list. Anything not list
 | hud | view, rules, kit, world, shell/ui (+ ebiten) |
 | audio | view, shell/sound, shell/sound/synth (+ ebiten/audio) |
 | screen | shell, shell/ui, shell/sound, shell/sound/music, framework/game, rules, view, scene3d, hud, audio (+ ebiten) |
+| games/shechu (public) | shell, screen |
+| cmd/mapcheck | world |
+| cmd/shechu3d | scene3d, worldgen, models, view, hud, world, kit, shell/ui (+ ebiten) |
+| cmd/devplay | shell, shell/ui, framework/game, framework/realtime, rules, devdrive, screen, view, kit, world (+ ebiten) |
+
+A package below an internal package (say `worldgen/atlas`) shares its parent's row; any other
+shechu package without a row fails the test, so a new one must be added here first.
 
 So: only scene3d imports tetra3d directly; no shechu package imports games/dodgeball or
 framework/consensus directly (shell and gametest use consensus/room themselves; that is theirs).
@@ -197,8 +204,10 @@ classes, lanes, camps and their areas, named areas, landmarks, signs, spawn poin
 unit conversion. Built once with `sync.Once`, immutable, never sent. Host, guests, generators and
 tools all call `Get()`.
 
-Files: units.go, shapes.go, mask.go, raster.go, buildings.go, obstacles.go, lots.go, props.go,
-lanes.go, camps.go, points.go, areas.go, feet.go, check.go (+ tests).
+Files: units.go, config.go, shapes.go, region.go (exact integer cell tests), mask.go, raster.go,
+buildings.go, obstacles.go, poly.go, lots.go, props.go, propplace.go, landmarks.go, lanes.go,
+corridor.go, camps.go, points.go, areas.go, feet.go, world.go, check.go, checkfoot.go,
+checkreach.go, paths.go (+ world_test.go, check_test.go, units_test.go).
 
 ```go
 const (
@@ -234,7 +243,10 @@ type Layer uint8                        // LayerWalk, LayerMinionLane (MinionLan
 
 type Mask struct{ /* [MaskH][MaskW/64]uint64, bit set = open */ }
 func (m *Mask) Open(i, j int) bool
-func (m *Mask) FreeBox(b Box) bool      // no closed cell overlaps b
+func (m *Mask) FreeBox(b Box) bool      // no closed cell overlaps b; off the map is closed; empty box free
+func (m *Mask) Count() int              // open cells
+func CellsOf(b Box) (i0, j0, i1, j1 int) // cells b overlaps with positive area, half-open ranges
+func CellBox(i, j int) Box
 
 type BodyKind uint8
 const (
@@ -242,10 +254,14 @@ const (
 	KindCopier; KindMug; KindBoard /*白板怪*/; KindNote; KindClock
 )
 type Foot struct{ HW, HH int32 }        // half sizes, Sub units
+func (f Foot) Box(p Pt) Box             // the foot standing at p
 func FootOf(k BodyKind) Foot            // the one table (section 3.4)
 func FixedKind(k BodyKind) bool         // copier, clock: never move
 
-type ShapeKind uint8                    // ShapePlaza, ShapeStreet, ShapeRamp, ShapeClearing, ShapeAlley, ShapeMarket, ShapeMarketPlaza, ShapeRoundabout
+type ShapeKind uint8                    // ShapePlaza, ShapeStreet, ShapeRamp, ShapeClearing, ShapeAlley, ShapeMarket, ShapeMarketPlaza, ShapeRoundabout, ShapeNone (closed ground: LotEdge.Beside only)
+func (k ShapeKind) IsBand() bool        // ramp, market
+func (k ShapeKind) IsCircle() bool      // market plaza, roundabout
+const ( LaneTop int8 = iota; LaneMid; LaneBot ) // lane ids (Shape.Lane, Building.Lane, World.Lanes)
 type Shape struct {
 	Name  string; Kind ShapeKind; Lane int8 // -1 if none
 	Rect  Box                               // when Kind is a rectangle kind
@@ -253,16 +269,22 @@ type Shape struct {
 	C     Pt; R int32                       // a circle
 	Twin  int                               // index of the mirror twin, or itself
 }
+func (s *Shape) Contains(p Pt) bool     // rect half-open, band and circle closed
+func (s *Shape) Bounds() Box
 
 type Tier uint8 // TierOffice 營業所, TierBranch 分公司, TierHQ 總公司
 type Building struct {
 	ID uint8; Team Team; Lane int8; Tier Tier; Name string
-	Box Box; Face uint8 /*side toward its lane*/; Range float64 /*px*/
+	Box Box; Face uint8 /*side toward its lane: FaceNorth, FaceEast, FaceSouth, FaceWest*/; Range float64 /*px*/
 }
+const NBuildings = 7                    // per team
+func HQ(t Team) int                     // index of a team's 總公司 in World.Buildings (6, 13)
+func (w *World) Prereq(i int) []int     // unlock order: buildings whose fall (any one) opens i; nil = always
 
 type Obstacle struct{ Name string; Circle bool; C Pt; R int32; Box Box } // solid on open ground; v1: none
 
-type Lot struct{ ID uint16; Poly []Pt; Bounds Box; Edges []LotEdge; Seed uint32 } // convex pieces of closed ground
+type Lot struct{ ID uint16; Poly []Pt; Bounds Box; Edges []LotEdge; Seed uint32 } // convex pieces of closed ground,
+                                        // counter-clockwise as seen on the map (x right, y down); Edges[k] = Poly[k]→Poly[k+1]
 type LotEdge struct{ A, B Pt; Beside ShapeKind; Diagonal, Arc bool }
 
 type PropClass uint8
@@ -272,21 +294,29 @@ const (
 	PropFlat                      // decals, light pools: ≤ 0.05 units
 	PropObstacle                  // stands on open ground and blocks: must name an Obstacle (none in v1)
 )
-type PropKind uint16
+type PropKind uint16                    // PropKindLamp, PropKindLightPool, PropKindSign, PropKindStall, PropKindLanternPost,
+                                        // PropKindLanterns, PropKindArchPost, PropKindArch, PropKindGantryPost, PropKindNeonSign,
+                                        // PropKindTree, PropKindBin, PropKindShopFront, PropKindScooter, PropKindQueuer, PropKindBays,
+                                        // PropKindStairs, PropKindCanopyPost, PropKindCanopy, PropKindBillboardPost, PropKindBillboard
 type Prop struct {
 	ID uint16; Kind PropKind; Variant uint8; Class PropClass
 	At Pt; Yaw float32; Foot Box /*ground footprint*/; Posts []uint16 /*prop IDs, overheads*/
 	Obstacle int16 /*-1 unless PropObstacle*/; Text string /*signs*/; Lane int8; Half Team
-}
+} // Yaw: the way the front faces, radians, 0 = east (+x), π/2 = south (+y)
 
 type Lane struct{ ID int; Street string; Points []Pt; Len float64 }
 func (l *Lane) At(d float64) (Pt, [2]float64)  // point and unit tangent at distance d from blue
-func (l *Lane) Project(p Pt) (d, off float64)   // distance along, signed offset (right of travel +)
+func (l *Lane) Project(p Pt) (d, off float64)   // distance along, signed offset (right of travel +); nearest segment, earlier on a tie
+func (l *Lane) Offset(d, off float64) Pt         // the point at d, off px right of travel
+func (l *Lane) SteerOff(d float64, f Foot) float64 // how far off the line a foot may steer and stay on open cells:
+                                                   // 68 on axis streets, 80 − 16·√2 ≈ 57.4 on the 45° ramps (24 px foot)
+func Duan(lane int, d float64) string            // 「一段」…「四段」, flavour (map.md section 2)
+const ( SlotDispatchL = iota; SlotDispatchR; SlotTemp ) // WaveSlots' last index
 
 type CampKind uint8 // CampCopier, CampMugs, CampMeeting, CampClock
 type Camp struct{ Kind CampKind; Half Team; Home Pt; Area []int /*shape indexes*/; Leash float64; Members []BodyKind }
 
-type NamedArea struct{ Name string; Kind ShapeKind; Box Box; Anchor Pt } // first match wins
+type NamedArea struct{ Name string; Kind ShapeKind; Box Box; Anchor Pt; Shape int /*p must also be in this shape, or -1*/ } // first match wins
 // A landmark is a name and an anchor for its label and area plate. It has no
 // geometry of its own: everything it looks like is in Props (its prop IDs),
 // so it obeys the prop class rules like any lamp or stall (section 3.5).
@@ -308,11 +338,17 @@ type World struct {
 }
 
 func Get() *World
-func (w *World) HalfOf(p Pt) Team                  // blue where y > x - 560
+func (w *World) HalfOf(p Pt) Team                  // blue where y > x - 560; on the line blue south of the centre,
+                                                   // red north of it (point-symmetric); the centre itself TeamNeutral
 func (w *World) AreaAt(p Pt) (int, string)         // 「爆肝大道 二段」, 「抽菸弄」…
 func (w *World) InCampArea(c int, p Pt) bool
 func (w *World) ShapeAt(p Pt) int                  // -1 on closed ground (painting, minimap)
 func (w *World) Check() []error                    // self-tests, also run by cmd/mapcheck
+type PathRow struct{ Name string; Want, Got, True float64 } // map.md section 8; Got 8-way steps (map.md's metric), True 16-way
+func (w *World) Paths() []PathRow                  // from the blue respawn
+
+// config.go (tunable): LaneHalfW 80, MinionOff 68, MinionAhead 40, BuildingRange 200, HQRange 210,
+// CampLeash 220, LotMaxPx 224, LandmarkReach 120, DecoyReach 60, PathTolerance 0.05.
 ```
 
 `PropClass` constants are already prefixed (`PropOnSolid` …); `BodyKind` uses `Kind…` (the type is
@@ -320,7 +356,9 @@ func (w *World) Check() []error                    // self-tests, also run by cm
 
 ### 2.3 `internal/phys` — the only code that changes a position (pure; imports world)
 
-Files: space.go, body.go, slide.go, sweep.go, place.go, hull.go (+ tests and fuzzers).
+Files: space.go, body.go, slide.go, sweep.go, place.go, hull.go, push.go, config.go (+ tests and
+fuzzers; the tests run on hand-made grids through an unexported `ground` interface, and on the real
+map when its masks are built).
 
 ```go
 type Space struct{ /* *world.World, 4 dynamic boxes (copiers and clocks while alive) */ }
@@ -335,9 +373,9 @@ func (s *Space) SlideFrom(l world.Layer, f world.Foot, p, d world.Pt) world.Pt
 func (s *Space) SweepFrom(l world.Layer, f world.Foot, p, d world.Pt) (world.Pt, bool /*cut short*/)
 func (s *Space) PlaceNear(l world.Layer, f world.Foot, want, from world.Pt) world.Pt
 
-type Body struct{ /* pos, last world.Pt; foot; layer; warp uint8; live, fixed bool; stamp uint32 — all unexported */ }
+type Body struct{ /* pos, last world.Pt; foot; layer; warp uint8; live, fixed, solid, jumped bool; stamp uint32 — all unexported */ }
 func (b *Body) Pos() world.Pt
-func (b *Body) Last() world.Pt          // position at the end of the previous tick
+func (b *Body) Last() world.Pt          // position before its latest move (= end of the previous tick if it moved this tick)
 func (b *Body) WarpN() uint8
 func (b *Body) Live() bool
 func (b *Body) Foot() world.Foot
@@ -349,10 +387,25 @@ func (s *Space) Slide(b *Body, d world.Pt, tick uint32) world.Pt              //
 func (s *Space) Sweep(b *Body, d world.Pt, tick uint32) (world.Pt, bool)      // forced straight move
 func (s *Space) Place(b *Body, want, from world.Pt, tick uint32) world.Pt     // warps; warp++
 func (s *Space) Check(b *Body) error                                          // the hard rule for one body
+
+// Soft separation (4.4): the caller sums Push over the overlapping bodies, clamps it and adds it
+// to the walk it passes to Slide, so a push obeys the walls like any step.
+func Push(f world.Foot, p world.Pt, g world.Foot, q world.Pt) world.Pt // half the overlap on the axis of least overlap, ≤ 2 px; 0 on the same spot
+func ClampPush(d world.Pt) world.Pt                                   // each axis to ±2 px
 ```
 
-A second Slide/Sweep/Place on the same body in the same tick panics (the stamp). A fixed body
-refuses Slide and Sweep (returns its position).
+A second Slide/Sweep/Place on the same body in the same tick panics (the stamp); Spawn does not
+take the tick's move, so a unit spawned this tick may still walk. A fixed body (copier, clock,
+decoy) refuses Slide and Sweep (returns its position; Sweep reports cut short); a dead or zero body
+refuses everything but Spawn. Check skips the dynamic boxes for a copier or clock (one of them is
+its own) and skips the Last→Pos hull after a warp. Sweeps bisect exactly over the 1/16 px points of
+the move (about log2 of its length in 1/16 px, 14 steps for 1,000 px), not a fixed 10 steps. Slide's
+±45° turn is taken only if the foot is free one 4 px stair step along the turn from where the axis
+move stopped (so a walk straight into a straight wall stops rather than drifting) and never loses
+ground along d. Place ranks each spiral ring by distance to `from`, then the counter-clockwise side
+of want→from, then distance to the map centre: all unchanged by the half-turn, so twins land on
+twins. If `from` is not free either, a 256 px spiral round want, then round from, is searched; if
+even that fails the point is returned unchanged and Check reports it.
 
 ### 2.4 `internal/kit` — the 14 社畜 and 42 abilities as data (pure, stdlib only)
 
@@ -361,6 +414,8 @@ Files: types.go, chars_melee.go, chars_ranged.go, chars_added.go, levels.go, val
 ```go
 type Sec float64
 type CharID uint8 // 0..13 in design.md order: 主管 客服 業務 總務 實習生 工程師 會計 設計師 人資 專案經理 法務 行銷 秘書 稽核
+// CharManager CharService CharSales CharGeneral CharIntern CharEngineer CharAccount CharDesigner
+// CharHR CharPM CharLegal CharMarketing CharSecretary CharAuditor; NChars = 14
 type Role uint8   // RoleTank, RoleFighter, RoleAssassin, RoleMarksman, RoleMage, RoleSupport
 type Char struct {
 	ID CharID; Key, Name string; Role Role; Melee, Support, NeedsTeammate bool
@@ -388,7 +443,10 @@ invariant.go, result.go, hash.go. doc.go says sim must not import framework/game
 const TPS = 60
 func Ticks(s kit.Sec) int32 // rounded to the nearest tick
 
-type Keys uint8 // Up Down Left Right Attack Ab1 Ab2 Ab3, one bit each
+type Keys uint8 // KeyUp KeyDown KeyLeft KeyRight KeyAttack KeyAb1 KeyAb2 KeyAb3, one bit each
+func (k Keys) Dir() int8                    // 0..7 from east counter-clockwise (2 = north), or DirNone (-1); as view.DirOf
+func WalkStep(d int8, speed float64) world.Pt // one tick of walking, 1/16 px: unit vector × speed × Sub / TPS, each axis
+                                            // math.Round; the view's predictor makes the same step (rules.WalkStep)
 type Config struct {
 	Seats int; Team []world.Team; Seed uint64
 	PickTicks int32; WavePeriod kit.Sec; StartAt kit.Sec /*tests and dev: clock at fight start*/
@@ -402,7 +460,23 @@ func (s *State) CheckSolid() error                 // the hard rule over every l
 func (s *State) Hash() uint64                      // FNV-64 over a canonical encoding
 func (s *State) Clone() *State                     // mirror and replay tests
 func (s *State) EachBody(f func(id UnitID, k world.BodyKind, b *phys.Body)) // tests, proof
+
+// Defined here and aliased by rules (2.6): Phase and its constants (5.2),
+// EvKind, its constants and Event (5.3), Result and SeatResult (4.14).
+type EndReason uint8 // EndNone, EndHQ, EndLights, EndForfeit, EndDraw
+type EndInfo struct{ Reason EndReason; Loser world.Team /*TeamNeutral on a draw*/; Clock int32 }
+const ( ActIdle Act = iota; ActWalk )        // Core.Act, pictured as HeroPic.Anim
 ```
+
+Since M1: Step repeats a seat's last keys when `present` is false (a missing input repeats the
+last); the returned events are a fresh slice (nil when none), never touched again. Away is
+deferred: the 社畜 is hidden at once and Placed at its respawn on the next Step (the framework
+calls Away between Steps, when the body may already have used the tick's move). M1 runs Gather
+(until every seat is Back, at most 10 s) → Countdown (bodies spawned at the respawns, 3-2-1; each teammate on its own spot, the
+respawn moved by `homeSpread` in config.go for its place in the team, red's the half-turn, so
+teammates never stand on one point, where Push cannot part them; meetings use the same spot) →
+Fight (walking with soft separation) → 20:00 draw → Ending (10 s) → Over; the cast is a fixed
+pick by seat (`fixedPick` in config.go) until the Pick phase lands in M2.
 
 State types are in section 4.1.
 
@@ -432,15 +506,35 @@ func (p *Picture) Minion(i int) UnitRec
 func (p *Picture) NCreatures() int
 func (p *Picture) Creature(i int) UnitRec
 func (p *Picture) Building(i int) BldRec
-type Event struct{ /* section 5.3 */ }
-type Result struct{ /* section 4.14; JSON */ }
+// Phase, EvKind, Event and Result are defined in sim (which cannot import
+// rules) and re-exported here as aliases, with every constant re-exported
+// (rules.PhaseFight == sim.PhaseFight, rules.EvCountdown …), so there is one
+// definition and no conversion; gob sees the same concrete types.
+type Phase = sim.Phase
+type EvKind = sim.EvKind
+type Event = sim.Event   // section 5.3
+type Result = sim.Result // section 4.14; JSON tags in sim
 func DecodeResult(b []byte) (Result, error)
+
+const ( HeroAway uint8 = 1 << iota; HeroDead; HeroFreeCast; HeroRecast ) // HeroPic.Flags bits (5.2 order)
+const ( AnimIdle, AnimWalk = uint8(sim.ActIdle), uint8(sim.ActWalk) )   // HeroPic.Anim
+const PictureV = 1                                                      // Picture.V
+const ( EndNone, EndHQ, EndLights, EndForfeit, EndDraw uint8 = … )      // Picture.End>>2 (sim.EndReason values)
+func AppendUnit(dst []byte, r UnitRec) []byte // packs a minion/creature record (8 B; Kind stored as Kind-1 in 3 bits)
+func AppendBldg(dst []byte, r BldRec) []byte  // packs a building record (4 B); with no records Building(i) reads whole
+func StateOf(m game.RealtimeMatch[Picture, Input, Event]) *sim.State // the host state behind a NewMatch match (tests, proof)
+func WalkStep(d int8, speed float64) world.Pt // sim.WalkStep, for the view's predictor
 ```
+
+HeroPic: X/Y whole px rounded half away from zero; Char −1 until the Countdown; Speed whole px/s;
+Facing 0..7 like view.Dir8; Warp = phys warp count mod 256; 社畜 ids are seat+1. NewMatch also
+refuses computer seats (there are none in 社畜亂打).
 
 ### 2.7 `internal/view` — what to show (pure)
 
-Files: model.go, smooth.go, predict.go, clock.go, camera.go, fx.go, fxdata.go, hudmodel.go,
-minimap.go, plates.go, alerts.go, sounds.go, fake.go.
+Files: model.go, frame.go (the parts of Model.Frame), walls.go (the phys forms it uses, DirOf, the
+walk step), smooth.go, predict.go, clock.go, camera.go, fx.go, fxdata.go, hudmodel.go, minimap.go,
+plates.go, alerts.go, sounds.go, fake.go.
 
 ```go
 type Config struct{ Detail int; Debug Debug }
@@ -465,19 +559,36 @@ type Unit struct {
 }
 type CameraPose struct{ FX, FY, Pitch, Dist, FovY float64 }
 
+func (p CameraPose) Ground(aspect float64) [4][2]float64 // the ground trapezoid in view, map px (minimap, tests)
+func DirOf(up, down, left, right bool) Dir8      // the screen fills Held with it
+
 type Smoother struct{ /* … */ }
-func (s *Smoother) Push(p *rules.Picture, now time.Duration)
+func NewSmoother(w *world.World, teams []world.Team) *Smoother // its own phys.Space; teams by seat
+func (s *Smoother) Push(p *rules.Picture, now time.Duration)   // a tick not newer than the newest is dropped
 func (s *Smoother) At(r float64, out []Unit) []Unit
 type Predictor struct{ /* … */ }
+func NewPredictor(w *world.World) *Predictor                    // its own phys.Space
 func (p *Predictor) Push(h rules.HeroPic, tick uint32, dyn []world.Box, now time.Duration)
 func (p *Predictor) At(held Dir8, now time.Duration) (x, y float64)
+func (p *Predictor) Ready() bool                                // a picture has been pushed
 type RenderClock struct{ /* … */ }
 func (c *RenderClock) Observe(tick uint32, now time.Duration)
-func (c *RenderClock) Advance(dt float64) float64
+func (c *RenderClock) Advance(dt float64) float64              // dt = time since the last Advance
+func (c *RenderClock) Target() float64
+func (c *RenderClock) R() float64
 type Camera struct{ /* … */ }
 func (c *Camera) Step(dt float64, in CamInput) CameraPose
+func (c *Camera) Pose() CameraPose
 func GuardCount() (lerpFallbacks, badStates int) // test hooks; badStates must stay 0
+func DrawnCount() int // drawn points (after lerp, prediction and ease) not free; must stay 0
 ```
+
+The predictor walks one `SlideFrom` of the walk step a tick, the step being the held Dir8's unit
+vector (y south, 0 = east, counter-clockwise) × `HeroPic.Speed` (read as whole px/s) / TPS, each
+axis rounded to 1/16 px with `math.Round`. The host must walk with exactly this step for the
+prediction to agree, so the view calls `rules.WalkStep` (which is `sim.WalkStep`, the host's own
+step) and reads the flag bits `rules.HeroAway` and `rules.HeroDead`. `CamInput.X/Y` is what to look at: the Model puts the own 總公司 there during 去開會 and the
+respawn before the fight.
 
 ### 2.8 `internal/worldgen` — the static 3D world as data (pure; imports world)
 
@@ -514,13 +625,48 @@ type HeightGrid struct{ W, H int; CellPx float64; Top []float32 }
 func Raster(ms []Mesh, keep func(Class) bool, cellPx float64) HeightGrid
 func (h HeightGrid) At(xPx, yPx float64) float32
 func (h HeightGrid) MaxAlong(ax, ay, bx, by float64) float32
+type CamSpot struct{ FX, FY, Pitch, Dist, FovY, Aspect float64 } // view.CameraPose + aspect
 func TrianglesInView(s *Scene, cam CamSpot) (static, alpha int)
+const NChunks = 70 // Mesh.Chunk in [0, NChunks): 10x9-unit regions over the map and its skirt, 10 x 7
+type Stats struct{ Meshes, Tris, Verts, Lots, Kerbs, Props int }
 ```
+
+Since M1 (the blockout) the files are build.go, class.go, config.go, palette.go, mesh.go (the mesh kit),
+poly.go (convex polygon helpers), lots.go, tiers.go (the height rule), kerb.go, gamebld.go (buildings,
+their four states and `Collapse`), props.go, skirt.go, ground.go, minimap.go, chunk.go, raster.go,
+text.go; facade.go, overhead.go, filler.go, atlas_*.go and light.go arrive with the M3 art. Conventions
+scene3d relies on:
+- **Textures**: a `ClassGround` mesh shows `Ground[Src.Index]` (tiles: 0 north-west, 1 north-east,
+  2 south-west, 3 south-east); every other mesh shows `Atlas` (plain white in M1, so the look is the
+  vertex colours). UVs are image coordinates: u right, v down, (0, 0) the image's top-left corner.
+  Vertex colours may carry alpha (light pools, bays): Decal meshes are drawn blended.
+- **Winding**: a triangle's front is counter-clockwise seen from outside in the right-handed frame X
+  east, Y up, Z south (normal = (b−a)×(c−a)). Walls that face north are left out (the camera is
+  always south of what it sees), so back-face culling must not be turned off for statics.
+- **Layers**: Ground and Decal → `LayerGround`, Solid and Skirt → `LayerSolid`, Overhead → `LayerTop`.
+- **Sources**: a Solid with `SrcGround` is a kerb, built from whole closed cells of the Walk mask
+  (its footprint is the closed cells themselves); Ground meshes use `SrcGround` with the tile index.
+- **Collapse**: `Sample` returns the vertices of `Buildings[world.HQ(t)].Intact`, mesh after mesh, in
+  order, so scene3d can rewrite that model's positions.
+- **Height rule** (TestHeightRule): a lot block, kerb or skirt whose north face is d px south of open
+  ground is at most tan(55°)·(d + 8)/32 units high, so it hides at most 8 px of walkable ground from
+  the game camera; blocks are low south of every street and rise inside. The game buildings keep it
+  too, in all four states (plinth, tiers with their cap, rubble), in a stricter form (`BldRulePitchDeg`
+  45°, `BldHideAllowPx` 10): their box edge is the wall, and walking south into a north wall the camera
+  looks 96 px ahead, so the 社畜 is drawn 128 px north of the focus where the view ray is about 46° steep.
+  A building with open ground to its north is therefore low there and tall only further south (the
+  總公司 is 0.38 / 1.75 / 3.13 units instead of 2.0 / 3.4 / 5.0; the 2-unit north tier hid two thirds
+  of a 社畜 standing legally north of it). scene3d's TestBuildingsDoNotSwallowUnits checks it from the
+  game camera with look-aheads −96, 0 and +96 px: a 社畜 on any free spot touching a building's north
+  side keeps ≥ 80% of its pixels clear of the building. Props are thin and exempt.
+- Ground tiles are 1 texel per map px in M1 (`GroundTexPerPx`, 4 × 1280x720, about 15 MB); the
+  2-texel tiles of 6.6 come with the M3 art.
 
 ### 2.9 `internal/models` — every unit as in-memory glTF (pure; world, kit, qmuntal/gltf)
 
 Files: skel.go, geom.go, body.go, heads.go, heroes_a.go … heroes_d.go, minions.go, creatures.go,
-decoy.go, shots.go, anims.go, variants.go, glb.go, pose.go.
+decoy.go, shots.go, anims.go, variants.go, glb.go, pose.go; since M1 also figure.go (the capsule
+figure every kind uses until its real model lands) and palette.go (team and kind colours).
 
 ```go
 type LOD uint8 // LODPlay, LODClose
@@ -532,37 +678,61 @@ func Build(s Spec) (Model, error)
 func Needed(chars []kit.CharID) []Spec
 func Pose(m Model, clip string, t float32) ([][3]float32, error) // CPU-skinned vertices
 var MaxTris = map[world.BodyKind]int{ /* hero 950, minion 160, creature 170, decoy 400 */ }
+func (s Spec) Name() string // stable ASCII ("hero03_red_play"): the .glb's node names, export file names
 ```
+
+A model stands on the origin, Y up, facing +Z (its left is +X), in units; one mesh of one primitive
+with the colour channel named `Col` for Tetra3D, one skin (joint 0 is the root), at most 2 weights a
+vertex, linear keys at 30 a second, the root's height keyed so the lowest vertex is on the ground.
+`Needed` lists heroes by CharID in blue then red, then 派遣人員, 工讀生 and the decoy in blue then
+red, then the five creatures once in TeamNeutral.
 
 ### 2.10 `internal/scene3d` — Tetra3D (Ebitengine side)
 
 Files: assets.go, static.go, batch.go, units.go, decals.go, fx3d.go, camera.go, render.go,
-studio.go, portraits.go, mask.go.
+studio.go, portraits.go, mask.go. Since M1: assets.go, static.go (worldgen meshes merged into one
+Tetra3D model per (chunk, group, texture); a model per building), upload.go (the run's upload,
+cached in the package for rematches, a job a slice), units.go (one cloned node tree per unit,
+blob shadow and team ring under it), camera.go, render.go, mask.go, world.go (World, Heights,
+Progress) and studio.go; batch.go, decals.go, fx3d.go and portraits.go arrive with M2-M7.
 
 ```go
-type Assets struct{ /* worldgen.Scene, models by Spec */ }
+type Assets struct{ World *worldgen.Scene; Models map[models.Spec]models.Model; Specs []models.Spec; ModelsTook, WorldTook time.Duration }
 type Pending struct{ /* … */ }
-func Prepare() *Pending                 // sync.Once; returns at once; starts models, then worldgen.Build, in ≤ 2 goroutines
+func Prepare() *Pending                 // sync.Once; returns at once; one goroutine builds models, then worldgen.Build with Workers 2: ≤ 2 goroutines
 func (p *Pending) Ready() bool          // never blocks
 func (p *Pending) Models() bool         // the cast is ready (the pick screen can show portraits)
 func (p *Pending) Get() (*Assets, error) // only after Ready; never blocks
+func (p *Pending) Wait(limit time.Duration) (*Assets, error) // tools and tests only
+func Started() bool                     // Prepare has been called (TestGameStartsNothing)
+func World() *world.World               // world.Get(), for the screen (which may not import world)
+func Heights(p *Pending) worldgen.HeightGrid // the height grid once ready, else empty
 type Renderer struct{ /* … */ }
 // NewRenderer only allocates; it does no GPU work. Upload does the next slice
 // of texture uploads and tetra3d model building and reports whether all is
 // done; it is called from Draw (the game goroutine), at most about 4 ms a frame.
-func NewRenderer(a *Assets, chars []kit.CharID, detail int) *Renderer
+func NewRenderer(a *Assets, chars []kit.CharID, detail int) *Renderer // chars unused in M1: every model is loaded
 func (r *Renderer) Upload(budget time.Duration) (done bool, err error)
+func (r *Renderer) Progress() float64   // share of the upload done, for the 載入中 card
 func (r *Renderer) SetDetail(k int)
-func (r *Renderer) Render(f *view.Frame, now time.Duration) // the 3D pass, at most 60 a second
+func (r *Renderer) Render(f *view.Frame, now time.Duration) // the 3D pass, at most 60 a second (MinRenderGap)
 func (r *Renderer) Image() *ebiten.Image
-func (r *Renderer) Project(x, y, hUnits float64) (sx, sy float64, ok bool)
+func (r *Renderer) Project(x, y, hUnits float64) (sx, sy float64, ok bool) // on Image(), in pixels
 func (r *Renderer) Studio() *Studio     // pick, line-up, MVP close-ups
 func (r *Renderer) Portraits() map[kit.CharID]*ebiten.Image
-func (r *Renderer) SetMask(m MaskMode)  // ID colours, for picture tests and cmd/shechu3d
+func (r *Renderer) SetMask(m MaskMode)  // MaskOff, MaskIDs: ID colours, for picture tests and cmd/shechu3d
+func (r *Renderer) SetTopDown(on bool, x, y float64) // the picture test's orthographic camera over (x, y) px, MaskTilePx square
 func (r *Renderer) ModelNames() []string
+func (r *Renderer) Perf() Perf          // Passes, Last (CPU time of the last pass), Upload, UploadDraw: for devplay -bench
+func (r *Renderer) Close()              // takes its units out of the shared scene; the upload stays
+func IsUnitColour(c color.NRGBA) bool   // mask picture pixel is a unit's (red ≥ 0xc0, id in green and blue)
+func IsSolidColour(c color.NRGBA) (worldgen.Source, bool) // … a solid's, and its Source
 ```
 
-Tetra3D's own collision and bounds types are never used for gameplay.
+Tetra3D's own collision and bounds types are never used for gameplay. Statics are shadeless
+(worldgen bakes their light); units get one ambient and one sun. A unit model faces +Z, so the
+view's yaw (0 east, counter-clockwise) turns it by π/2 + yaw about Y. Blob (16 triangles) and ring
+(32) are blended flat meshes at 0.03 and 0.04 units, scaled with the foot; hidden in mask mode.
 
 ### 2.11 `internal/hud`, `internal/audio`, `internal/screen` (Ebitengine side)
 
@@ -570,10 +740,15 @@ Tetra3D's own collision and bounds types are never used for gameplay.
 // hud
 type HUD struct{ /* … */ }
 func New(portraits map[kit.CharID]*ebiten.Image) *HUD
+func (h *HUD) SetMinimap(img image.Image)                                     // worldgen's Scene.Minimap, uploaded on the next DrawScreen
 type Projector interface{ Project(x, y, h float64) (float64, float64, bool) }
-func (h *HUD) DrawWorld(dst *ebiten.Image, f *view.Frame, p Projector, k int) // bars, names, numbers, stamps
-func (h *HUD) DrawScreen(dst *ebiten.Image, f *view.Frame, k int)             // 768x432 layer, scaled k
+func (h *HUD) DrawWorld(dst *ebiten.Image, f *view.Frame, p Projector, k int) // bars, names, numbers, stamps (M1: names and your gold arrow)
+func (h *HUD) DrawScreen(dst *ebiten.Image, f *view.Frame, k int)             // 768x432 layer, scaled k (M1: clock, phase, your HP, plain minimap)
 func (h *HUD) DrawResult(dst *ebiten.Image, r rules.Result, k int)
+func (h *HUD) DrawLoading(dst *ebiten.Image, stage int, done float64, k int)  // the 載入中 card: 0 generating, 1 uploading
+func (h *HUD) DrawNoResult(dst *ebiten.Image, k int)
+func (h *HUD) DrawWalls(dst *ebiten.Image, cam view.CameraPose, p Projector, k int) // SHECHU_DEBUG=walls: Walk-mask edges in red
+func (h *HUD) DrawFeet(dst *ebiten.Image, f *view.Frame, p Projector, k int)        // SHECHU_DEBUG=feet
 
 // audio
 func New(ctx *audio.Context) *Player
@@ -595,8 +770,20 @@ func (v *View) Detail() int                 // shell.Detailed
 func (v *View) MenuItems() []shell.MenuItem // 「畫質：精細」/「畫質：省電」
 func (v *View) DrawResult(dst *ebiten.Image, result []byte)
 func (v *View) Close()
+func (v *View) SetDetail(k int)              // forces 1 or 2 (devplay -detail; the menu item)
+func (v *View) Measure() *Perf               // devplay -bench: Render and Draw times, upload, load
+func (v *View) Renderer() *scene3d.Renderer  // nil until the assets are ready
+func (v *View) Ready() bool                  // the 3D world is uploaded and drawn
+func (v *View) Picture() *rules.Picture      // the newest picture, for devplay's seat-0 drivers
 var Debug DebugFlags // set by cmd/devplay or SHECHU_DEBUG: Walls, Feet, GhostFreeze
 ```
+
+Since M1 New builds no view.Model: the screen may not import world or worldgen, and world.Get
+takes about 15 ms the first time, so the model is made by the first Update with
+`scene3d.World()` and `scene3d.Heights(pending)` (empty until ready; shot arcs need it from M2).
+Draw: 載入中 until the assets are ready and uploaded (one Upload slice a Draw), then the 3D
+image at (0, 28k), names over it clipped to the world view, then the HUD layer. The menu item's
+label is the setting in force; choosing it switches to the other.
 
 ### 2.12 `internal/devdrive` and `internal/proof` (pure)
 
@@ -610,26 +797,48 @@ func WallHug(seed uint64) Driver      // walks diagonally into the nearest solid
 func Picker(char kit.CharID) Driver   // moves the pick cursor and locks
 func Script(steps ...Step) Driver     // Step{Ticks int; In rules.Input}
 func Inputs(ds map[game.SeatID]Driver, p *rules.Picture) map[game.SeatID]rules.Input
+func Dir(d int) rules.Input           // the arrows of direction d (0..7 from east counter-clockwise)
 
 // proof: shared harnesses (imported by _test files only)
 type RunConfig struct{ Seats int; Seed uint64; Ticks int; Drivers func(game.SeatID) devdrive.Driver; Options game.Options; Start time.Duration }
 type Report struct{ Hashes []uint64; Result []byte; MaxFrameBytes, MeanFrameBytes int }
-func Run(t testing.TB, c RunConfig) Report // fails at the first CheckSolid error with tick, body, position
+func Run(t testing.TB, c RunConfig) Report // fails at the first CheckSolid error with tick, body, position;
+                                           // also checks every picture as a guest draws it (8.2 picture level)
 func Worst(seed uint64) rules.Picture      // every cap full
 func Typical(seed uint64) rules.Picture
+func BurstEvents(seed uint64, n int) []rules.Event // a busy tick's events, for the size tests
+func FrameBytes(t testing.TB, frames []rules.Picture, evs [][]rules.Event) []int // gob size per frame, one persistent encoder
 ```
+
+Run steps the match through `gametest.NewRealtime` (the calls the realtime host makes) and stops
+early once Over. Its three checks are shown to fire by canary tests (canary_test.go): an unexported
+hook breaks one run on purpose (a dynamic box over a 社畜 on the host, a pictured point inside the
+總公司, two free pictured points whose lerp crosses it) and each must fail Run with the tick and the
+unit or seat. The worst picture of 5.5 with 16 events in the burst is about 1.58 KB; with 24
+events it passes 1.7 KB.
 
 ### 2.13 Tools (never registered in cmd/party)
 
 - `cmd/mapcheck`: writes `/tmp/shechu-mask.png` (Walk white, MinionLane tinted, obstacles red,
   lots outlined, props as dots by class), runs `World.Check`, prints the shortest-path table of
   map.md section 8 against the measured paths.
-- `cmd/shechu3d`: `-view` fly-over, `-export dir` (.glb, PNG textures, contact sheets for review;
-  nothing committed), `-shot` fixed frames, `-mask` the picture-test view.
+- `cmd/shechu3d`: `-view` fly-over (`-seconds` to exit by itself, `-at x,y`), `-export dir` (.glb,
+  PNG ground tiles and minimap for review; nothing committed; contact sheets are not made yet),
+  `-shot dir` fixed frames from the game camera at six spots, `-mask` the picture-test view,
+  `-walls` the Walk mask's edges in red over the 3D world, `-detail 1|2`.
 - `cmd/devplay`: a stand-alone ebiten.Game that hosts a match through `shell.HostMatch(g,
-  shell.Loopback(ln), setup)`. Seat 0 is you; seats 1..N-1 are real `realtime.Join` guests in the
-  same process on 127.0.0.1, each fed by a devdrive Driver. Flags: `-seats`, `-drive`, `-pick`,
-  `-as guest`, `-lag`, `-jitter`, `-start 14m`, `-ghostcheck` (default on), `-bench`.
+  links, setup)` on 127.0.0.1 (links add `-lag`/`-jitter` each way). Seat 0 is you; seats 1..N-1
+  are real `realtime.Join` guests in the same process, each fed by a devdrive Driver; with
+  `-as guest` a screenless `realtime.NewHost` runs seat 0 and the window joins as seat 1 through
+  `shell.JoinMatch`. Flags: `-seats`, `-drive` (stand, lane, chaos, wallhug, walk, hq), `-self keys|<driver>`
+  (seat shown: keyboard or a driver, through the screen's real Input), `-pick` (ignored in M1),
+  `-as guest`, `-lag`, `-jitter`, `-start 14m`, `-ghostcheck` (default on: the host runs
+  `CheckSolid` after every tick through a wrapper of the rules, and every frame the window's own
+  view is read too: `view.GuardCount`'s pictured points and `view.DrawnCount`'s drawn points not
+  free; the first violation is printed, the picture saved, exit 3; `-ghost-selftest N` fakes one at
+  tick N), `-run 20s` (simulated time, then exit 0; screenshots are waited for only with `-shots`), `-shots dir -shot-at 5s,12s`, `-detail`, `-walls`, `-feet`, `-seed`, `-bench`
+  (`-seconds`, `-warmup`, `-out x.json`, `-vsync=false`; render p50/p95/p99, frame intervals, load
+  and upload; exit 4 over budget).
 
 ---
 
@@ -744,15 +953,24 @@ The view's prediction uses the same phys functions. Section 4.4 has the algorith
    - every building box, obstacle, lot polygon and non-overhead prop footprint lies on closed cells
      only; every overhead's posts are listed and on closed ground; v1 has no PropObstacle;
    - every landmark has at least one prop, every one of its props satisfies its class rule (the
-     same checks as any prop), its `Lot` faces its anchor within 64 px, and no landmark prop of
+     same checks as any prop), its `Lot` is within `LandmarkReach` (120 px; map.md's anchors are on lane
+     centrelines, 80 px from either curb and 113 px from the block corner at a bend, so 64 cannot
+     hold), and no landmark prop of
      class PropOnSolid or PropObstacle touches an open cell (TestLandmarksAreOnlyProps);
    - free for their own feet: both respawns, the 18 wave slots, every camp home for each member's
      foot, the 30 named-area anchors, the decoy's 60 px placement from each respawn;
    - reachability: a BFS on the 4 px lattice with a 24x24 foot reaches every open position outside
      the 總公司 boxes from both respawns; shortest paths within 5% of map.md section 8
-     (538 / 839 / 878 / 933 / 1164 / 2371 px);
+     (538 / 839 / 878 / 933 / 1164 / 2371 px, and the other rows of that table), measured as map.md
+     measured them, with 8-way grid steps, to camp homes, the lane point beside each 營業所 and the
+     first touch of the enemy 總公司 box (all within 2%; a 16-way walk is 2-5% shorter);
    - minion corridors: a 24x24 foot walks each polyline end to end on MinionLane with the steering
-     rule, never stuck, and every point within 68 px of the line is free (TestMinionCorridorIsFree);
+     rule, never stuck, and every point within `Lane.SteerOff` of the line is free (TestMinionCorridorIsFree; 68 px on the
+     axis streets but only about 57 px on the 45° ramps, where a square foot's corner reaches
+     12·√2 px across and the diagonal kerb cells close up to a cell diagonal early);
+   - every closed cell beside an open one is under a building or within 5 px of a lot, so wherever
+     a unit stops something solid is drawn (a few hairline gaps between map.md's shapes, such as
+     打卡弄's end at 北夜市廣場, get one-cell "speck" lots);
    - 14 buildings with symmetric twins; lane lengths 3296 / 2959 / 3296.
 2. **phys (the mechanism)** — unit, property and fuzz tests (`FuzzSlide`, `FuzzSweep`,
    `FuzzPlace`), starts biased to within 32 px of walls, corners and bands:
@@ -902,7 +1120,7 @@ tick, as part of the same Slide (so separation can never push into a wall). Unit
 other.
 
 **Sweep(d)** — every dash, charge, run-through, knockback and pull: bisection on t ∈ [0, 1] for the
-largest t whose hull from the start is free (hulls are nested, 10 steps reach 1/16 px). Cut short
+largest t whose hull from the start is free (hulls are nested, so bisection over the 1/16 px points of the move is exact). Cut short
 means the forced move ends there. Forced moves are spread over ticks at their speed. A charge stops
 at its first enemy touched; 跑腿 collects every enemy whose foot meets the swept hull; a stun ends a
 forced move where it is.
@@ -1014,7 +1232,7 @@ type Effect struct {
 }
 type Zone struct{ R float64; Dur Sec; Follow bool; Every Sec; Ramp []float64; Tick, End []Effect; OwnerOn, NoCast bool; KnockbackMul float64 }
 type Recast struct{ Life Sec }
-type Summon struct{ Kind world.BodyKind; HP, HPLvl float64; Life Sec; Dist float64 }
+type Summon struct{ Kind uint8 /*a world.BodyKind value: kit imports nothing of this module*/; HP, HPLvl float64; Life Sec; Dist float64 }
 ```
 
 What the less obvious values mean:
@@ -1253,7 +1471,7 @@ is in seconds in data). What it costs against 30:
   constructor before `realtime.NewHost` listens), so any wait there would freeze the app and keep
   guests from connecting. On a guest it runs inside the `go func()` of `shell/party/match.go`, not
   on the game goroutine at all. So New only calls `scene3d.Prepare()` (sync.Once, returns at once),
-  builds the `view.Model`, allocates the HUD and returns.
+  allocates the HUD and returns; the `view.Model` is made by the first Update (2.11).
 - **Background generation** (pure data, ≤ 2 goroutines, `worldgen.Options.Workers`): the cast models
   first (the pick screen's portraits need them), then the world. It starts with the first match of
   the app run and overlaps Gather (≤ 10 s) and Pick (≥ 20 s), so even the single-core figure of 6.6
@@ -1324,7 +1542,7 @@ cut; dead: hold 1.5 s, then pan with the keys at 480 px/s, Attack recentres; 去
   rule), loaded with `tetra3d.LoadGLTFData`. Team variants recolour only the shirt and suit.
 - Static meshes go straight to `tetra3d.NewMesh`/`AddVertices`; textures through
   `ebiten.NewImageFromImage`, no PNG step.
-- Determinism: committed golden SHA-256s (`testdata/worldgen.sha256`, `models.sha256`, `-update`).
+- Determinism: committed golden SHA-256s (`testdata/worldgen.<GOARCH>.sha256` — per GOARCH because arm64 fuses multiply-adds —, `models.sha256`, `-update`).
 - Review: `cmd/shechu3d -export dir`.
 - Sign text: opentype masks from ui.Fonts' 12 px Fusion Pixel at 2x, fascias leaned back 28°.
 - Lifted from the spike (tidied to repo rules): genworld lots/tiers/facades/gamebld/atlas/ground/
@@ -1723,6 +1941,20 @@ keys: never print them.
 are seat 0; the five others are real network guests in the same process holding scripted keys (not
 computer players, not in the app). `-as guest -lag 40ms -jitter 20ms` shows a guest's screen;
 `-drive wallhug` with `-ghostcheck` freezes on any ghost; `-start 14m` jumps to the late game.
+
+**Time limits on scripted runs.** `perl -e 'alarm 120; exec @ARGV' prog` does **not** stop a Go
+program: the alarm survives the exec, but the Go runtime catches SIGALRM and ignores it (checked: a
+program sleeping 6 s under `alarm 2` ran its 6 s and exited 0). Use a wrapper that forks, runs the
+program in its own process group and kills the group (so a `go run` child dies too), exiting 124:
+
+```
+perl -e '$t=shift; $p=fork; if(!$p){setpgrp(0,0); exec @ARGV; die "exec: $!"}
+  $SIG{ALRM}=sub{kill "KILL",-$p; waitpid $p,0; warn "limit: killed after ${t}s\n"; exit 124};
+  alarm $t; waitpid $p,0; exit($?&127 ? 128+($?&127) : $?>>8)' 120 devplay -seats 6 -run 5m
+```
+
+`devplay -run D` ends by itself after D of match time (it waits for screenshots only with `-shots`),
+so the limit is a safety net, not the way it stops.
 
 (c) **Looking at the world**: `go run ./games/shechu/cmd/mapcheck` (the mask PNG and path table);
 `go run ./games/shechu/cmd/shechu3d -view` (fly over); `SHECHU_DEBUG=walls` on (a) or (b) to see the
