@@ -1,0 +1,278 @@
+package view
+
+import (
+	"log"
+	"math"
+	"sync/atomic"
+	"time"
+
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/phys"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/rules"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
+)
+
+// Smoother keeps the last pictures with distinct ticks and lerps every
+// unit between them at the render clock. A lerped point that is not free
+// for its foot falls back to the newer pictured point, else the older; both
+// are free (architecture 3.3, 6.4). It snaps instead of lerping across a
+// warp, a jump of more than SnapJumpPx, or pictures more than SnapGap apart.
+type Smoother struct {
+	walls walls
+	teams []world.Team
+	pics  [KeepPictures]shot
+	head  int // slot of the newest picture
+	n     int
+	first map[uint16]int64 // tick each unit was first pictured, for its fade-in
+	dyn   []world.Box
+}
+
+// shot is one kept picture: its tick and every unit in it, copied so
+// nothing aliases the framework's picture.
+type shot struct {
+	tick  uint32
+	at    time.Duration
+	units []snap
+}
+
+// snap is one unit as pictured, whatever its kind.
+type snap struct {
+	id      uint16
+	kind    world.BodyKind
+	team    world.Team
+	char    int8
+	x, y    int16 // whole map px
+	warp    uint8
+	facing  uint8
+	hp, max int32
+	lvl     uint8
+	status  uint32
+}
+
+// NewSmoother is a smoother over the walls of w for a match with these
+// teams (seat order).
+func NewSmoother(w *world.World, teams []world.Team) *Smoother {
+	return newSmoother(newWalls(w), teams)
+}
+
+func newSmoother(ws walls, teams []world.Team) *Smoother {
+	return &Smoother{walls: ws, teams: teams, first: make(map[uint16]int64)}
+}
+
+// Push adds a picture received at now. A picture whose tick is not newer
+// than the newest kept one (a repeat, or one overtaken on the wire) is
+// dropped: the kept ticks are always distinct and increasing.
+func (s *Smoother) Push(p *rules.Picture, now time.Duration) {
+	if s.n > 0 && p.Tick <= s.pics[s.head].tick {
+		return
+	}
+	prev := s.n > 0
+	s.head = (s.head + 1) % KeepPictures
+	s.n = min(s.n+1, KeepPictures)
+	sh := &s.pics[s.head]
+	sh.tick, sh.at = p.Tick, now
+	sh.units = s.collect(p, sh.units[:0])
+	s.dyn = dynBoxes(p, s.dyn[:0])
+	setDyn(s.walls, s.dyn)
+	s.note(sh, prev)
+}
+
+// collect appends every drawable unit of p to dst.
+func (s *Smoother) collect(p *rules.Picture, dst []snap) []snap {
+	for i, h := range p.Heroes {
+		if h.Char < 0 || h.Flags&(heroAway|heroDead) != 0 {
+			continue // not picked yet, at a meeting or dead (M2 adds the death clip)
+		}
+		team := world.TeamNeutral
+		if i < len(s.teams) {
+			team = s.teams[i]
+		}
+		dst = append(dst, snap{id: heroID(i), kind: world.KindHero, team: team, char: h.Char,
+			x: h.X, y: h.Y, warp: h.Warp, facing: h.Facing, hp: int32(h.HP), max: int32(h.MaxHP),
+			lvl: h.Lvl, status: h.Status})
+	}
+	for i := range p.NMinions() {
+		dst = append(dst, recSnap(p.Minion(i)))
+	}
+	for i := range p.NCreatures() {
+		dst = append(dst, recSnap(p.Creature(i)))
+	}
+	return dst
+}
+
+// recSnap is a minion or creature record as a snap. Its HP is a fraction
+// out of 255 (5.2); the head bar needs nothing more.
+func recSnap(r rules.UnitRec) snap {
+	return snap{id: r.ID, kind: r.Kind, team: r.Team, char: -1, x: r.X, y: r.Y, warp: r.Warp,
+		hp: int32(r.HPFrac), max: 255, status: uint32(r.Status)}
+}
+
+// note checks every new pictured point against the walls (a point not free
+// is a rules bug, counted and logged once) and records which ids are new.
+func (s *Smoother) note(sh *shot, prev bool) {
+	for _, u := range sh.units {
+		if !world.FixedKind(u.kind) && !s.walls.Free(layerOf(u.kind), world.FootOf(u.kind), picPt(u.x, u.y)) {
+			if guardBad.Add(1) == 1 {
+				log.Printf("shechu view: unit %d pictured inside a solid at (%d,%d), tick %d", u.id, u.x, u.y, sh.tick)
+			}
+		}
+		if _, ok := s.first[u.id]; !ok {
+			t := int64(sh.tick)
+			if !prev { // the first picture of the match: everything is simply there
+				t -= int64(math.Ceil(FadeIn.Seconds() * tps))
+			}
+			s.first[u.id] = t
+		}
+	}
+	for id := range s.first {
+		if find(sh.units, id, 0) < 0 {
+			delete(s.first, id) // vanished; M2 plays its death clip
+		}
+	}
+}
+
+// dynBoxes appends the solid boxes of the live copiers and clocks in p.
+func dynBoxes(p *rules.Picture, dst []world.Box) []world.Box {
+	for i := range p.NCreatures() {
+		c := p.Creature(i)
+		if world.FixedKind(c.Kind) && !c.Fade && len(dst) < phys.MaxDynamic {
+			dst = append(dst, world.FootOf(c.Kind).Box(picPt(c.X, c.Y)))
+		}
+	}
+	return dst
+}
+
+// find is the index of id in us, trying index hint first (units keep their
+// order from picture to picture), or -1.
+func find(us []snap, id uint16, hint int) int {
+	if hint >= 0 && hint < len(us) && us[hint].id == id {
+		return hint
+	}
+	for i := range us {
+		if us[i].id == id {
+			return i
+		}
+	}
+	return -1
+}
+
+// slot is the i-th kept picture, oldest first.
+func (s *Smoother) slot(i int) *shot {
+	return &s.pics[(s.head-(s.n-1)+i+KeepPictures)%KeepPictures]
+}
+
+// At appends every unit as drawn at render clock r (ticks) to out. It
+// lerps between the two kept pictures around r; before the oldest it shows
+// the oldest, past the newest the newest: it never guesses beyond what the
+// host decided.
+func (s *Smoother) At(r float64, out []Unit) []Unit {
+	if s.n == 0 {
+		return out
+	}
+	a, b := s.slot(0), s.slot(0)
+	for i := 1; i < s.n; i++ {
+		if float64(s.slot(i-1).tick) <= r {
+			a, b = s.slot(i-1), s.slot(i)
+		}
+	}
+	u := 0.0
+	if b.tick > a.tick {
+		u = min(max((r-float64(a.tick))/float64(b.tick-a.tick), 0), 1)
+	}
+	gapSnap := float64(b.tick-a.tick) > SnapGap.Seconds()*tps
+	for i, ub := range b.units {
+		j := find(a.units, ub.id, i)
+		out = append(out, s.unit(r, a, j, ub, u, gapSnap))
+	}
+	return out
+}
+
+// unit is ub drawn at fraction u of the way from its record a.units[j]
+// (j < 0: not in a) to ub.
+func (s *Smoother) unit(r float64, a *shot, j int, ub snap, u float64, gapSnap bool) Unit {
+	p := picPt(ub.x, ub.y)
+	moving := false
+	if j >= 0 {
+		ua := a.units[j]
+		pa := picPt(ua.x, ua.y)
+		moving = pa != p
+		far := math.Hypot(float64(ub.x-ua.x), float64(ub.y-ua.y)) > SnapJumpPx
+		switch {
+		case ua.warp != ub.warp || far || gapSnap || world.FixedKind(ub.kind):
+			if u < 0.5 { // snap to the nearer picture in time; both are free
+				p = pa
+			}
+		case moving:
+			p = s.guard(ub.kind, pa, p, u)
+		}
+	}
+	x, y := p.PxF()
+	out := Unit{ID: ub.id, Kind: ub.kind, Char: kit.CharID(max(ub.char, 0)), Team: ub.team, X: x, Y: y,
+		Yaw: float32(ub.facing%8) * math.Pi / 4, Clip: clipIdle, ClipT: float32(r / tps), ClipSpeed: 1,
+		HP: ub.hp, MaxHP: ub.max, Level: ub.lvl, Status: ub.status, Alpha: s.alpha(ub.id, r)}
+	if moving {
+		out.Clip = clipWalk
+	}
+	return out
+}
+
+// guard is the point u of the way from pa to pb if it is free for the
+// kind's foot; else pb, else pa (architecture 6.4). The lerp is rounded to
+// a Pt first, so the point tested is exactly the point drawn.
+func (s *Smoother) guard(k world.BodyKind, pa, pb world.Pt, u float64) world.Pt {
+	ax, ay := pa.PxF()
+	bx, by := pb.PxF()
+	p := world.PX(ax+(bx-ax)*u, ay+(by-ay)*u)
+	l, f := layerOf(k), world.FootOf(k)
+	if s.walls.Free(l, f, p) {
+		return p
+	}
+	guardFallbacks.Add(1)
+	if s.walls.Free(l, f, pb) || !s.walls.Free(l, f, pa) {
+		return pb
+	}
+	return pa
+}
+
+// alpha is how far a unit has faded in at render clock r.
+func (s *Smoother) alpha(id uint16, r float64) float32 {
+	t, ok := s.first[id]
+	if !ok {
+		return 1
+	}
+	return float32(min(max((r-float64(t))/(FadeIn.Seconds()*tps), 0), 1))
+}
+
+// checkDrawn tests every point about to be drawn, after the lerp, the
+// prediction and its ease, against the walls the smoother knows (the
+// masks and this picture's dynamic boxes). It is the last line of the
+// hard rule on a guest: a point that is not free is counted and logged
+// once (DrawnCount), so tools such as devplay can fail on it. Copiers and
+// clocks stand in their own box and are not tested.
+func (s *Smoother) checkDrawn(units []Unit) {
+	for i := range units {
+		u := &units[i]
+		if world.FixedKind(u.Kind) {
+			continue
+		}
+		p := world.PX(u.X, u.Y)
+		if s.walls.Free(layerOf(u.Kind), world.FootOf(u.Kind), p) {
+			continue
+		}
+		if guardDrawn.Add(1) == 1 {
+			log.Printf("shechu view: unit %d drawn inside a solid at (%.2f,%.2f)", u.ID, u.X, u.Y)
+		}
+	}
+}
+
+// The guard's counters, process-wide test hooks.
+var guardFallbacks, guardBad, guardDrawn atomic.Int64
+
+// DrawnCount is how many drawn points were not free (must stay 0).
+func DrawnCount() int { return int(guardDrawn.Load()) }
+
+// GuardCount is how often a lerped point was not free and fell back, and
+// how often a pictured point itself was not free (a rules bug: must stay 0).
+func GuardCount() (lerpFallbacks, badStates int) {
+	return int(guardFallbacks.Load()), int(guardBad.Load())
+}

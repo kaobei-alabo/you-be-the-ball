@@ -1,0 +1,167 @@
+package screen
+
+import (
+	"image"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/hajimehoshi/ebiten/v2"
+
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/hud"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/rules"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/scene3d"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/view"
+	"github.com/kaobei-alabo/you-be-the-ball/shell"
+	"github.com/kaobei-alabo/you-be-the-ball/shell/ui"
+)
+
+// DebugFlags are the debug aids of architecture 6.9.
+type DebugFlags struct {
+	Walls       bool // every closed mask cell edge in red over the 3D picture
+	Feet        bool // every foot
+	GhostFreeze bool // freeze on a body not free, outlined in red
+}
+
+// Debug is set by cmd/devplay or from SHECHU_DEBUG (walls, feet).
+var Debug DebugFlags
+
+// View is one player's screen of a match.
+type View struct {
+	m       shell.Match
+	res     *Resources
+	pending *scene3d.Pending
+	start   time.Time // the view's own time line, for every now
+	debug   DebugFlags
+
+	detail   int  // 1 or 2 (architecture 6.2)
+	forced   bool // SHECHU_DETAIL or the menu chose it
+	resolved bool // the default was read from the monitor
+
+	model *view.Model // made with the first picture
+	rend  *scene3d.Renderer
+	ready bool // the upload is done
+	hud   *hud.HUD
+	err   error // generation or upload failed: shown instead of the world
+
+	held      view.Dir8
+	card      bool
+	inputSeen bool // Input ran since the last Update (it does not while the menu is open)
+	lastPic   rules.Picture
+
+	perf *Perf // nil unless Measure was called
+}
+
+// New must return quickly and touch no GPU: on the host it runs inside the
+// party app's frame before the host listens, on a guest inside JoinMatch's
+// goroutine. It calls r.Start() (scene3d.Prepare) and stores the Pending;
+// the view model is made with the first picture and the renderer once the
+// assets are ready, in Draw.
+func New(m shell.Match, r *Resources) (*View, error) {
+	v := &View{m: m, res: r, pending: r.Start(), start: time.Now(), detail: 1, held: view.DirNone,
+		hud: hud.New(nil), debug: Debug}
+	v.readEnv()
+	return v, nil
+}
+
+// readEnv applies SHECHU_DETAIL=1|2 and SHECHU_DEBUG=walls,feet.
+func (v *View) readEnv() {
+	switch os.Getenv("SHECHU_DETAIL") {
+	case "1":
+		v.detail, v.forced = 1, true
+	case "2":
+		v.detail, v.forced = 2, true
+	}
+	for _, s := range strings.Split(os.Getenv("SHECHU_DEBUG"), ",") {
+		switch strings.TrimSpace(s) {
+		case "walls":
+			v.debug.Walls = true
+		case "feet":
+			v.debug.Feet = true
+		}
+	}
+}
+
+// now is the time on the view's one steady time line.
+func (v *View) now() time.Duration { return time.Since(v.start) }
+
+// Update takes the newest picture and the events since the last: the held
+// keys and both go to the view model, which smooths and predicts.
+func (v *View) Update(p rules.Picture, evs []rules.Event) {
+	if v.model == nil {
+		cfg := view.Config{Detail: v.detail, Debug: view.Debug{Walls: v.debug.Walls, Feet: v.debug.Feet, GhostFreeze: v.debug.GhostFreeze}}
+		v.model = view.NewModel(v.m.Me, rules.TeamsOf(v.m.Setup), scene3d.World(), scene3d.Heights(v.pending), cfg)
+	}
+	if !v.inputSeen {
+		v.held, v.card = view.DirNone, false // the menu has the keys
+	}
+	v.inputSeen = false
+	v.model.Held(v.held, v.card)
+	v.model.Push(p, evs, v.now())
+	v.lastPic = p
+}
+
+// Detail implements shell.Detailed: 2 on a Retina screen unless forced or
+// chosen in the menu, else 1 (architecture 6.2). The monitor is asked on
+// the first call, which is on the game loop.
+func (v *View) Detail() int {
+	if !v.forced && !v.resolved {
+		v.resolved = true
+		if mon := ebiten.Monitor(); mon != nil && mon.DeviceScaleFactor() >= 2 {
+			v.detail = 2
+		}
+	}
+	return v.detail
+}
+
+// SetDetail forces the picture size (devplay -detail, the menu).
+func (v *View) SetDetail(k int) { v.detail, v.forced = max(1, min(k, 2)), true }
+
+// MenuItems adds the picture size to the match menu: the label is the
+// setting now, and choosing it switches to the other.
+func (v *View) MenuItems() []shell.MenuItem {
+	label := hud.StrDetailLow
+	if v.Detail() >= 2 {
+		label = hud.StrDetailHigh
+	}
+	return []shell.MenuItem{{Label: label, Do: func() { v.SetDetail(3 - v.Detail()) }}}
+}
+
+// DrawResult draws the result card as a still, over the last picture.
+func (v *View) DrawResult(dst *ebiten.Image, result []byte) {
+	k := scaleOf(dst)
+	r, err := rules.DecodeResult(result)
+	if err != nil {
+		v.hud.DrawNoResult(dst, k)
+		return
+	}
+	v.hud.DrawResult(dst, r, k)
+}
+
+// Close frees the match's state; the generated and uploaded assets stay for
+// rematches.
+func (v *View) Close() {
+	if v.rend != nil {
+		v.rend.Close()
+	}
+}
+
+// scaleOf is the scale dst is drawn at: 1 or 2.
+func scaleOf(dst *ebiten.Image) int {
+	b := dst.Bounds()
+	return max(1, min(b.Dx()/ui.ScreenW, b.Dy()/ui.ScreenH, shell.MaxDetail))
+}
+
+// worldRect is the world view on a dst at scale k.
+func worldRect(k int) image.Rectangle {
+	return image.Rect(0, scene3d.ViewTop*k, scene3d.ViewW*k, (scene3d.ViewTop+scene3d.ViewH)*k)
+}
+
+// View is every optional view interface the shell asks for.
+var (
+	_ shell.RealtimeView[rules.Picture, rules.Input, rules.Event] = (*View)(nil)
+	_ shell.Detailed                                              = (*View)(nil)
+	_ shell.Menu                                                  = (*View)(nil)
+	_ shell.ResultView                                            = (*View)(nil)
+	_ shell.Closer                                                = (*View)(nil)
+)

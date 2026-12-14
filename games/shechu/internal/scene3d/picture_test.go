@@ -1,0 +1,175 @@
+package scene3d
+
+import (
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"math"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/view"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
+)
+
+// TestTopDownNoUnitUnderASolid is the drawn picture's check of the hard rule
+// (architecture 8.4): in mask mode, straight down at a map pixel per
+// picture pixel, every unit is drawn alone and then with the solids. A unit
+// pixel that turns into a solid's colour is a unit drawn inside (or under)
+// a structure. The units stand (a) at the extreme spot beside closed
+// ground, pushed in with phys.SlideFrom until blocked, facing the wall, at
+// two walk frames, and (b) where a recorded 6-seat wall-hugging match drew
+// them through the real Smoother (spots.go).
+func TestTopDownNoUnitUnderASolid(t *testing.T) {
+	r := testRenderer(t)
+	stride, secs := 2, 180
+	if testing.Short() || raceOn {
+		stride, secs = 6, 30
+	}
+	spots := wallSpots(stride)
+	spots = append(spots, recordedSpots(t, secs)...)
+	if len(spots) < 1000 {
+		t.Fatalf("only %d spots: the test would prove little", len(spots))
+	}
+	tiles := tilesOf(spots)
+	r.SetMask(MaskIDs)
+	defer func() { r.SetMask(MaskOff); r.SetTopDown(false, 0, 0); r.noSolids = false }()
+	var bad, seen, units int
+	for _, tl := range tiles {
+		b, s := checkTile(t, r, tl)
+		bad, seen, units = bad+b, seen+s, units+len(tl.spots)
+	}
+	t.Logf("%d spots in %d tiles; %d of them drawn at their own point; %d unit pixels hidden by a solid", units, len(tiles), seen, bad)
+	if seen < units*9/10 {
+		t.Errorf("only %d of %d units were found at their own point in the picture: the camera or the colours are wrong", seen, units)
+	}
+	if bad > 0 {
+		t.Errorf("%d unit pixels are drawn under a solid", bad)
+	}
+}
+
+// spot is one unit to draw.
+type spot struct {
+	x, y float64 // map px
+	yaw  float32
+	clip float32 // ClipT
+	what string  // where it came from, for the failure message
+}
+
+// tile is the spots one top-down picture holds.
+type tile struct {
+	cx, cy float64
+	spots  []spot
+}
+
+// tileStep is how far apart tile centres are: a little less than a tile,
+// so a unit at a tile's edge is whole in its tile.
+const tileStep = MaskTilePx - 48
+
+// tilesOf sorts spots into tiles by the nearest tile centre.
+func tilesOf(ss []spot) []tile {
+	cols := int(math.Ceil(float64(world.WorldW) / tileStep))
+	rows := int(math.Ceil(float64(world.WorldH) / tileStep))
+	ts := make([]tile, cols*rows)
+	for j := range rows {
+		for i := range cols {
+			ts[j*cols+i] = tile{cx: float64(i)*tileStep + MaskTilePx/2, cy: float64(j)*tileStep + MaskTilePx/2}
+		}
+	}
+	for _, s := range ss {
+		i := min(cols-1, max(0, int(s.x/tileStep)))
+		j := min(rows-1, max(0, int(s.y/tileStep)))
+		ts[j*cols+i].spots = append(ts[j*cols+i].spots, s)
+	}
+	out := ts[:0]
+	for _, tl := range ts {
+		if len(tl.spots) > 0 {
+			out = append(out, tl)
+		}
+	}
+	return out
+}
+
+// checkTile renders one tile twice and compares: it returns the unit
+// pixels a solid hides and how many units were found at their own point.
+func checkTile(t *testing.T, r *Renderer, tl tile) (bad, seen int) {
+	f := &view.Frame{Own: -1}
+	for i, s := range tl.spots {
+		f.Units = append(f.Units, view.Unit{ID: uint16(i + 1), Kind: world.KindHero, Char: kit.CharID(i % kit.NChars),
+			Team: world.Team(i % 2), X: s.x, Y: s.y, Yaw: s.yaw, Clip: "walk", ClipT: s.clip, ClipSpeed: 1, Alpha: 1})
+	}
+	r.SetTopDown(true, tl.cx, tl.cy)
+	r.noSolids = true
+	alone := grab(r, f)
+	r.noSolids = false
+	with := grab(r, f)
+	var first []string
+	for i := 0; i < len(alone.Pix); i += 4 {
+		a := color.NRGBA{alone.Pix[i], alone.Pix[i+1], alone.Pix[i+2], alone.Pix[i+3]}
+		b := color.NRGBA{with.Pix[i], with.Pix[i+1], with.Pix[i+2], with.Pix[i+3]}
+		if !IsUnitColour(a) || IsUnitColour(b) {
+			continue
+		}
+		bad++
+		if len(first) < 8 {
+			id := int(a.G) | int(a.B)<<8
+			src, _ := IsSolidColour(b)
+			px, py := (i/4)%MaskTilePx, (i/4)/MaskTilePx
+			s := tl.spots[max(0, min(id-1, len(tl.spots)-1))]
+			first = append(first, fmt.Sprintf("unit %d (%s) at (%.1f, %.1f): pixel (%d, %d) under source %v",
+				id, s.what, s.x, s.y, px, py, src))
+		}
+	}
+	for _, s := range tl.spots {
+		sx, sy, ok := r.Project(s.x, s.y, 0.9)
+		if !ok {
+			continue
+		}
+		x, y := int(sx), int(sy)
+		if x >= 0 && y >= 0 && x < MaskTilePx && y < MaskTilePx {
+			o := 4 * (y*MaskTilePx + x)
+			c := color.NRGBA{alone.Pix[o], alone.Pix[o+1], alone.Pix[o+2], alone.Pix[o+3]}
+			if IsUnitColour(c) && (int(c.G)|int(c.B)<<8) != 0 {
+				seen++
+			}
+		}
+	}
+	if bad > 0 || os.Getenv("SHECHU_PNG_DIR") != "" {
+		dump(t, fmt.Sprintf("topdown-%04.0f-%04.0f", tl.cx, tl.cy), alone, with)
+	}
+	for _, m := range first {
+		t.Error(m)
+	}
+	return bad, seen
+}
+
+// grab renders f and reads the picture back.
+func grab(r *Renderer, f *view.Frame) *image.NRGBA {
+	r.render(f)
+	img := image.NewNRGBA(image.Rect(0, 0, MaskTilePx, MaskTilePx))
+	r.cam.ColorTexture().ReadPixels(img.Pix)
+	return img
+}
+
+// dump writes both passes where SHECHU_PNG_DIR says, else to the test's
+// temporary directory.
+func dump(t *testing.T, name string, imgs ...*image.NRGBA) {
+	dir := os.Getenv("SHECHU_PNG_DIR")
+	if dir == "" {
+		dir = t.TempDir()
+	}
+	for i, img := range imgs {
+		p := filepath.Join(dir, fmt.Sprintf("%s-%d.png", name, i))
+		f, err := os.Create(p)
+		if err != nil {
+			t.Log(err)
+			return
+		}
+		_ = png.Encode(f, img)
+		_ = f.Close()
+		t.Log("wrote", p)
+	}
+}

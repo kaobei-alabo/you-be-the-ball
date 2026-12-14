@@ -1,0 +1,203 @@
+package main
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/hajimehoshi/ebiten/v2"
+
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/rules"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/screen"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/view"
+	"github.com/kaobei-alabo/you-be-the-ball/shell/ui"
+)
+
+// Update runs one frame of every seat: the screenless host (-as guest),
+// the window's Scene with the keyboard or its driver, then the driven
+// guests; then the ghost check, the run length and the benchmark.
+func (a *app) Update() error {
+	if a.stopped {
+		return ebiten.Termination
+	}
+	if a.err != nil {
+		return ebiten.Termination
+	}
+	if a.host != nil {
+		in := a.hostDrv.Next(&a.hostPic, 0)
+		a.hostPic, _, _, _ = a.host.Frame(in)
+	}
+	a.takeJoins()
+	if a.scene != nil {
+		_ = a.scene.Update(a.windowKeys())
+		if out, done := a.scene.Done(); done {
+			a.stop(0, fmt.Sprintf("devplay: the match is over (%+v)", out))
+			return nil
+		}
+	}
+	for _, d := range a.seats {
+		in := d.d.Next(d.picOrNil(), d.seat)
+		if p, _, ok, _, _, err := d.g.Frame(in); ok {
+			d.pic, d.have = p, true
+		} else if err != nil && a.err == nil {
+			a.err = fmt.Errorf("seat %d: %w", d.seat, err)
+		}
+	}
+	a.check()
+	return nil
+}
+
+// takeJoins picks up guests that have joined, and the window's own seat
+// with -as guest.
+func (a *app) takeJoins() {
+	for {
+		select {
+		case d := <-a.joinCh:
+			if d.err != nil {
+				a.err = fmt.Errorf("seat %d could not join: %w", d.seat, d.err)
+				return
+			}
+			a.seats = append(a.seats, d)
+		case j := <-a.sceneCh:
+			if j.err != nil {
+				a.err = fmt.Errorf("the window's seat could not join: %w", j.err)
+				return
+			}
+			a.scene = j.s
+		default:
+			return
+		}
+	}
+}
+
+func (d *driven) picOrNil() *rules.Picture {
+	if !d.have {
+		return nil
+	}
+	return &d.pic
+}
+
+// windowKeys is the keyboard, or the shown seat's driver as keys.
+func (a *app) windowKeys() ui.Input {
+	if a.self == nil {
+		return ui.Read()
+	}
+	v := a.view()
+	if v == nil {
+		return ui.Input{}
+	}
+	return keysOf(a.self.Next(v.Picture(), a.shownSeat()))
+}
+
+// view is the window's screen, once made.
+func (a *app) view() *screen.View {
+	for _, v := range a.views {
+		if v != nil {
+			return v
+		}
+	}
+	return nil
+}
+
+// check runs the ghost check's verdict, the run length and the benchmark.
+func (a *app) check() {
+	if err, _ := a.ghosts.found(); err != nil {
+		a.ghost = err
+		return // Draw saves the picture, then stops
+	}
+	if err := viewGhost(); err != nil {
+		a.ghost = err
+		return
+	}
+	if runDone(a.o, a.simTime(), a.nextSh, a.shotAt) {
+		a.stop(0, fmt.Sprintf("devplay: ran %v of match time, %d host ticks checked, no body inside a solid", a.o.run, a.ticks()))
+	}
+	if a.bench != nil {
+		if v := a.view(); v != nil && v.Ready() {
+			if done := a.bench.step(v); done {
+				a.exit = a.bench.report()
+				a.stopped = true
+			}
+		}
+	}
+}
+
+// viewGhost is the ghost check of what the window draws (architecture
+// 3.7, layers 4 and 5): a pictured point the view found inside a solid (a
+// rules or unpacking bug) or a point it was about to draw inside one.
+// The host's CheckSolid cannot see either.
+func viewGhost() error {
+	_, bad := view.GuardCount()
+	if drawn := view.DrawnCount(); bad > 0 || drawn > 0 {
+		return fmt.Errorf("the window's view: %d pictured and %d drawn points inside a solid", bad, drawn)
+	}
+	return nil
+}
+
+// runDone is whether -run is over: its match time has been played and
+// every screenshot asked for has been taken (none without -shots).
+func runDone(o opts, sim time.Duration, nextSh int, shotAt []time.Duration) bool {
+	if o.run <= 0 || sim < o.run {
+		return false
+	}
+	return o.shots == "" || nextSh >= len(shotAt)
+}
+
+func (a *app) ticks() int {
+	_, t := a.ghosts.found()
+	return t
+}
+
+// Draw draws the window's Scene into a canvas (so it can be saved), puts
+// it on the screen and takes the screenshots that are due.
+func (a *app) Draw(dst *ebiten.Image) {
+	b := dst.Bounds()
+	if a.canvas == nil || a.canvas.Bounds() != b {
+		a.canvas = ebiten.NewImage(b.Dx(), b.Dy())
+	}
+	a.canvas.Clear()
+	if a.scene != nil {
+		a.scene.Draw(a.canvas)
+	}
+	dst.DrawImage(a.canvas, nil)
+	if a.bench != nil {
+		a.bench.frame()
+	}
+	a.shoot()
+}
+
+// shoot saves the screenshots that are due, and the ghost's picture.
+func (a *app) shoot() {
+	k := max(1, a.canvas.Bounds().Dx()/ui.ScreenW)
+	if a.ghost != nil {
+		msg := "devplay: GHOST: " + a.ghost.Error()
+		if a.o.shots != "" {
+			if p, err := savePNG(a.canvas, a.o.shots, fmt.Sprintf("ghost-%dx.png", k)); err == nil {
+				msg += "\n  picture: " + p
+			}
+		}
+		a.stop(3, msg)
+		return
+	}
+	v := a.view()
+	if a.o.shots == "" || a.nextSh >= len(a.shotAt) || v == nil || !v.Ready() {
+		return
+	}
+	if t := a.simTime(); t >= a.shotAt[a.nextSh] {
+		name := fmt.Sprintf("devplay-%s-%06.2fs-%dx.png", a.o.self, t.Seconds(), k)
+		if p, err := savePNG(a.canvas, a.o.shots, name); err != nil {
+			a.err = err
+		} else {
+			fmt.Println("devplay: wrote", p)
+		}
+		a.nextSh++
+	}
+}
+
+// Layout is the app's screen, as large as the shown match wants it.
+func (a *app) Layout(int, int) (int, int) {
+	k := 1
+	if a.scene != nil {
+		k = a.scene.Detail()
+	}
+	return ui.ScreenW * k, ui.ScreenH * k
+}

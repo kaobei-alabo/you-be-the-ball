@@ -1,0 +1,238 @@
+package main
+
+import (
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"math"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/hajimehoshi/ebiten/v2"
+
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/hud"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/scene3d"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/view"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
+	"github.com/kaobei-alabo/you-be-the-ball/shell/ui"
+)
+
+// tool is the window: it uploads, then flies, shoots or shows the mask.
+type tool struct {
+	a      *scene3d.Assets
+	o      opts
+	k      int
+	rend   *scene3d.Renderer
+	hud    *hud.HUD
+	frame  view.Frame
+	screen *ebiten.Image
+	shots  []spot
+	next   int
+	start  time.Time
+	speed  float64
+	err    error
+}
+
+// spot is one fixed frame: where the camera looks and who stands there.
+type spot struct {
+	name string
+	x, y float64
+}
+
+// spots are the fixed frames of -shot: the middle, both bases, a lane, a
+// ramp of 中路 and the night market.
+var spots = []spot{
+	{"centre", 1280, 720}, {"blue-base", 296, 1144}, {"top-lane", 176, 640},
+	{"mid-ramp", 380, 1060}, {"market", 1100, 860}, {"red-base", 2264, 296},
+}
+
+func newTool(a *scene3d.Assets, o opts) *tool {
+	k := max(1, min(o.detail, 2))
+	t := &tool{a: a, o: o, k: k, rend: scene3d.NewRenderer(a, nil, k), hud: hud.New(nil), start: time.Now(), speed: 480}
+	t.hud.SetMinimap(a.World.Minimap)
+	w, h := t.Layout(0, 0)
+	t.screen = ebiten.NewImage(w, h)
+	if o.shot != "" {
+		t.shots = spots
+	}
+	x, y := 1280.0, 720.0
+	if o.at != "" {
+		fmt.Sscanf(o.at, "%f,%f", &x, &y)
+	}
+	t.look(x, y)
+	if o.mask {
+		t.rend.SetMask(scene3d.MaskIDs)
+	}
+	return t
+}
+
+// look puts the camera over (x, y) with two capsules standing near it.
+func (t *tool) look(x, y float64) {
+	t.frame.Cam = view.CameraPose{FX: x, FY: y - world.PxPerUnit*view.CamSouthBias, Pitch: view.CamPitchDeg,
+		Dist: view.CamDist, FovY: view.CamFovYDeg}
+	t.frame.Units = t.frame.Units[:0]
+	for i, d := range [][2]float64{{-40, 0}, {40, 24}} {
+		px, py := freeNear(x+d[0], y+d[1])
+		team := world.Team(i % 2)
+		t.frame.Units = append(t.frame.Units, view.Unit{ID: uint16(i + 1), Kind: world.KindHero,
+			Char: kit.CharID(i * 3), Team: team, X: px, Y: py, Yaw: float32(i) * math.Pi, Clip: "walk",
+			ClipSpeed: 1, HP: 600, MaxHP: 600, Alpha: 1, Mine: i == 0, Ally: i == 0})
+	}
+	t.frame.Own = 0
+	t.rend.SetTopDown(t.o.mask, x, y)
+	t.frame.Mini.Frust = t.frame.Cam.Ground(view.CamAspect)
+}
+
+// freeNear is the nearest point to (x, y) where a 社畜's foot is free on
+// the Walk mask, searched in rings.
+func freeNear(x, y float64) (float64, float64) {
+	m, f := &world.Get().Masks[world.LayerWalk], world.FootOf(world.KindHero)
+	for r := 0.0; r < 400; r += 4 {
+		for a := 0.0; a < 2*math.Pi; a += math.Pi / 16 {
+			px, py := x+r*math.Cos(a), y+r*math.Sin(a)
+			p := world.Pt{X: int32(px * world.Sub), Y: int32(py * world.Sub)}
+			if m.FreeBox(f.Box(p)) {
+				return float64(p.X) / world.Sub, float64(p.Y) / world.Sub
+			}
+		}
+	}
+	return x, y
+}
+
+func (t *tool) Update() error {
+	if done, err := t.rend.Upload(50 * time.Millisecond); err != nil {
+		t.err = err
+		return ebiten.Termination
+	} else if !done {
+		return nil
+	}
+	el := time.Since(t.start)
+	for i := range t.frame.Units {
+		t.frame.Units[i].ClipT = float32(el.Seconds())
+	}
+	switch {
+	case t.shots != nil:
+		return t.shoot()
+	case t.o.view:
+		t.fly()
+		if t.o.seconds > 0 && el > t.o.seconds {
+			return ebiten.Termination
+		}
+	}
+	return nil
+}
+
+// fly moves the camera with the keys.
+func (t *tool) fly() {
+	in := ui.Read()
+	dt := 1.0 / 60
+	x, y := t.frame.Cam.FX, t.frame.Cam.FY+world.PxPerUnit*view.CamSouthBias
+	if in.Holds(ui.Left) {
+		x -= t.speed * dt
+	}
+	if in.Holds(ui.Right) {
+		x += t.speed * dt
+	}
+	if in.Holds(ui.Up) {
+		y -= t.speed * dt
+	}
+	if in.Holds(ui.Down) {
+		y += t.speed * dt
+	}
+	t.look(x, y)
+}
+
+// shoot renders the next fixed frame into the screen image and saves it.
+func (t *tool) shoot() error {
+	if t.next >= len(t.shots) {
+		return ebiten.Termination
+	}
+	s := t.shots[t.next]
+	t.next++
+	name := s.name
+	t.look(s.x, s.y)
+	if t.o.mask {
+		name += "-mask"
+	}
+	if t.o.walls {
+		name += "-walls"
+	}
+	t.compose(time.Duration(t.next) * time.Second)
+	path := filepath.Join(t.o.shot, fmt.Sprintf("%s-%dx.png", name, t.k))
+	if err := save(t.screen, path); err != nil {
+		t.err = err
+		return ebiten.Termination
+	}
+	fmt.Println("wrote", path)
+	return nil
+}
+
+// compose draws one full picture into t.screen, as the game lays it out.
+func (t *tool) compose(now time.Duration) {
+	t.rend.Render(&t.frame, now)
+	t.screen.Fill(color.Black)
+	img := t.rend.Image()
+	if img == nil {
+		return
+	}
+	op := &ebiten.DrawImageOptions{}
+	if !t.o.mask {
+		op.GeoM.Translate(0, float64(scene3d.ViewTop*t.k))
+	}
+	t.screen.DrawImage(img, op)
+	if t.o.mask {
+		return
+	}
+	r := image.Rect(0, scene3d.ViewTop*t.k, scene3d.ViewW*t.k, (scene3d.ViewTop+scene3d.ViewH)*t.k)
+	wv := t.screen.SubImage(r).(*ebiten.Image)
+	p := shifted{t.rend, float64(scene3d.ViewTop * t.k)}
+	if t.o.walls {
+		t.hud.DrawWalls(wv, t.frame.Cam, p, t.k)
+	}
+	t.hud.DrawWorld(wv, &t.frame, p, t.k)
+	t.hud.DrawScreen(t.screen, &t.frame, t.k)
+}
+
+func (t *tool) Draw(dst *ebiten.Image) {
+	if t.shots == nil {
+		t.compose(time.Since(t.start))
+	}
+	dst.DrawImage(t.screen, nil)
+}
+
+func (t *tool) Layout(int, int) (int, int) {
+	if t.o.mask {
+		return scene3d.MaskTilePx, scene3d.MaskTilePx
+	}
+	return ui.ScreenW * t.k, ui.ScreenH * t.k
+}
+
+// shifted moves the renderer's projection down to the world view.
+type shifted struct {
+	r  *scene3d.Renderer
+	dy float64
+}
+
+func (s shifted) Project(x, y, h float64) (float64, float64, bool) {
+	sx, sy, ok := s.r.Project(x, y, h)
+	return sx, sy + s.dy, ok
+}
+
+// save writes img as a PNG.
+func save(img *ebiten.Image, path string) error {
+	b := img.Bounds()
+	out := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+	img.ReadPixels(out.Pix)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return png.Encode(f, out)
+}
