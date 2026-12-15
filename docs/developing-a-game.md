@@ -16,6 +16,7 @@
 
 - 回合制：`games/counter`（規則）和 `games/counter/screen`（畫面）
 - 即時制：`games/dodgeball/internal/rules`（規則）和 `games/dodgeball/internal/screen`（畫面）
+- 即時制的第二個例子：`games/shechu/internal/rules` 和 `games/shechu/internal/screen`（社畜亂打）。它是分隊遊戲，自己分隊（`MatchSetup.Seed` 加上選項），在對局裡選角，用 `HoldsLetter` 讀 J K L 和 Q E R，用 `PlayerStep: 2` 要求雙數人數，並實作 `shell.Detailed` 畫在 1536×864 的大畫面上。
 
 ### 要選哪一種？
 
