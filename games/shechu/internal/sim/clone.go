@@ -19,6 +19,8 @@ func (s *State) Clone() *State {
 	c.Zones = slices.Clone(s.Zones)
 	c.Hits = slices.Clone(s.Hits)
 	c.ev = slices.Clone(s.ev)
+	c.dead = slices.Clone(s.dead)
+	c.snap, c.walks = nil, nil // scratch, never shared
 	for i := range c.Heroes {
 		if h := s.Heroes[i].Cast; h != nil {
 			job := *h

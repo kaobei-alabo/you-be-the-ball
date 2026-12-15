@@ -39,6 +39,17 @@ type Picture struct {
 	Bldg      []byte    // packed 4 B records, world.Buildings order
 	Zones     []ZonePic // zones, puddle, ledger mat, decoy, 限時動態 markers, flags
 	Pick      []PickPic // only during Pick and Lineup
+	// Score is each seat's line of the result card, only during the
+	// Ending, so the card drawn inside the Ending (architecture 4.2) is
+	// the result's; levels are in Heroes.
+	Score []ScorePic
+}
+
+// ScorePic is one seat's counts for the result card (Picture.Score): kills,
+// deaths and assists capped at 255, and whether it is 本月最佳員工.
+type ScorePic struct {
+	Kills, Deaths, Assists uint8
+	MVP                    bool
 }
 
 // HeroPic is one seat's 社畜 in the picture. X and Y are whole map pixels,
@@ -66,15 +77,35 @@ const (
 	HeroRecast                     // a 限時動態 return is ready (M4)
 )
 
-// The values of HeroPic.Anim: what the 社畜 is doing, for its clip.
+// The values of HeroPic.Anim and of a unit record's Act: what the unit is
+// doing, for its clip. AnimT is the ticks left of an attack's pose.
 const (
-	AnimIdle = uint8(sim.ActIdle)
-	AnimWalk = uint8(sim.ActWalk)
+	AnimIdle   = uint8(sim.ActIdle)
+	AnimWalk   = uint8(sim.ActWalk)
+	AnimAttack = uint8(sim.ActAttack)
+)
+
+// The bits of HeroPic.Status: bit k is sim's status kind k (StatusOf),
+// and StatusRush is 趕打卡 (+50% on the own half, not hurt for 3 s).
+const (
+	StatusSlow = uint32(1) << sim.SKSlow
+	StatusDoT  = uint32(1) << sim.SKDoT
+	StatusRush = uint32(1) << 31
+)
+
+// The bits of a minion or creature record's Status (5 bits, map.md
+// section 11).
+const (
+	UnitStunned uint8 = 1 << iota
+	UnitRooted
+	UnitSlowed
+	UnitTaunted
+	UnitAwake // a camp creature that is fighting
 )
 
 // PictureV is Picture.V, the layout of the picture; it changes with
 // Info.Version.
-const PictureV = 1
+const PictureV = 3
 
 // The end reasons of Picture.End (End>>2; End&3 is the losing team, or
 // world.TeamNeutral on a draw), sim's EndReason values.
@@ -96,7 +127,9 @@ type ZonePic struct {
 	HP    int16
 }
 
-// PickPic is one seat's pick cursor.
+// PickPic is one seat's pick (Picture.Pick, during Pick and Lineup):
+// Cursor is the card it hovers, 0..13 (kit.CharID order on the 7x2 grid)
+// or -1 before its first press; Char is the 社畜 it locked, or -1.
 type PickPic struct {
 	Cursor int8
 	Locked bool
@@ -124,53 +157,151 @@ type BldRec struct {
 }
 
 // pictureOf is what every player is shown after the tick s has just run.
-// It is built fresh: the Heroes slice is new, and nothing in it points into
-// s, so the framework may encode it later on another goroutine while the
-// host steps on (TestPictureDoesNotAlias).
+// It is built fresh: the Heroes slice and the packed records are new, and
+// nothing in it points into s, so the framework may encode it later on
+// another goroutine while the host steps on (TestPictureDoesNotAlias).
 func pictureOf(s *sim.State) Picture {
 	p := Picture{
 		V: PictureV, Tick: s.Tick, Phase: s.Phase,
 		PhaseLeft: uint16(max(0, min(s.PhaseT, 1<<16-1))),
 		Clock:     uint16(max(0, min(s.Clock*10/sim.TPS, 1<<16-1))),
 		WaveIn:    waveIn(s),
+		Kills:     [2]uint8{uint8(min(s.Kills[0], 255)), uint8(min(s.Kills[1], 255))},
 		End:       uint8(s.End.Reason)<<2 | uint8(s.End.Loser&3),
 		Heroes:    make([]HeroPic, s.NHeroes),
 	}
 	for i := range s.NHeroes {
-		p.Heroes[i] = heroPic(&s.Heroes[i], s.Phase)
+		p.Heroes[i] = heroPic(s, i)
+	}
+	if len(s.Minions) > 0 {
+		p.Minions = make([]byte, 0, len(s.Minions)*unitRecBytes)
+		for i := range s.Minions {
+			p.Minions = AppendUnit(p.Minions, minionRec(&s.Minions[i]))
+		}
+	}
+	p.Bldg = make([]byte, 0, len(s.Bldg)*bldRecBytes)
+	for i := range s.Bldg {
+		p.Bldg = AppendBldg(p.Bldg, bldgRec(s, i))
+	}
+	if s.Phase == PhaseEnding {
+		p.Score = scoreOf(s)
+	}
+	if s.Phase == PhasePick || s.Phase == PhaseLineup {
+		p.Pick = make([]PickPic, s.NHeroes)
+		for i := range p.Pick {
+			p.Pick[i] = pickPic(&s.Pick[i])
+		}
 	}
 	return p
 }
 
+// scoreOf is every seat's line of the result card as it stands.
+func scoreOf(s *sim.State) []ScorePic {
+	out := make([]ScorePic, s.NHeroes)
+	mvp := s.MVP()
+	c := func(n int32) uint8 { return uint8(max(0, min(n, 255))) }
+	for i := range out {
+		st := &s.Heroes[i].Stats
+		out[i] = ScorePic{Kills: c(st.Kills), Deaths: c(st.Deaths), Assists: c(st.Assists), MVP: i == mvp}
+	}
+	return out
+}
+
+// pickPic is one seat's pick as every screen shows it: the card under its
+// cursor (-1 before its first press) and, once locked, its 社畜 (-1 until
+// then). Every seat sees every cursor; the pick screen hides the enemy's.
+func pickPic(ps *sim.PickSlot) PickPic {
+	pp := PickPic{Cursor: ps.Cursor, Locked: ps.Locked, Char: -1}
+	if ps.Locked {
+		pp.Char = int8(ps.Char)
+	}
+	return pp
+}
+
 // heroPic is one 社畜 as the picture shows it.
-func heroPic(h *sim.Hero, ph Phase) HeroPic {
+func heroPic(s *sim.State, seat int) HeroPic {
+	h := &s.Heroes[seat]
 	hp := HeroPic{Char: -1, Facing: h.Facing, Anim: uint8(h.Act), Lvl: uint8(h.Level)}
-	if ph < PhaseCountdown {
+	if s.Phase < PhaseCountdown {
 		return hp // not in play yet
 	}
 	x, y := pixel(h.Body.Pos())
 	hp.Char, hp.X, hp.Y = int8(h.Char), x, y
 	hp.HP, hp.MaxHP = clamp16(h.HP), clamp16(h.MaxHP)
+	hp.AnimT = uint8(min(max(h.ActT, 0), 255))
 	hp.Warp = h.Body.WarpN()
-	hp.Speed = uint8(min(kit.Get(h.Char).Speed, 255))
+	hp.Speed = uint8(min(s.Speed(seat), 255))
+	hp.XPPct = xpPct(h)
+	hp.Status = StatusOf(&h.Core)
+	if s.Rushing(seat) {
+		hp.Status |= StatusRush
+	}
 	if h.Away || h.Meeting {
 		hp.Flags |= HeroAway
 	}
+	if h.Dead {
+		hp.Flags |= HeroDead
+		hp.Respawn = uint8(min((h.Respawn+sim.TPS-1)/sim.TPS, 255))
+	}
 	return hp
+}
+
+// xpPct is how far the 社畜 is from its level to the next, 0..100 (100 at
+// the top level).
+func xpPct(h *sim.Hero) uint8 {
+	lvl := int(h.Level)
+	if lvl >= len(kit.XPCum) {
+		return 100
+	}
+	lo, hi := float64(kit.XPCum[lvl-1]), float64(kit.XPCum[lvl])
+	return uint8(max(0, min(math.Floor((h.XP-lo)*100/(hi-lo)), 100)))
+}
+
+// StatusOf is a unit's statuses as HeroPic.Status bits: bit k for sim's
+// status kind k.
+func StatusOf(c *sim.Core) uint32 {
+	var b uint32
+	for i := range int(c.St.N) {
+		b |= 1 << c.St.A[i].Kind
+	}
+	return b
+}
+
+// minionRec is one minion as its packed record shows it.
+func minionRec(m *sim.Minion) UnitRec {
+	x, y := pixel(m.Body.Pos())
+	r := UnitRec{ID: uint16(m.ID), X: x, Y: y, HPFrac: hpFrac(m.HP, m.MaxHP), Team: m.Team, Kind: m.BK,
+		Warp: m.Body.WarpN() & 3, Act: uint8(m.Act)}
+	if st := StatusOf(&m.Core); st&StatusSlow != 0 {
+		r.Status |= UnitSlowed
+	}
+	return r
+}
+
+// bldgRec is building i as its packed record shows it.
+func bldgRec(s *sim.State, i int) BldRec {
+	b := &s.Bldg[i]
+	return BldRec{
+		HP: uint16(max(0, min(math.Ceil(b.HP), 1<<16-1))), Locked: b.Locked, Fallen: b.Fallen,
+		Dark: b.Dark > 0, Protected: b.Protected,
+		HitRecent: b.HitAt > 0 && s.Clock-b.HitAt < sim.Ticks(sim.HitRecent),
+		ShotT:     uint8(min(max(b.ShotT, 0), 255)),
+	}
+}
+
+// hpFrac is hp over max as 0..255, rounded up so a living unit never
+// shows 0.
+func hpFrac(hp, maxHP float64) uint8 {
+	if maxHP <= 0 || hp <= 0 {
+		return 0
+	}
+	return uint8(max(1, min(math.Ceil(hp*255/maxHP), 255)))
 }
 
 // waveIn is the time to the next wave in 0.1 s, capped at a byte; 0
 // outside the fight.
 func waveIn(s *sim.State) uint8 {
-	if s.Phase != PhaseFight {
-		return 0
-	}
-	first, period := sim.Ticks(sim.FirstWave), sim.Ticks(s.Cfg.WavePeriod)
-	left := first - s.Clock
-	if left <= 0 && period > 0 {
-		left = period - (s.Clock-first)%period
-	}
-	return uint8(max(0, min(left*10/sim.TPS, 255)))
+	return uint8(max(0, min(s.NextWave()*10/sim.TPS, 255)))
 }
 
 // pixel is p in whole map pixels, rounded half away from zero (so twins

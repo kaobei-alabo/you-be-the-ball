@@ -14,13 +14,18 @@ import (
 	"github.com/kaobei-alabo/you-be-the-ball/framework/gametest"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/devdrive"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/hud"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/rules"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/scene3d"
 	"github.com/kaobei-alabo/you-be-the-ball/shell"
 	"github.com/kaobei-alabo/you-be-the-ball/shell/ui"
 )
 
-// testGame runs the package's tests inside one Ebitengine frame.
+// testGame runs the package's tests inside one Ebitengine frame. Every
+// test must Close the views it makes: with TestNewIsQuick's view left open,
+// under the race detector every 2D draw of the run came out blank after
+// about 95 s of TestDrawPhases (even a plain Fill on a new image), which
+// failed TestDrawPhases and TestLoadFailureSaysSo in CI's race step.
 type testGame struct {
 	m    *testing.M
 	code int
@@ -91,6 +96,7 @@ func TestNewIsQuick(t *testing.T) {
 			time.Sleep(2 * time.Millisecond) // the generation runs on its own
 		}
 	}
+	defer m.v.Close()
 	t.Logf("ready after %d draws; the slowest uploading Draw took %v", draws, slowest)
 	if slowest > 2*scene3d.UploadBudget+6*time.Millisecond && !raceOn { // the race detector is 5-10x slower
 		t.Errorf("an uploading Draw took %v (budget %v of upload)", slowest, scene3d.UploadBudget)
@@ -137,45 +143,127 @@ func TestInputKeys(t *testing.T) {
 	}
 }
 
-// TestDrawPhases (M1's part of TestDrawEveryPhase): a real match's 3-2-1
-// and Fight are drawn at both sizes with no panic, the world view
-// mostly not the clear colour and something in the top bar.
+// TestDrawPhases (M2's part of TestDrawEveryPhase): a real match is drawn
+// at both sizes through every phase: the pick screen while the seats pick
+// (before and after the 3D world is ready), the line-up, the 3-2-1, the
+// fight, and the Ending with the end glide and then the result card, with
+// no panic, the world view mostly drawn and text in the top bar. The
+// match starts its fight at 19:57, so 大樓熄燈 ends it three seconds in.
 func TestDrawPhases(t *testing.T) {
 	for _, k := range []int{1, 2} {
 		v, _ := New(twoSeats(), NewResources())
 		v.SetDetail(k)
 		setup := twoSeats().Setup
-		r := gametest.NewRealtime[rules.Picture, rules.Input, rules.Event](t, rules.New(), setup)
-		ds := map[game.SeatID]devdrive.Driver{0: devdrive.Lane(1), 1: devdrive.Lane(1)}
+		r := gametest.NewRealtime[rules.Picture, rules.Input, rules.Event](t, rules.New(rules.StartAt(19*time.Minute+57*time.Second)), setup)
+		ds := map[game.SeatID]devdrive.Driver{0: devdrive.Picker(kit.CharSales), 1: devdrive.Picker(kit.CharEngineer)}
 		dst := ebiten.NewImage(ui.ScreenW*k, ui.ScreenH*k)
-		seen := map[rules.Phase]bool{}
+		seen := map[string]bool{}
 		var p *rules.Picture
-		for tick := 0; tick < 60*8; tick++ {
+		end := time.Now().Add(3 * time.Minute)
+		for tick := 0; tick < 60*30; tick++ {
+			if over, _ := r.Match.Over(); over {
+				break
+			}
+			if time.Now().After(end) {
+				t.Fatalf("k=%d: the match was not drawn to its end in 3 minutes (tick %d)", k, tick)
+			}
 			evs := r.Step(devdrive.Inputs(ds, p))
 			pic := r.State
 			p = &pic
 			v.Update(pic, evs)
-			for !v.ready {
-				v.Draw(dst)
-				if !v.ready {
-					time.Sleep(time.Millisecond)
-				}
+			if pic.Phase >= rules.PhaseLineup {
+				waitReady(t, v, dst, end) // from the line-up on, the 3D world must be there
 			}
 			v.Draw(dst)
-			if !seen[pic.Phase] {
-				seen[pic.Phase] = true
-				if !checkDrawn(t, dst, k, pic.Phase) && os.Getenv("CI") != "" && len(seen) == 1 {
-					t.Skip("Tetra3D draws nothing on this display (CI): the picture tests are a local check")
-				}
+			name := phaseShot(&pic)
+			if seen[name] || name == "" {
+				continue
+			}
+			seen[name] = true
+			if pic.Phase == rules.PhasePick || pic.Phase == rules.PhaseLineup {
+				checkPick(t, dst, k, name)
+				continue
+			}
+			if !checkDrawn(t, dst, k, pic.Phase) && os.Getenv("CI") != "" {
+				t.Skip("Tetra3D draws nothing on this display (CI): the picture tests are a local check")
 			}
 		}
-		// Gather ends on the first Step when every seat is there, as here.
-		for _, ph := range []rules.Phase{rules.PhaseCountdown, rules.PhaseFight} {
-			if !seen[ph] {
-				t.Errorf("k=%d: phase %d never drawn", k, ph)
+		t.Logf("k=%d: %d Draws while waiting for the 3D world", k, waitDraws)
+		for _, name := range []string{"pick", "lineup", "countdown", "fight", "ending-glide", "ending-card"} {
+			if !seen[name] {
+				t.Errorf("k=%d: %s never drawn", k, name)
 			}
 		}
 		v.Close()
+	}
+}
+
+// phaseShot names the moments of a match TestDrawPhases checks once each.
+func phaseShot(p *rules.Picture) string {
+	switch p.Phase {
+	case rules.PhasePick:
+		return "pick"
+	case rules.PhaseLineup:
+		return "lineup"
+	case rules.PhaseCountdown:
+		return "countdown"
+	case rules.PhaseFight:
+		return "fight"
+	case rules.PhaseEnding:
+		left := float64(p.PhaseLeft) / 60
+		switch {
+		case left < 9 && left > 7:
+			return "ending-glide"
+		case left < 4:
+			return "ending-card"
+		}
+	}
+	return ""
+}
+
+// waitReady draws until the 3D world is uploaded, or fails at end (a load
+// error or a stall must not spin for ever). While the world is still being
+// generated there is nothing to upload, so it draws only every waitDraw
+// rather than spinning (every test runs inside one Ebitengine frame).
+func waitReady(t *testing.T, v *View, dst *ebiten.Image, end time.Time) {
+	t.Helper()
+	for !v.ready {
+		if v.err != nil {
+			t.Fatalf("the 3D world failed: %v", v.err)
+		}
+		if time.Now().After(end) {
+			t.Fatal("the 3D world was not ready in time")
+		}
+		if !v.pending.Ready() {
+			time.Sleep(waitDraw) // the generation runs on its own; nothing to upload yet
+		}
+		v.Draw(dst)
+		waitDraws++
+	}
+}
+
+// waitDraw is how long waitReady sleeps between Draws while the 3D world is
+// generated, and waitDraws counts its Draws (logged by TestDrawPhases).
+const waitDraw = 25 * time.Millisecond
+
+var waitDraws int
+
+// checkPick checks a drawn pick screen: not the 「載入中」 card, many colours
+// over the grid (cards, faces, tags).
+func checkPick(t *testing.T, dst *ebiten.Image, k int, name string) {
+	t.Helper()
+	b := dst.Bounds()
+	px := make([]byte, 4*b.Dx()*b.Dy())
+	dst.ReadPixels(px)
+	colours := map[[3]byte]bool{}
+	for y := 60 * k; y < 300*k; y += 2 {
+		for x := 0; x < b.Dx(); x += 2 {
+			o := 4 * (y*b.Dx() + x)
+			colours[[3]byte{px[o], px[o+1], px[o+2]}] = true
+		}
+	}
+	if len(colours) < 40 {
+		t.Errorf("k=%d %s: the pick grid shows only %d colours", k, name, len(colours))
 	}
 }
 
@@ -271,4 +359,26 @@ func samePixels(a, b *ebiten.Image) bool {
 	a.ReadPixels(pa)
 	b.ReadPixels(pb)
 	return bytes.Equal(pa, pb)
+}
+
+// TestPictureIsTheViewsOwn: the view keeps a copy of the newest picture in
+// its own buffers (for devplay's drivers): when the framework reuses the
+// picture's memory afterwards, the view's copy does not change.
+func TestPictureIsTheViewsOwn(t *testing.T) {
+	v, _ := New(twoSeats(), NewResources())
+	defer v.Close()
+	r := gametest.NewRealtime[rules.Picture, rules.Input, rules.Event](t, rules.New(rules.Picks(kit.CharSales, kit.CharEngineer)), twoSeats().Setup)
+	for r.State.Phase != rules.PhaseFight {
+		r.Step(nil)
+	}
+	p := r.State
+	p.Heroes = append([]rules.HeroPic(nil), p.Heroes...)
+	p.Bldg = append([]byte(nil), p.Bldg...)
+	v.Update(p, nil)
+	x, b0 := p.Heroes[0].X, p.Bldg[0]
+	p.Heroes[0].X, p.Bldg[0] = x+100, b0+1 // the framework reuses its memory
+	if got := v.Picture(); got.Phase != rules.PhaseFight || got.Heroes[0].X != x || got.Bldg[0] != b0 {
+		t.Errorf("the view's picture changed with the framework's memory: x %d (want %d), building byte %d (want %d)",
+			got.Heroes[0].X, x, got.Bldg[0], b0)
+	}
 }

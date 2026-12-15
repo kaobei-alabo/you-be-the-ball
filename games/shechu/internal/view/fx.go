@@ -1,15 +1,27 @@
 package view
 
+import "github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
+
 // The effects a Frame carries. Their fields grow with the milestones that
-// draw them (M2 shots and numbers, M3 zones and stamps); M1 draws none.
+// draw them (M2 shots and numbers, M3 zones and stamps).
 
 // Shot is a shot in flight, homing on its target's drawn point.
 type Shot struct {
-	Kind    uint8
-	X, Y, H float64 // map px, units above the ground
-	TX, TY  float64
-	Apex    float64
+	Kind    uint8      // the event's sim ShotKind: ShotFromHero, ShotFromBldg or ShotFromMinion
+	Team    world.Team // the shooter's
+	Char    int8       // the shooting 社畜, or -1
+	X, Y, H float64    // where it is now: map px, units above the ground
+	TX, TY  float64    // where it is going (the target's drawn point)
+	Apex    float64    // the top of its arc, units
+	T       float32    // seconds since it left, for a tumble
 }
+
+// The values of Shot.Kind (sim's ShotKind, which view may not import).
+const (
+	ShotFromHero uint8 = iota
+	ShotFromBldg
+	ShotFromMinion
+)
 
 // Zone is a lasting area drawn on the ground.
 type Zone struct {

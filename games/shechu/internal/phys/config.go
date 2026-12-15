@@ -29,9 +29,14 @@ const (
 	lineStep = 8 * world.Sub
 
 	// Soft separation: push this share of the overlap, at most sepMax a
-	// tick (Push, ClampPush).
+	// tick on each axis (Push, ClampPush). sepMax (0.5 px a tick, 30 px/s)
+	// stays under the slowest walk on each axis (a minion's 60 px/s is
+	// 0.71 px a tick on a diagonal), so a walker always gains ground on
+	// whatever pushes it: units never block each other. At 2 px a tick a
+	// faster 社畜 shoved a slower one backwards and a head-on pair stood
+	// locked nose to nose.
 	sepShare = 0.5
-	sepMax   = 2 * world.Sub
+	sepMax   = world.Sub / 2
 
 	// maxMove is the longest component a single Slide or Sweep is asked
 	// to make; a longer move is shortened along its own direction. Nothing

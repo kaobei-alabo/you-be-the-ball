@@ -22,6 +22,11 @@ const (
 	hugTilt                    = 40
 	hugWanderMin, hugWanderMax = 20, 150
 
+	// Duel: walk out along the lane until the foe is within duelSight px,
+	// then close in until within duelClose (inside every melee reach).
+	duelSight = 320.0
+	duelClose = 28.0
+
 	// Picker: hold an arrow on one frame and let go on the next, so each
 	// hold is a press (the rules see edges).
 	pickCols = 7

@@ -10,6 +10,7 @@ import (
 	"github.com/kaobei-alabo/you-be-the-ball/framework/game"
 	"github.com/kaobei-alabo/you-be-the-ball/framework/gametest"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/devdrive"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/phys"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/rules"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/sim"
@@ -24,6 +25,9 @@ type RunConfig struct {
 	Drivers func(game.SeatID) devdrive.Driver // nil, or nil for a seat: devdrive.Stand
 	Options game.Options
 	Start   time.Duration // the fight clock at its start
+	// Picks is each seat's 社畜 (rules.Picks: the Pick phase is skipped);
+	// nil runs the Pick phase, the drivers choosing or the timer.
+	Picks []kit.CharID
 }
 
 // Report is what a run measured.
@@ -31,6 +35,7 @@ type Report struct {
 	Hashes                        []uint64 // sim's Hash after every tick
 	Result                        []byte   // the result, if the match ended within Ticks
 	MaxFrameBytes, MeanFrameBytes int      // gob per frame through one persistent encoder (the first frame, with the type descriptions, left out)
+	MaxEvents, MaxMinions         int      // the most events in one frame, the most minion records in one picture
 }
 
 // Run plays c through the framework's game helper (gametest, the same
@@ -45,7 +50,11 @@ func Run(t testing.TB, c RunConfig) Report {
 	t.Helper()
 	setup := gametest.Setup(rules.Info.ID, seatNames(c.Seats), 0)
 	setup.Seed, setup.Options = c.Seed, c.Options
-	r := gametest.NewRealtime[rules.Picture, rules.Input, rules.Event](t, rules.New(rules.StartAt(c.Start)), setup)
+	opts := []rules.Option{rules.StartAt(c.Start)}
+	if c.Picks != nil {
+		opts = append(opts, rules.Picks(c.Picks...))
+	}
+	r := gametest.NewRealtime[rules.Picture, rules.Input, rules.Event](t, rules.New(opts...), setup)
 	s := rules.StateOf(r.Match)
 	ds := map[game.SeatID]devdrive.Driver{}
 	for i := range c.Seats {
@@ -79,6 +88,7 @@ func Run(t testing.TB, c RunConfig) Report {
 			t.Fatalf("proof: seed %d: %v", c.Seed, err)
 		}
 		rep.Hashes = append(rep.Hashes, s.Hash())
+		rep.MaxEvents, rep.MaxMinions = max(rep.MaxEvents, len(evs)), max(rep.MaxMinions, pic.NMinions())
 		meter.add(t, pic, evs)
 		if done, res := r.Match.Over(); done {
 			rep.Result = res
@@ -96,6 +106,12 @@ func Run(t testing.TB, c RunConfig) Report {
 var canary struct {
 	host func(tick int, s *sim.State)
 	pic  func(tick int, p *rules.Picture)
+}
+
+// Cast is n different 社畜 for RunConfig.Picks, a spread of melee and
+// ranged: 業務, 實習生, 客服, 總務, 行銷, 法務 by seat.
+func Cast(n int) []kit.CharID {
+	return []kit.CharID{kit.CharSales, kit.CharIntern, kit.CharService, kit.CharGeneral, kit.CharMarketing, kit.CharLegal}[:n]
 }
 
 // seatNames are n players' names.
@@ -116,8 +132,16 @@ type guard struct {
 func newGuard(sp *phys.Space) guard { return guard{sp: sp, foot: world.FootOf(world.KindHero)} }
 
 // check is the picture-level hard rule (architecture 8.2) for the 社畜 in
-// play in p, against the one before it.
+// play and the minions in p, against the one before it.
 func (g guard) check(prev, p *rules.Picture) error {
+	if err := g.checkHeroes(prev, p); err != nil {
+		return err
+	}
+	return g.checkMinions(prev, p)
+}
+
+// checkHeroes is the picture-level rule for the 社畜.
+func (g guard) checkHeroes(prev, p *rules.Picture) error {
 	for i, h := range p.Heroes {
 		if h.Char < 0 || h.Flags&rules.HeroAway != 0 {
 			continue
@@ -132,6 +156,35 @@ func (g guard) check(prev, p *rules.Picture) error {
 		q := prev.Heroes[i]
 		if q.Char >= 0 && q.Flags&rules.HeroAway == 0 && q.Warp == h.Warp && !g.sp.FreeHull(world.LayerWalk, g.foot, pxPt(q.X, q.Y), at) {
 			return fmt.Errorf("tick %d: seat %d lerps (%d, %d) → (%d, %d) px through a solid", p.Tick, i, q.X, q.Y, h.X, h.Y)
+		}
+	}
+	return nil
+}
+
+// checkMinions is the picture-level rule for the minion records: each
+// pictured point free for its foot on the MinionLane layer, and the same
+// minion in two pictures in a row with the same warp (mod 4, as packed)
+// joined by a free hull. Records are in id order in both pictures.
+func (g guard) checkMinions(prev, p *rules.Picture) error {
+	j, nPrev := 0, 0
+	if prev != nil {
+		nPrev = prev.NMinions()
+	}
+	for i := range p.NMinions() {
+		m := p.Minion(i)
+		at := pxPt(m.X, m.Y)
+		f := world.FootOf(m.Kind)
+		if !g.sp.Free(world.LayerMinionLane, f, at) {
+			return fmt.Errorf("tick %d: minion %d pictured at (%d, %d) px, not free", p.Tick, m.ID, m.X, m.Y)
+		}
+		for j < nPrev && prev.Minion(j).ID < m.ID {
+			j++
+		}
+		if j >= nPrev {
+			continue
+		}
+		if q := prev.Minion(j); q.ID == m.ID && q.Warp == m.Warp && !g.sp.FreeHull(world.LayerMinionLane, f, pxPt(q.X, q.Y), at) {
+			return fmt.Errorf("tick %d: minion %d lerps (%d, %d) → (%d, %d) px through a solid", p.Tick, m.ID, q.X, q.Y, m.X, m.Y)
 		}
 	}
 	return nil

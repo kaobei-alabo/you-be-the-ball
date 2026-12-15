@@ -4,13 +4,17 @@
 // realtime.Join guests in the same process, each holding keys from a
 // devdrive Driver (scripted keys, not computer players; never in the app).
 //
-//	go run ./games/shechu/cmd/devplay -seats 6 -drive lane
-//	go run ./games/shechu/cmd/devplay -self wallhug -run 20s -shots /tmp/shots
-//	go run ./games/shechu/cmd/devplay -bench -seconds 12 -warmup 3 -detail 2
+//	go run ./games/shechu/cmd/devplay -seats 6 -drive lane -pick 業務
+//	go run ./games/shechu/cmd/devplay -self duel -drive duel -until-over -speed 8
+//	go run ./games/shechu/cmd/devplay -self wallhug -run 20s -shots /tmp/shots -shot-at pick+3s,fight+40s,result
+//	go run ./games/shechu/cmd/devplay -bench -scene teamfight -seats 6 -seconds 12 -warmup 3 -detail 2
 //
-// With -ghostcheck (on by default) the host runs the hard rule's CheckSolid
-// after every tick; the first violation is printed, the picture is saved
-// and devplay exits with status 3.
+// Every scripted seat picks its 社畜 on the real pick screen (-pick names
+// them in seat order) and then plays as its driver. With -ghostcheck (on by
+// default) the host runs the hard rule's CheckSolid after every tick, and
+// every unit of every kind the host pictures is tested as a guest will
+// draw it; the first violation is printed, the picture is saved and
+// devplay exits with status 3.
 package main
 
 import (
@@ -22,6 +26,8 @@ import (
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
+
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
 )
 
 // opts are the command's flags.
@@ -48,14 +54,26 @@ type opts struct {
 	seed       uint64
 	vsync      bool
 	selftest   int
+	skipPick   bool
+	pickWait   time.Duration
+	speed      int
+	untilOver  bool
+	scene      string
+	cast       []kit.CharID // every seat's 社畜, from -pick
+	shotList   []shotAt
 }
 
 func parse() opts {
 	var o opts
 	flag.IntVar(&o.seats, "seats", 2, "seats in the match: 2, 4 or 6")
-	flag.StringVar(&o.drive, "drive", "stand", "what the other seats hold: stand, lane, chaos, wallhug")
-	flag.StringVar(&o.self, "self", "keys", "what seat 0 holds: keys (the keyboard) or a driver: stand, lane, chaos, wallhug, walk, hq")
-	flag.StringVar(&o.pick, "pick", "", "the 社畜 you play (M1 has a fixed pick by seat; ignored)")
+	flag.StringVar(&o.drive, "drive", "stand", "what the other seats hold: stand, lane, duel (seat pairs fight down a lane), mid, wave (walks with its own wave), push (blue waves 中路, red stands), centre (holds a spot at 宵夜圓環), chaos, wallhug")
+	flag.StringVar(&o.self, "self", "keys", "what seat 0 holds: keys (the keyboard) or a driver: stand, lane, duel, mid, wave, push, centre, chaos, wallhug, walk, hq")
+	flag.StringVar(&o.pick, "pick", "", "the 社畜 the scripted seats pick, in seat order, by job name or number (業務,工程師); the rest take the M2 six")
+	flag.BoolVar(&o.skipPick, "skip-pick", false, "skip the pick screen: every seat gets its -pick 社畜 at once")
+	flag.DurationVar(&o.pickWait, "pick-wait", 0, "seat n's script waits n times this on the pick screen before it picks (to see a pick in progress)")
+	flag.IntVar(&o.speed, "speed", 1, "run the match this many times faster than real time (the host steps more ticks a frame)")
+	flag.BoolVar(&o.untilOver, "until-over", false, "play the whole match to its result, then exit 0 with how long it took (-shots waits for 'result')")
+	flag.StringVar(&o.scene, "scene", "", "a set scene: teamfight (every seat on 中路 and the minion cap of the whole map, 54, kept in a melee at 宵夜圓環) siege (a blue squad kept at red's 中路 營業所) or hq (… at red's 總公司 from 15:00)")
 	flag.StringVar(&o.as, "as", "host", "whose screen you see: host or guest")
 	flag.DurationVar(&o.lag, "lag", 0, "added one-way delay on every guest's link, each way")
 	flag.DurationVar(&o.jitter, "jitter", 0, "random extra delay on the guests' links")
@@ -67,7 +85,7 @@ func parse() opts {
 	flag.StringVar(&o.out, "out", "", "with -bench: write the results as JSON here")
 	flag.DurationVar(&o.run, "run", 0, "play this much simulated time (host ticks), then exit 0 (0: until the window closes)")
 	flag.StringVar(&o.shots, "shots", "", "save screenshots into this directory (at -shot-at, and on a ghost)")
-	flag.StringVar(&o.shotAt, "shot-at", "", "simulated times of the screenshots, e.g. 5s,12s,20s (default: the end of -run)")
+	flag.StringVar(&o.shotAt, "shot-at", "", "when to take screenshots: match times (5s,12s), times into a phase (pick+3s, fight+40s, ending+7s) or result (default: the end of -run)")
 	flag.IntVar(&o.detail, "detail", 0, "picture size: 1 (768x432), 2 (1536x864), 0 the screen's default")
 	flag.BoolVar(&o.walls, "walls", false, "draw the Walk mask's edges in red over the 3D world (SHECHU_DEBUG=walls)")
 	flag.BoolVar(&o.feet, "feet", false, "outline every foot (SHECHU_DEBUG=feet)")
@@ -97,14 +115,23 @@ func run(o opts) (int, error) {
 	if o.as != "host" && o.as != "guest" {
 		return 2, errors.New("-as must be host or guest")
 	}
-	if o.pick != "" {
-		fmt.Fprintln(os.Stderr, "devplay: -pick is ignored in M1 (the cast is a fixed pick by seat)")
+	if o.speed < 1 || o.speed > 32 {
+		return 2, errors.New("-speed must be 1 to 32")
 	}
-	shotAt, err := parseTimes(o)
-	if err != nil {
+	sceneDefaults(&o)
+	var err error
+	if o.cast, err = castOf(o.pick, o.seats); err != nil {
 		return 2, err
 	}
-	a, err := newApp(o, shotAt)
+	if o.shotList, err = parseTimes(o); err != nil {
+		return 2, err
+	}
+	switch o.scene {
+	case "", "teamfight", "siege", "hq":
+	default:
+		return 2, errors.New("-scene: teamfight, siege or hq")
+	}
+	a, err := newApp(o, o.shotList)
 	if err != nil {
 		return 1, err
 	}
@@ -114,33 +141,37 @@ func run(o opts) (int, error) {
 	ebiten.SetWindowTitle("社畜亂打 devplay")
 	ebiten.SetRunnableOnUnfocused(true)
 	ebiten.SetVsyncEnabled(o.vsync)
-	ebiten.SetTPS(a.tps)
+	ebiten.SetTPS(a.tps * o.speed)
 	if err := ebiten.RunGame(a); err != nil && !errors.Is(err, ebiten.Termination) {
 		return 1, err
 	}
 	return a.exit, a.err
 }
 
-// parseTimes reads -shot-at: the times of the screenshots, by default the
-// end of -run. Without -shots there are none, so nothing waits for them.
-func parseTimes(o opts) ([]time.Duration, error) {
-	s, end := o.shotAt, o.run
+// parseTimes reads -shot-at: when to take the screenshots, by default the
+// end of -run (or the result with -until-over). Without -shots there are
+// none, so nothing waits for them.
+func parseTimes(o opts) ([]shotAt, error) {
 	if o.shots == "" {
 		return nil, nil
 	}
-	if s == "" {
-		if end > 0 {
-			return []time.Duration{end - time.Second/2}, nil
+	if o.shotAt == "" {
+		switch {
+		case o.untilOver:
+			return []shotAt{{label: "result", result: true}}, nil
+		case o.run > 0:
+			d := o.run - time.Second/2
+			return []shotAt{{label: fmt.Sprintf("%06.2fs", d.Seconds()), at: d}}, nil
 		}
 		return nil, nil
 	}
-	var out []time.Duration
-	for _, f := range strings.Split(s, ",") {
-		d, err := time.ParseDuration(strings.TrimSpace(f))
+	var out []shotAt
+	for _, f := range strings.Split(o.shotAt, ",") {
+		s, err := parseShot(f)
 		if err != nil {
-			return nil, fmt.Errorf("-shot-at: %w", err)
+			return nil, err
 		}
-		out = append(out, d)
+		out = append(out, s)
 	}
 	return out, nil
 }

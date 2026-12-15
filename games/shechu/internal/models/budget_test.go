@@ -15,8 +15,8 @@ import (
 // counted triangles match the bytes.
 func TestTriangleBudgets(t *testing.T) {
 	for _, b := range buildAll(t) {
-		if lim := b.spec.maxTris(); b.model.Tris > lim || b.model.Tris == 0 {
-			t.Errorf("%s: %d triangles, budget %d", b.spec.Name(), b.model.Tris, lim)
+		if lo, hi := b.spec.trisRange(); b.model.Tris > hi || b.model.Tris < lo {
+			t.Errorf("%s: %d triangles, budget %d to %d", b.spec.Name(), b.model.Tris, lo, hi)
 		}
 		r, err := loadRig(b.model.GLB)
 		if err != nil {
@@ -28,15 +28,15 @@ func TestTriangleBudgets(t *testing.T) {
 	}
 }
 
-// TestSizes: a model is as tall as its kind's table says (within the few
-// percent the rounded head loses) and Radius is inside the foot.
+// TestSizes: a model is as tall as its kind's table says (within the
+// slack hair and hats take) and Radius is inside the foot.
 func TestSizes(t *testing.T) {
 	for _, b := range buildAll(t) {
 		want := heights[b.spec.Kind]
-		if h := float64(b.model.Height); h < 0.97*want || h > want+1e-6 {
-			t.Errorf("%s: %.3f tall, want about %.3f", b.spec.Name(), h, want)
+		if h := float64(b.model.Height); h < (1-heightSlack)*want || h > want*1.02 {
+			t.Errorf("%s: %.3f tall, want %.3f to %.3f", b.spec.Name(), h, (1-heightSlack)*want, want)
 		}
-		if r := float64(b.model.Radius); r <= 0 || r > sizeOf(b.spec.Kind).r {
+		if r := float64(b.model.Radius); r <= 0 || r > reachOf(b.spec.Kind) {
 			t.Errorf("%s: radius %.4f", b.spec.Name(), r)
 		}
 	}
@@ -173,24 +173,29 @@ func TestNeeded(t *testing.T) {
 
 // TestBuildIsQuick: building a 6-seat match's whole cast is a small part
 // of the load budget (1.5 s on 2 workers, 3 s on one, 6.6). The full 14
-// is measured too, as the worst a match can need.
+// is measured too, as the worst a match can need, and the 14 close-ups the
+// studio may build.
 func TestBuildIsQuick(t *testing.T) {
 	all := make([]kit.CharID, kit.NChars)
 	for i := range all {
 		all[i] = kit.CharID(i)
 	}
+	var close []Spec
+	for _, c := range all {
+		close = append(close, Spec{Kind: world.KindHero, Char: c, LOD: LODClose, Team: world.TeamNeutral})
+	}
 	for _, tc := range []struct {
 		name   string
-		chars  []kit.CharID
+		specs  []Spec
 		budget time.Duration
 	}{
-		{"6 seats", all[:6], 150 * time.Millisecond},
-		{"all 14", all, 300 * time.Millisecond},
+		{"6 seats", Needed(all[:6]), 150 * time.Millisecond},
+		{"all 14", Needed(all), 300 * time.Millisecond},
+		{"14 close-ups", close, 300 * time.Millisecond},
 	} {
-		specs := Needed(tc.chars)
 		start := time.Now()
 		bytesOut := 0
-		for _, s := range specs {
+		for _, s := range tc.specs {
 			m, err := Build(s)
 			if err != nil {
 				t.Fatal(err)
@@ -198,7 +203,7 @@ func TestBuildIsQuick(t *testing.T) {
 			bytesOut += len(m.GLB)
 		}
 		took := time.Since(start)
-		t.Logf("%s: %d models, %d KB, %v (race %v)", tc.name, len(specs), bytesOut/1024, took, raceOn)
+		t.Logf("%s: %d models, %d KB, %v (race %v)", tc.name, len(tc.specs), bytesOut/1024, took, raceOn)
 		if !raceOn && !testing.Short() && took > tc.budget {
 			t.Errorf("%s took %v, budget %v", tc.name, took, tc.budget)
 		}

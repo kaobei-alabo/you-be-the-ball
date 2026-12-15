@@ -38,3 +38,23 @@ type Event struct {
 	N    int16
 	T    uint8
 }
+
+// Alert is what an EvAlert announces (Event.N).
+type Alert int16
+
+const (
+	AlertTrainSoon  Alert = iota + 1 // 14:00: 「末班捷運 倒數」
+	AlertLastTrain                   // 15:00: 「末班捷運」, both 總公司 open
+	AlertLightsSoon                  // 19:00: 「熄燈倒數」
+)
+
+// What the events of the fight carry (architecture 5.3):
+//   - EvShot: A shooter, B target, X/Y where from, N flight ticks, T ShotKind;
+//   - EvHit: A dealer, B target, X/Y the target, N damage (0 on a locked
+//     building), T HitKind;
+//   - EvDeath: A who died, B who did it, X/Y where, T its UnitKind;
+//   - EvRespawn: A, X/Y where; EvLevel: A, N the new level;
+//   - EvBldgDown: A the building, B who did it, T its team;
+//   - EvUnlock: A the building, T its team;
+//   - EvAlert: N an Alert;
+//   - EvEnd: N the EndReason, T the losing team.

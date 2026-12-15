@@ -1,0 +1,195 @@
+package hud
+
+import (
+	"fmt"
+	"math"
+	"slices"
+
+	"github.com/hajimehoshi/ebiten/v2"
+
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/view"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
+	"github.com/kaobei-alabo/you-be-the-ball/shell/ui"
+)
+
+// drawn is a unit's head point on the screen, for drawing far to near.
+type drawn struct {
+	i      int
+	sx, sy float64
+}
+
+// DrawWorld draws, straight on dst at scale k and snapped to dst pixels,
+// what floats over the 3D picture: padlock plates and bars over buildings,
+// head bars over 社畜 and hurt minions (far to near, so a unit behind a
+// building is still marked), and the damage numbers on top.
+func (h *HUD) DrawWorld(dst *ebiten.Image, f *view.Frame, p Projector, k int) {
+	if f.Pick != nil {
+		return // the pick screen covers the world
+	}
+	h.buildings(dst, f, p, float64(k))
+	h.order = h.order[:0]
+	for i := range f.Units {
+		u := &f.Units[i]
+		if u.Alpha <= 0 || u.Down {
+			continue // a downed unit has no bar
+		}
+		if sx, sy, ok := p.Project(u.X, u.Y, unitH(u.Kind)+barAbove); ok {
+			h.order = append(h.order, drawn{i, math.Round(sx), math.Round(sy)})
+		}
+	}
+	slices.SortFunc(h.order, func(a, b drawn) int { return int(a.sy - b.sy) })
+	fs := h.facesAt(k)
+	for _, d := range h.order {
+		u := &f.Units[d.i]
+		if u.Kind == world.KindHero {
+			h.heroBar(dst, u, d.sx, d.sy, k, fs)
+		} else if u.MaxHP > 0 && u.HP < u.MaxHP {
+			kk := float64(k)
+			w, hh := minionBarW*kk, minionBarH*kk
+			bar(dst, d.sx-math.Round(w/2), d.sy-hh, w, hh, kk, float64(u.HP)/float64(u.MaxHP), colTeam[min(int(u.Team), 2)], colFrame)
+		}
+	}
+	h.numbers(dst, f, p, k, fs)
+}
+
+// unitH is how tall a kind of unit stands, in units.
+func unitH(k world.BodyKind) float64 {
+	switch k {
+	case world.KindHero:
+		return heroH
+	case world.KindDispatch, world.KindTemp, world.KindDecoy:
+		return minionH
+	}
+	return creatureH
+}
+
+// heroBar is a 社畜's head bar with (sx, sy) its bottom centre: health in
+// the team colour (yours green in a gold frame) with ticks every 20%, the
+// level badge (square for you and allies, a diamond for enemies) and the
+// job name above.
+func (h *HUD) heroBar(dst *ebiten.Image, u *view.Unit, sx, sy float64, k int, fs *faceSet) {
+	kk := float64(k)
+	w, hh := heroBarW*kk, heroBarH*kk
+	x, y := sx-math.Round(w/2), sy-hh
+	team := min(int(u.Team), 2)
+	fill, frame := colTeam[team], colFrame
+	if u.Mine {
+		fill, frame = colHP, colGold
+	}
+	share := 0.0
+	if u.MaxHP > 0 {
+		share = float64(u.HP) / float64(u.MaxHP)
+	}
+	bar(dst, x, y, w, hh, kk, share, fill, frame)
+	for t := 1; t < 5; t++ { // a thin tick every 20%
+		rect(dst, x+math.Round(w*float64(t)/5), y, 1, hh, colTick)
+	}
+	h.levelBadge(dst, u, x-6*kk, y+hh/2, kk, fs)
+	name := charName(u.Char)
+	col := colTeam[team]
+	if u.Mine {
+		col = colGold
+	}
+	ny := y - kk - ui.LineHeight(fs.name)
+	h.text(dst, name, sx, ny, 60*kk, ui.Style{Face: fs.name, Color: col, Align: ui.AlignCenter, Shadow: true})
+	if u.Mine {
+		drawArrow(dst, sx, ny, kk)
+	}
+}
+
+// levelBadge is the level number in a square (you and allies) or a
+// diamond (enemies) centred on (cx, cy).
+func (h *HUD) levelBadge(dst *ebiten.Image, u *view.Unit, cx, cy, k float64, fs *faceSet) {
+	team := min(int(u.Team), 2)
+	if u.Ally || u.Mine {
+		edge := colTeam[team]
+		if u.Mine {
+			edge = colGold
+		}
+		rect(dst, cx-5*k, cy-5*k, 10*k, 10*k, edge)
+		rect(dst, cx-4*k, cy-4*k, 8*k, 8*k, colFrame)
+	} else {
+		diamond(dst, cx, cy, 6.5*k, colTeam[team])
+		diamond(dst, cx, cy, 5*k, colFrame)
+	}
+	lv := levelText(u.Level)
+	h.text(dst, lv, cx, cy-6*k, 8*k, ui.Style{Face: fs.small, Color: ui.ColText, Align: ui.AlignCenter})
+}
+
+// levelText is a level as a badge shows it.
+func levelText(l uint8) string {
+	if l < uint8(len(digits)) {
+		return digits[l]
+	}
+	return fmt.Sprint(l)
+}
+
+var digits = [...]string{"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"}
+
+// buildings draws the 「施工中」 plate over each locked building and a
+// bar over each hurt one that still stands.
+func (h *HUD) buildings(dst *ebiten.Image, f *view.Frame, p Projector, k float64) {
+	w := h.theWorld()
+	for i := range f.Bldg {
+		b, wb := &f.Bldg[i], &w.Buildings[i]
+		if b.Fallen() || (!b.Locked && b.HP >= 1) {
+			continue
+		}
+		top := b.Top
+		if top <= 0 {
+			top = roofDefault[min(int(wb.Tier), 2)]
+		}
+		cx, cy := float64(wb.Box.X0+wb.Box.X1)/2/world.Sub, float64(wb.Box.Y0+wb.Box.Y1)/2/world.Sub
+		sx, sy, ok := p.Project(cx, cy, top+bldAbove)
+		if !ok {
+			continue
+		}
+		sx, sy = math.Round(sx), math.Round(sy)
+		if b.Locked {
+			h.lockPlate(dst, sx, sy, int(k))
+			continue
+		}
+		bw, bh := bldBarW*k, bldBarH*k
+		bar(dst, sx-math.Round(bw/2), sy-bh, bw, bh, k, float64(b.HP), colTeam[min(int(wb.Team), 2)], colFrame)
+	}
+}
+
+// lockPlate is the 「施工中」 plate, bottom centre at (sx, sy): a padlock
+// and the words on a yellow-edged dark plate, the look of a site sign.
+func (h *HUD) lockPlate(dst *ebiten.Image, sx, sy float64, k int) {
+	fs := h.facesAt(k)
+	kk := float64(k)
+	tw := ui.Width(fs.name, StrBuilding)
+	w, hh := tw+16*kk, 18*kk
+	x, y := sx-math.Round(w/2), sy-hh
+	rect(dst, x, y, w, hh, colNeutral)
+	rect(dst, x+kk, y+kk, w-2*kk, hh-2*kk, colFrame)
+	padlock(dst, x+3*kk, y+5*kk, kk, colNeutral)
+	h.text(dst, StrBuilding, x+12*kk, y+kk, tw, ui.Style{Face: fs.name, Color: colNeutral})
+}
+
+// numbers draws the floating damage and heal numbers, each centred on its
+// point: white damage, green heals with a plus, and the grey 0 of a hit on
+// a locked building.
+func (h *HUD) numbers(dst *ebiten.Image, f *view.Frame, p Projector, k int, fs *faceSet) {
+	for i := range f.Numbers {
+		n := &f.Numbers[i]
+		if n.Alpha <= 0 {
+			continue
+		}
+		sx, sy, ok := p.Project(n.X, n.Y, n.H)
+		if !ok {
+			continue
+		}
+		s, c := fmt.Sprint(n.N), ui.ColText
+		switch {
+		case n.Heal:
+			s, c = "+"+s, colHeal
+		case n.N == 0:
+			c = colZero
+		}
+		c.A = uint8(255 * max(0, min(n.Alpha, 1)))
+		c.R, c.G, c.B = uint8(int(c.R)*int(c.A)/255), uint8(int(c.G)*int(c.A)/255), uint8(int(c.B)*int(c.A)/255)
+		h.text(dst, s, math.Round(sx), math.Round(sy-ui.LineHeight(fs.name)/2), 60*float64(k), ui.Style{Face: fs.name, Color: c, Align: ui.AlignCenter, Shadow: true})
+	}
+}

@@ -46,8 +46,11 @@ type View struct {
 
 	held      view.Dir8
 	card      bool
-	inputSeen bool // Input ran since the last Update (it does not while the menu is open)
-	lastPic   rules.Picture
+	atk       bool          // Attack held
+	inputSeen bool          // Input ran since the last Update (it does not while the menu is open)
+	lastPhase rules.Phase   // the newest picture's phase
+	pic       rules.Picture // a copy of the newest picture in the view's own buffers, for tools (Picture)
+	heights   bool          // the model has the generated height grid
 
 	perf *Perf // nil unless Measure was called
 }
@@ -61,7 +64,19 @@ func New(m shell.Match, r *Resources) (*View, error) {
 	v := &View{m: m, res: r, pending: r.Start(), start: time.Now(), detail: 1, held: view.DirNone,
 		hud: hud.New(nil), debug: Debug}
 	v.readEnv()
+	v.hud.SetSeats(seatNames(m), int(m.Me))
 	return v, nil
+}
+
+// seatNames is the players' names by seat, as the room shows them.
+func seatNames(m shell.Match) []string {
+	out := make([]string, len(m.Setup.Seats))
+	for _, s := range m.Setup.Seats {
+		if int(s.ID) >= 0 && int(s.ID) < len(out) {
+			out[s.ID] = s.Name
+		}
+	}
+	return out
 }
 
 // readEnv applies SHECHU_DETAIL=1|2 and SHECHU_DEBUG=walls,feet.
@@ -91,14 +106,36 @@ func (v *View) Update(p rules.Picture, evs []rules.Event) {
 	if v.model == nil {
 		cfg := view.Config{Detail: v.detail, Debug: view.Debug{Walls: v.debug.Walls, Feet: v.debug.Feet, GhostFreeze: v.debug.GhostFreeze}}
 		v.model = view.NewModel(v.m.Me, rules.TeamsOf(v.m.Setup), scene3d.World(), scene3d.Heights(v.pending), cfg)
+		v.model.SetSeats(seatNames(v.m))
+	}
+	if !v.heights && v.pending.Ready() {
+		v.heights = true // shot arcs over the roofs from here on
+		v.model.SetHeights(scene3d.Heights(v.pending))
 	}
 	if !v.inputSeen {
-		v.held, v.card = view.DirNone, false // the menu has the keys
+		v.held, v.card, v.atk = view.DirNone, false, false // the menu has the keys
 	}
 	v.inputSeen = false
 	v.model.Held(v.held, v.card)
+	v.model.HeldAttack(v.atk)
 	v.model.Push(p, evs, v.now())
-	v.lastPic = p
+	v.lastPhase = p.Phase
+	copyPicture(&v.pic, &p)
+}
+
+// copyPicture copies p into dst, reusing dst's own slices: a Picture's
+// slices are the framework's memory and are not to be kept (view.Model.Push
+// drops them the same way), so the view keeps its own copy.
+func copyPicture(dst, p *rules.Picture) {
+	h, mi, cr, b, z, pk, sc := dst.Heroes, dst.Minions, dst.Creatures, dst.Bldg, dst.Zones, dst.Pick, dst.Score
+	*dst = *p
+	dst.Heroes = append(h[:0], p.Heroes...)
+	dst.Minions = append(mi[:0], p.Minions...)
+	dst.Creatures = append(cr[:0], p.Creatures...)
+	dst.Bldg = append(b[:0], p.Bldg...)
+	dst.Zones = append(z[:0], p.Zones...)
+	dst.Pick = append(pk[:0], p.Pick...)
+	dst.Score = append(sc[:0], p.Score...)
 }
 
 // Detail implements shell.Detailed: 2 on a Retina screen unless forced or

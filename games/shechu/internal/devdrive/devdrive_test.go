@@ -31,14 +31,17 @@ func TestInputsAsksEveryDriver(t *testing.T) {
 }
 
 // run plays n frames of a match of drivers through gametest, as the
-// framework would, and calls look after every frame.
+// framework would, and calls look after every frame. The seats are given
+// their 社畜 (業務, 實習生, 客服 … in seat order), so the match goes
+// straight from Gather to the Lineup.
 func run(t *testing.T, ds []Driver, n int, look func(p *rules.Picture)) {
 	t.Helper()
 	names := make([]string, len(ds))
 	for i := range names {
 		names[i] = string(rune('a' + i))
 	}
-	r := gametest.NewRealtime[rules.Picture, rules.Input, rules.Event](t, rules.New(), gametest.Setup(rules.Info.ID, names, 0))
+	picks := []kit.CharID{kit.CharSales, kit.CharIntern, kit.CharService, kit.CharGeneral, kit.CharMarketing, kit.CharLegal}[:len(ds)]
+	r := gametest.NewRealtime[rules.Picture, rules.Input, rules.Event](t, rules.New(rules.Picks(picks...)), gametest.Setup(rules.Info.ID, names, 0))
 	m := map[game.SeatID]Driver{}
 	for i, d := range ds {
 		m[game.SeatID(i)] = d
@@ -148,15 +151,18 @@ func TestWallHugPresses(t *testing.T) {
 // TestPickerLocks: against a grid that moves the cursor on each press,
 // the Picker reaches its 社畜 and locks it.
 func TestPickerLocks(t *testing.T) {
-	for _, want := range []kit.CharID{0, 6, 7, 13, kit.CharLegal} {
+	for i, want := range []kit.CharID{0, 6, 7, 13, kit.CharLegal} {
 		d := Picker(want)
-		p := &rules.Picture{Phase: rules.PhasePick, Pick: []rules.PickPic{{Cursor: 3}}}
+		p := &rules.Picture{Phase: rules.PhasePick, Pick: []rules.PickPic{{Cursor: int8(3*i - 1)}}} // -1: no cursor yet
 		var prev rules.Input
 		for range 100 {
 			in := d.Next(p, 0)
 			c := &p.Pick[0]
 			press := func(now, before bool) bool { return now && !before }
 			switch {
+			case c.Cursor < 0 && (press(in.Right, prev.Right) || press(in.Left, prev.Left) || press(in.Down, prev.Down) ||
+				press(in.Up, prev.Up) || press(in.Attack, prev.Attack)):
+				c.Cursor = 0 // the first press only shows the cursor (sim's pick rule)
 			case press(in.Right, prev.Right):
 				c.Cursor++
 			case press(in.Left, prev.Left):
@@ -194,5 +200,24 @@ func TestDir(t *testing.T) {
 	}
 	if Dir(-1) != (rules.Input{}) || Dir(8) != (rules.Input{}) {
 		t.Error("no direction holds an arrow")
+	}
+}
+
+// TestDuelFights: two Duels on 中路 meet and fight until one of them dies;
+// the hard rule is checked after every frame (run does).
+func TestDuelFights(t *testing.T) {
+	died := false
+	minHP := [2]int16{1 << 14, 1 << 14}
+	run(t, []Driver{Duel(1, 1), Duel(1, 0)}, 70*60, func(p *rules.Picture) {
+		if p.Phase != rules.PhaseFight {
+			return
+		}
+		for i, h := range p.Heroes {
+			minHP[i] = min(minHP[i], h.HP)
+			died = died || h.Flags&rules.HeroDead != 0
+		}
+	})
+	if !died {
+		t.Errorf("nobody died; lowest health %v", minHP)
 	}
 }

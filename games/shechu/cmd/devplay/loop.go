@@ -16,6 +16,9 @@ import (
 // the window's Scene with the keyboard or its driver, then the driven
 // guests; then the ghost check, the run length and the benchmark.
 func (a *app) Update() error {
+	if a.bench != nil {
+		defer func(t0 time.Time) { a.bench.update(time.Since(t0)) }(time.Now())
+	}
 	if a.stopped {
 		return ebiten.Termination
 	}
@@ -27,10 +30,13 @@ func (a *app) Update() error {
 		a.hostPic, _, _, _ = a.host.Frame(in)
 	}
 	a.takeJoins()
+	if over, _, _ := a.ghosts.ended(); over > 0 {
+		a.afterOver++
+	}
 	if a.scene != nil {
 		_ = a.scene.Update(a.windowKeys())
-		if out, done := a.scene.Done(); done {
-			a.stop(0, fmt.Sprintf("devplay: the match is over (%+v)", out))
+		if _, done := a.scene.Done(); done {
+			a.stop(0, a.overReport())
 			return nil
 		}
 	}
@@ -76,10 +82,19 @@ func (d *driven) picOrNil() *rules.Picture {
 	return &d.pic
 }
 
-// windowKeys is the keyboard, or the shown seat's driver as keys.
+// windowKeys is the keyboard, or the shown seat's driver as keys. Once
+// the match is over a driven window holds nothing until the screenshots
+// are taken, then presses Confirm to leave the result (-until-over).
 func (a *app) windowKeys() ui.Input {
 	if a.self == nil {
 		return ui.Read()
+	}
+	if a.afterOver > 0 {
+		var in ui.Input
+		if a.o.untilOver && a.nextSh >= len(a.shotAt) && a.afterOver > a.tps {
+			in.Pressed[ui.Confirm], in.Held[ui.Confirm] = true, true
+		}
+		return in
 	}
 	v := a.view()
 	if v == nil {
@@ -99,7 +114,16 @@ func (a *app) view() *screen.View {
 }
 
 // check runs the ghost check's verdict, the run length and the benchmark.
+// A fast run (-speed) drops to real time once the Ending begins, so the end
+// glide and the result card, which run on the screen's own clock, are seen
+// as a player sees them.
 func (a *app) check() {
+	if a.o.speed > 1 && !a.slowed {
+		if _, ok := a.ghosts.phase(rules.PhaseEnding); ok {
+			a.slowed = true
+			ebiten.SetTPS(a.tps)
+		}
+	}
 	if err, _ := a.ghosts.found(); err != nil {
 		a.ghost = err
 		return // Draw saves the picture, then stops
@@ -108,8 +132,12 @@ func (a *app) check() {
 		a.ghost = err
 		return
 	}
-	if runDone(a.o, a.simTime(), a.nextSh, a.shotAt) {
-		a.stop(0, fmt.Sprintf("devplay: ran %v of match time, %d host ticks checked, no body inside a solid", a.o.run, a.ticks()))
+	if !a.o.untilOver && runDone(a.o, a.simTime(), a.nextSh, a.shotAt) {
+		msg := fmt.Sprintf("devplay: ran %v of match time, %d host ticks checked, no body inside a solid", a.o.run, a.ticks())
+		if a.o.ghostcheck {
+			msg += "; pictured units checked: " + a.ghosts.pics.summary()
+		}
+		a.stop(0, msg)
 	}
 	if a.bench != nil {
 		if v := a.view(); v != nil && v.Ready() {
@@ -135,7 +163,7 @@ func viewGhost() error {
 
 // runDone is whether -run is over: its match time has been played and
 // every screenshot asked for has been taken (none without -shots).
-func runDone(o opts, sim time.Duration, nextSh int, shotAt []time.Duration) bool {
+func runDone(o opts, sim time.Duration, nextSh int, shotAt []shotAt) bool {
 	if o.run <= 0 || sim < o.run {
 		return false
 	}
@@ -182,8 +210,8 @@ func (a *app) shoot() {
 	if a.o.shots == "" || a.nextSh >= len(a.shotAt) || v == nil || !v.Ready() {
 		return
 	}
-	if t := a.simTime(); t >= a.shotAt[a.nextSh] {
-		name := fmt.Sprintf("devplay-%s-%06.2fs-%dx.png", a.o.self, t.Seconds(), k)
+	if sh := a.shotAt[a.nextSh]; sh.due(a.ticks(), a.tps, a.afterOver, a.ghosts.phase) {
+		name := fmt.Sprintf("devplay-%s-%s-%dx.png", a.o.self, sh.label, k)
 		if p, err := savePNG(a.canvas, a.o.shots, name); err != nil {
 			a.err = err
 		} else {

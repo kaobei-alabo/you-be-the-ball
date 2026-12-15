@@ -88,3 +88,10 @@ func WalkStep(d int8, speed float64) world.Pt {
 	u := unit8[d]
 	return world.Pt{X: int32(math.Round(u[0] * k)), Y: int32(math.Round(u[1] * k))}
 }
+
+// dirToward is the one of the 8 directions nearest to the way from p to q
+// (as seen on screen: y grows south).
+func dirToward(p, q world.Pt) int8 {
+	a := math.Atan2(-float64(q.Y-p.Y), float64(q.X-p.X))
+	return int8((int(math.Round(a/(math.Pi/4))) + 8) % 8)
+}

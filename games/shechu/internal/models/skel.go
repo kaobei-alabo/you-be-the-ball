@@ -94,14 +94,24 @@ func trs(t v3, q [4]float64) m4 {
 // skinMats is, per joint, its posed transform times its inverse bind
 // matrix: what moves a rest vertex to its posed place.
 func (s skeleton) skinMats(p pose) []m4 {
+	q := make([][4]float64, len(s))
+	for i := range s {
+		q[i] = quat(p.rot[i])
+	}
+	return s.skinMatsQ(q, p.root)
+}
+
+// skinMatsQ is skinMats for rotations given as quaternions, as a renderer
+// has them between two keys.
+func (s skeleton) skinMatsQ(q [][4]float64, root v3) []m4 {
 	world := make([]m4, len(s))
 	out := make([]m4, len(s))
 	for i, j := range s {
 		t := s.local(i)
 		if j.parent < 0 {
-			t = t.add(p.root)
+			t = t.add(root)
 		}
-		l := trs(t, quat(p.rot[i]))
+		l := trs(t, q[i])
 		if j.parent >= 0 {
 			l = world[j.parent].mul(l)
 		}
@@ -110,6 +120,52 @@ func (s skeleton) skinMats(p pose) []m4 {
 	}
 	return out
 }
+
+// nlerp is the normalised lerp from a to b along the shorter arc, the
+// way Tetra3D (and pose.go) blends two rotation keys.
+func nlerp(a, b [4]float64, u float64) [4]float64 {
+	sign := 1.0
+	if a[0]*b[0]+a[1]*b[1]+a[2]*b[2]+a[3]*b[3] < 0 {
+		sign = -1
+	}
+	var out [4]float64
+	var l float64
+	for i := range out {
+		out[i] = a[i]*(1-u) + sign*b[i]*u
+		l += out[i] * out[i]
+	}
+	l = math.Sqrt(l)
+	for i := range out {
+		out[i] /= l
+	}
+	return out
+}
+
+// between is the extent of clip kc's poses between its keys, as they are
+// drawn (rotations blended by nlerp, the root's offset by lerp): fast
+// motion can reach a little further there than at any key.
+func (s skeleton) between(kc keyedClip, m *mesh) extent {
+	e := extent{low: math.Inf(1), high: math.Inf(-1)}
+	q := make([][4]float64, len(s))
+	for k := 0; k+1 < len(kc.poses); k++ {
+		a, b := kc.poses[k], kc.poses[k+1]
+		for _, u := range betweenAt {
+			for i := range s {
+				q[i] = nlerp(quat(a.rot[i]), quat(b.rot[i]), u)
+			}
+			mats := s.skinMatsQ(q, lerp3(a.root, b.root, u))
+			for _, v := range m.v {
+				p := skin(v, mats)
+				e.low, e.high = min(e.low, p[1]), max(e.high, p[1])
+				e.reach = max(e.reach, math.Hypot(p[0], p[2]))
+			}
+		}
+	}
+	return e
+}
+
+// betweenAt is where between two keys the drawn poses are checked.
+var betweenAt = []float64{0.5}
 
 // skin is vertex v in pose mats (linear blend skinning).
 func skin(v vert, mats []m4) v3 {

@@ -30,6 +30,9 @@ func newMatch(c config, setup game.MatchSetup) (*match, error) {
 			return nil, fmt.Errorf("shechu: seat %d is a computer's; 社畜亂打 has no computer players", seat.ID)
 		}
 	}
+	if err := checkPicks(c.picks, len(setup.Seats)); err != nil {
+		return nil, err
+	}
 	o := Info.Resolve(setup.Options)
 	cfg := sim.Config{
 		Seats:      len(setup.Seats),
@@ -38,8 +41,28 @@ func newMatch(c config, setup game.MatchSetup) (*match, error) {
 		PickTicks:  sim.Ticks(pickTimes[o[OptPick]]),
 		WavePeriod: wavePeriods[o[OptPace]],
 		StartAt:    kit.Sec(c.startAt.Seconds()),
+		Picks:      c.picks,
 	}
 	return &match{s: sim.New(cfg), setup: setup}, nil
+}
+
+// checkPicks refuses a Picks list that is not one 社畜 per seat, each
+// once (a 社畜 is taken once per match).
+func checkPicks(picks []kit.CharID, seats int) error {
+	if picks == nil {
+		return nil
+	}
+	if len(picks) != seats {
+		return fmt.Errorf("shechu: %d picks for %d seats", len(picks), seats)
+	}
+	var seen [kit.NChars]bool
+	for i, c := range picks {
+		if c >= kit.NChars || seen[c] {
+			return fmt.Errorf("shechu: seat %d: 社畜 %d is unknown or taken", i, c)
+		}
+		seen[c] = true
+	}
+	return nil
 }
 
 // Step turns the inputs into keys (seats read 0..5, the map never ranged
@@ -54,8 +77,26 @@ func (m *match) Step(inputs map[game.SeatID]Input) (Picture, []Event) {
 		}
 	}
 	evs := m.s.Step(&keys, &present)
-	return pictureOf(m.s), evs
+	return pictureOf(m.s), sent(evs)
 }
+
+// sent drops, in place, the events no screen shows: a minion's blow on a
+// minion (only blows on or by a 社畜, on a building, or a 0 are drawn, and
+// a minion's death comes as EvDeath). In a lane clash they were most of
+// the events sent. The sim keeps them for its own tests.
+func sent(evs []Event) []Event {
+	out := evs[:0]
+	for _, e := range evs {
+		if e.K == EvHit && !isHeroID(e.A) && !isHeroID(e.B) && e.B >= sim.IDMinion {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// isHeroID is whether id is a seat's 社畜.
+func isHeroID(id sim.UnitID) bool { return id >= sim.IDHero && id < sim.IDHero+sim.MaxSeats }
 
 // Away: the seat's 社畜 goes 去開會.
 func (m *match) Away(seat game.SeatID) { m.s.Away(int(seat)) }

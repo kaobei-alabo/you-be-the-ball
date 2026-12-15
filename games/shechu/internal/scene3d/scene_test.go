@@ -15,7 +15,7 @@ import (
 )
 
 // TestEveryModelLoads: every model a match can need loads in Tetra3D with
-// a skinned body and the M1 clips (architecture 8.4).
+// a skinned body and its M2 clips (architecture 8.4).
 func TestEveryModelLoads(t *testing.T) {
 	r := testRenderer(t)
 	if len(r.g.tmpls) != len(r.assets.Specs) || len(r.assets.Specs) == 0 {
@@ -27,7 +27,11 @@ func TestEveryModelLoads(t *testing.T) {
 			t.Errorf("%s: not loaded", s.Name())
 			continue
 		}
-		for _, c := range []string{models.ClipIdle, models.ClipWalk} {
+		clips := []string{models.ClipIdle, models.ClipWalk, models.ClipAttack, models.ClipDie}
+		if s.Kind == world.KindDecoy {
+			clips = clips[:2] // the decoy only stands and walks (M4)
+		}
+		for _, c := range clips {
 			if tm.clips[c] == nil || tm.clips[c].Length() <= 0 {
 				t.Errorf("%s: no clip %q", s.Name(), c)
 			}
@@ -154,4 +158,112 @@ func TestGoneUnitsAreDropped(t *testing.T) {
 		t.Errorf("the scene holds %d more unit trees than it started with, want at most 1", n)
 	}
 	r.render(&view.Frame{Own: -1})
+}
+
+// TestOneShotClipsHold: attack and die play once and hold their last pose
+// (a downed unit stays down); idle and walk wrap.
+func TestOneShotClipsHold(t *testing.T) {
+	r := testRenderer(t)
+	tm := r.g.tmpls[models.Spec{Kind: world.KindHero, Char: kit.CharSales, Team: world.TeamBlue}]
+	if tm == nil {
+		t.Fatal("no 業務 model")
+	}
+	for _, c := range []struct {
+		clip string
+		t    float32
+		want func(at, l float32) bool
+	}{
+		{models.ClipDie, 30, func(at, l float32) bool { return at < l && at > 0.99*l }},
+		{models.ClipAttack, 0.1, func(at, l float32) bool { return math.Abs(float64(at-0.1)) < 1e-6 }},
+		{models.ClipAttack, 9, func(at, l float32) bool { return at < l && at > 0.99*l }},
+		{models.ClipIdle, 0, func(at, l float32) bool { return at == 0 }},
+		{models.ClipWalk, 0, func(at, l float32) bool { return at == 0 }},
+	} {
+		a := tm.clips[c.clip]
+		if a == nil {
+			t.Fatalf("no clip %q", c.clip)
+		}
+		if at := playhead(a, c.clip, c.t); !c.want(at, a.Length()) {
+			t.Errorf("%s at %.2f s: playhead %.3f of %.3f", c.clip, c.t, at, a.Length())
+		}
+	}
+	walk := tm.clips[models.ClipWalk]
+	if at := playhead(walk, models.ClipWalk, 2.5*walk.Length()); math.Abs(float64(at-0.5*walk.Length())) > 1e-4 {
+		t.Errorf("walk does not wrap: %.3f of %.3f", at, walk.Length())
+	}
+}
+
+// TestBuildingStatesShowOne: each building shows exactly the damage state
+// its frame gives it (intact, hurt, low or the ruin), tinted when locked
+// or dark; the units-alone pass hides them all.
+func TestBuildingStatesShowOne(t *testing.T) {
+	r := testRenderer(t)
+	r.SetTopDown(false, 0, 0)
+	f := &view.Frame{Own: -1}
+	f.Bldg[0] = view.BldShow{State: view.BldHurt}
+	f.Bldg[1] = view.BldShow{State: view.BldIntact, Locked: true}
+	f.Bldg[2] = view.BldShow{State: view.BldLow, Dark: true}
+	f.Bldg[3] = view.BldShow{State: view.BldRuin}
+	r.render(f)
+	for i := range r.g.bldg {
+		shown := -1
+		for st, m := range r.g.bldg[i] {
+			if m.IsVisible() {
+				if shown >= 0 {
+					t.Errorf("building %d shows states %d and %d", i, shown, st)
+				}
+				shown = st
+			}
+		}
+		if shown != int(f.Bldg[i].State) {
+			t.Errorf("building %d shows state %d, want %d", i, shown, f.Bldg[i].State)
+		}
+	}
+	if c := r.g.bldg[1][0].Color; c != tintLocked {
+		t.Errorf("a locked building is tinted %v", c)
+	}
+	if c := r.g.bldg[2][2].Color; c != tintDark {
+		t.Errorf("a dark building is tinted %v", c)
+	}
+	r.noSolids = true
+	r.render(f)
+	r.noSolids = false
+	for i := range r.g.bldg {
+		for st, m := range r.g.bldg[i] {
+			if m.IsVisible() {
+				t.Errorf("units alone: building %d state %d shows", i, st)
+			}
+		}
+	}
+	r.render(&view.Frame{Own: -1})
+}
+
+// TestUnitsAreBatched: every unit's blob and ring are drawn through the
+// renderer's batches, and a unit that goes is taken out of them.
+func TestUnitsAreBatched(t *testing.T) {
+	r := testRenderer(t)
+	r.SetTopDown(false, 0, 0)
+	units := []view.Unit{{ID: 1, Kind: world.KindHero, Char: kit.CharSales, X: 296, Y: 1144, Clip: "attack", Alpha: 1, Mine: true},
+		{ID: 64, Kind: world.KindDispatch, Team: world.TeamRed, X: 330, Y: 1144, Clip: "die", ClipT: 5, Alpha: 1, Down: true}}
+	r.render(&view.Frame{Own: 0, Units: units})
+	count := func(m *tetra3d.Model) int {
+		n := 0
+		for _, ms := range m.DynamicBatchModels {
+			n += len(ms)
+		}
+		return n
+	}
+	if b, rg := count(r.marks.blobs), count(r.marks.rings); b != 2 || rg != 2 {
+		t.Errorf("%d blobs and %d rings batched, want 2 each", b, rg)
+	}
+	if in := r.insts[64]; in == nil || in.ring.IsVisible() {
+		t.Errorf("a downed minion keeps its ring")
+	}
+	if in := r.insts[1]; in == nil || in.style != ringOwn {
+		t.Errorf("your own ring is not the gold one")
+	}
+	r.render(&view.Frame{Own: -1})
+	if b := count(r.marks.blobs); b != 0 {
+		t.Errorf("%d blobs left in the batch after the units went", b)
+	}
 }

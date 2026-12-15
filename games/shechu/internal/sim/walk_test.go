@@ -82,14 +82,15 @@ func TestWalkMatchesThePrediction(t *testing.T) {
 
 // TestWalkingSpeed: holding one way on open ground moves the 社畜 its kit
 // speed in px/s, in every direction (the diagonal rounds each axis, so it
-// may be up to 2 px a second off).
+// may be up to 2 px a second off), once it has been hurt so 趕打卡 is off.
 func TestWalkingSpeed(t *testing.T) {
 	w := world.Get()
 	f := world.FootOf(world.KindHero)
 	for d := range int8(8) {
-		s := newT(2, 1)
+		s := New(Config{Seats: 2, Team: alternate(2), Seed: 1, Picks: []kit.CharID{kit.CharSales, kit.CharIntern}})
 		toFight(t, s)
 		h := &s.Heroes[0]
+		h.Hurt = 1 << 30
 		want := kit.Get(h.Char).Speed
 		far := WalkStep(d, want*1.1*TPS) // a little more than a second's walk
 		from, ok := world.Pt{}, false
@@ -135,8 +136,8 @@ func laneSamples(w *world.World) []world.Pt {
 // separation included.
 func TestHalvesAreMirrors(t *testing.T) {
 	for seed := range uint64(4) {
-		s := newT(4, seed)
-		s.Heroes[1].Char, s.Heroes[3].Char = s.Heroes[0].Char, s.Heroes[2].Char // twins walk alike
+		// twins walk alike
+		s := New(Config{Seats: 4, Team: alternate(4), Seed: seed, Picks: []kit.CharID{kit.CharSales, kit.CharSales, kit.CharIntern, kit.CharIntern}})
 		k := newRandomKeys(seed)
 		toFight(t, s)
 		for range 60 * TPS {

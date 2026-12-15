@@ -73,9 +73,11 @@ func (d *laneDriver) Next(p *rules.Picture, me game.SeatID) rules.Input {
 	return in
 }
 
-// Picker moves the pick cursor to char and locks it (the Pick phase of
-// M2: a 7x2 grid, cursor index = CharID, arrows move it by presses,
-// Attack locks). Outside the Pick phase it holds nothing.
+// Picker moves the pick cursor to char and locks it (the Pick phase: a
+// 7x2 grid, cursor index = CharID, the first press shows the cursor,
+// arrows move it by presses, Attack locks). Outside the Pick phase it
+// holds nothing. If another seat takes char first it keeps pressing
+// Attack in vain, and the timer picks for it.
 func Picker(char kit.CharID) Driver { return &picker{want: int(char)} }
 
 type picker struct {

@@ -88,11 +88,20 @@ func batchesOf(s *worldgen.Scene) []batch {
 	return out
 }
 
-// buildingBatch is building i's intact meshes as one batch.
-func buildingBatch(s *worldgen.Scene, i int) batch {
-	b := batch{key: batchKey{chunk: -1, g: groupSolid, tex: -1}, name: fmt.Sprintf("building%02d", i)}
-	for j := range s.Buildings[i].Intact {
-		b.meshes = append(b.meshes, &s.Buildings[i].Intact[j])
+// The four damage states of a building (worldgen.BuildingMeshes), in
+// view.BldShow.State order.
+var bldStateNames = [4]string{"", "_hurt", "_low", "_ruin"}
+
+// buildingBatch is building i's meshes in damage state st as one batch.
+func buildingBatch(s *worldgen.Scene, i, st int) batch {
+	b := batch{key: batchKey{chunk: -1, g: groupSolid, tex: -1}, name: fmt.Sprintf("building%02d%s", i, bldStateNames[st])}
+	bm := &s.Buildings[i]
+	ms := [4][]worldgen.Mesh{bm.Intact, bm.Hurt, bm.Low, bm.Ruin}[st]
+	if len(ms) == 0 {
+		ms = bm.Intact // a state the art does not have yet looks intact
+	}
+	for j := range ms {
+		b.meshes = append(b.meshes, &ms[j])
 	}
 	return b
 }

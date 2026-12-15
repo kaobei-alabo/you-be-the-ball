@@ -1,18 +1,20 @@
 package sim
 
 import (
-	"math"
 	"strings"
 	"testing"
 
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/phys"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
 )
 
 // TestLongRandomPlay: 6 seats holding random keys (long walks, direction
-// changes, every ability key) for minutes of play, over many seeds, with
-// CheckSolid and the map edge checked after every tick by stepT. Budgets
-// of architecture 8.2 (at least): 2 seeds of 2 minutes under -short, 20
-// seeds of 20 minutes otherwise.
+// changes, Attack and every ability key) for minutes of play, over many
+// seeds, with standing waves on every lane, so 社畜 fight minions, each
+// other and the buildings, die and respawn; CheckSolid and the map edge
+// are checked after every tick by stepT, and every unit's health and the
+// minion ids by checkUnits. Budgets of architecture 8.2 (at least): 2
+// seeds of 2 minutes under -short, 20 seeds of 20 minutes otherwise.
 func TestLongRandomPlay(t *testing.T) {
 	seeds, minutes := 20, 20.0
 	if testing.Short() {
@@ -23,17 +25,25 @@ func TestLongRandomPlay(t *testing.T) {
 		k := newRandomKeys(seed)
 		toFight(t, s)
 		var far float64
+		hits, deaths := 0, 0
 		for range int(minutes * 60 * TPS) {
-			stepT(t, s, k.next(6))
+			if s.Phase != PhaseFight {
+				break
+			}
+			evs := stepT(t, s, k.next(6))
+			hits += len(of(evs, EvHit))
+			deaths += len(of(evs, EvDeath))
+			checkUnits(t, s)
+			checkBands(t, s)
 			for i := range 6 {
 				h := &s.Heroes[i]
-				if math.IsNaN(h.HP) || h.HP < 0 || h.HP > h.MaxHP {
-					t.Fatalf("seed %d: seat %d HP %v of %v", seed, i, h.HP, h.MaxHP)
-				}
 				far = max(far, world.DistPx(h.Body.Pos(), world.Get().Respawn[h.Team]))
 			}
 		}
-		t.Logf("seed %d: farthest from home %.0f px", seed, far)
+		t.Logf("seed %d: farthest from home %.0f px, %d hits, %d deaths, %d minions standing", seed, far, hits, deaths, len(s.Minions))
+		if hits == 0 || deaths == 0 {
+			t.Errorf("seed %d: %d hits and %d deaths: nothing fought", seed, hits, deaths)
+		}
 	}
 }
 
@@ -71,12 +81,6 @@ func assaultsOn(s *State, name string, b world.Box, c world.Pt) []assault {
 		}
 	}
 	return as
-}
-
-// dirToward is the one of the 8 directions nearest to the way from p to q.
-func dirToward(p, q world.Pt) int8 {
-	a := math.Atan2(-float64(q.Y-p.Y), float64(q.X-p.X))
-	return int8((int(math.Round(a/(math.Pi/4))) + 8) % 8)
 }
 
 // centroid is the mean of a convex polygon's corners: a point inside it.
@@ -198,5 +202,43 @@ func TestCheckSolidCatchesABodyInASolid(t *testing.T) {
 	s.Space.SetDynamic(0, world.Box{}, false)
 	if err := s.CheckSolid(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestCheckSolidCatchesAWrongLayer: a minion on the Walk layer is free in
+// every sense phys can check, yet free to leave its band for the alleys;
+// CheckSolid must name it (the ghost hunter's canary: minions spawned on
+// LayerWalk passed every -short test). A 社畜 on the minions' layer is
+// caught the same way.
+func TestCheckSolidCatchesAWrongLayer(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		kind world.BodyKind
+		hero bool
+		bad  world.Layer
+	}{
+		{"派遣人員 on Walk", world.KindDispatch, false, world.LayerWalk},
+		{"工讀生 on Walk", world.KindTemp, false, world.LayerWalk},
+		{"社畜 on MinionLane", world.KindHero, true, world.LayerMinionLane},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newT(2, 1)
+			toFight(t, s)
+			var b *phys.Body
+			if c.hero {
+				b = &s.Heroes[0].Body
+			} else {
+				at := world.Get().WaveSlots[world.TeamBlue][world.LaneMid][0]
+				s.AddMinion(world.TeamBlue, world.LaneMid, c.kind, at)
+				b = &s.Minions[len(s.Minions)-1].Body
+			}
+			if err := s.CheckSolid(); err != nil {
+				t.Fatalf("before: %v", err)
+			}
+			s.Space.Spawn(b, c.kind, c.bad, b.Pos(), s.Tick)
+			if err := s.CheckSolid(); err == nil || !strings.Contains(err.Error(), "layer") {
+				t.Fatalf("CheckSolid = %v, want the wrong layer named", err)
+			}
+		})
 	}
 }

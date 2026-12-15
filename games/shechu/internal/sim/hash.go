@@ -27,6 +27,31 @@ func (s *State) Hash() uint64 {
 	for i := range s.NHeroes {
 		e.hero(&s.Heroes[i])
 	}
+	for i := range s.Bldg {
+		e.bldg(&s.Bldg[i])
+	}
+	e.u32(uint32(len(s.Minions)))
+	for i := range s.Minions {
+		m := &s.Minions[i]
+		e.core(&m.Core)
+		e.u8(uint8(m.Lane))
+		e.f64(m.Grow)
+		e.i32(m.AtkT)
+		e.f64(m.Off)
+	}
+	e.u32(uint32(len(s.Missiles)))
+	for i := range s.Missiles {
+		e.missile(&s.Missiles[i])
+	}
+	for i := range s.NHeroes {
+		ps := &s.Pick[i]
+		e.u8(uint8(ps.Cursor))
+		e.bool(ps.Locked)
+		e.u8(uint8(ps.Char))
+	}
+	e.u32(uint32(s.Kills[0]))
+	e.u32(uint32(s.Kills[1]))
+	e.u32(s.pairs)
 	e.u8(uint8(s.End.Reason))
 	e.u8(uint8(s.End.Loser))
 	e.i32(s.End.Clock)
@@ -42,7 +67,25 @@ func (e *hashEnc) hero(h *Hero) {
 	e.u8(uint8(h.Seat))
 	e.u8(uint8(h.Char))
 	e.i32(h.Level)
-	e.i32(h.XP)
+	e.f64(h.XP)
+	e.i32(h.AtkT)
+	e.i32(h.AtkN)
+	e.u16(uint16(h.Combo.Target))
+	e.i32(h.Combo.N)
+	e.bool(h.Dead)
+	e.i32(h.Respawn)
+	e.i32(h.Regen)
+	e.i32(h.Hurt)
+	for j := range h.Touched {
+		e.i32(h.Touched[j])
+		e.i32(h.Helped[j])
+	}
+	e.i32(h.Stats.Kills)
+	e.i32(h.Stats.Deaths)
+	e.i32(h.Stats.Assists)
+	e.f64(h.Stats.Damage)
+	e.f64(h.Stats.BldgDamage)
+	e.f64(h.Stats.Healing)
 	e.u8(uint8(h.Keys))
 	e.u8(uint8(h.Prev))
 	e.bool(h.PrevOK)
@@ -65,6 +108,44 @@ func (e *hashEnc) core(c *Core) {
 	e.i32(c.ActT)
 	e.u16(uint16(c.Target))
 	e.u32(c.Spawn)
+	e.u8(c.St.N)
+	for i := range int(c.St.N) {
+		a := &c.St.A[i]
+		e.u8(uint8(a.Kind))
+		e.u16(uint16(a.Src))
+		e.i32(a.Left)
+		e.f64(a.Mag)
+		e.f64(a.Aux)
+	}
+}
+
+// bldg writes one building's state.
+func (e *hashEnc) bldg(b *Building) {
+	e.f64(b.HP)
+	e.f64(b.MaxHP)
+	e.bool(b.Locked)
+	e.bool(b.Fallen)
+	e.bool(b.Protected)
+	e.i32(b.Dark)
+	e.i32(b.ShotT)
+	e.u16(uint16(b.Target))
+	for _, a := range b.Aggro {
+		e.i32(a)
+	}
+	e.i32(b.HitAt)
+}
+
+// missile writes one shot in flight (its riders are kit data, named by
+// its shooter).
+func (e *hashEnc) missile(m *Missile) {
+	e.u16(uint16(m.From))
+	e.u16(uint16(m.To))
+	e.i32(m.At.X)
+	e.i32(m.At.Y)
+	e.f64(m.Speed)
+	e.f64(m.Dmg)
+	e.u8(uint8(m.Kind))
+	e.u8(uint8(len(m.Ride)))
 }
 
 // body writes a body through its getters (phys keeps the fields).

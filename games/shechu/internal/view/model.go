@@ -50,6 +50,29 @@ type Model struct {
 	dyn     []world.Box
 	evq     []queued // events waiting for the render clock (M2 plays them)
 
+	// What M2 shows besides the units (events.go, match.go).
+	flights   []flight
+	floats    []floater
+	nfloat    int
+	notices   []notice
+	trainT    float64 // render-clock tick the 末班捷運 left, or -1
+	goAt      float64 // … the fight began (EvGo), or -1
+	bldMax    [14]float64
+	bldHit    [14]bool
+	bldSaid   [14]float64
+	pick      []rules.PickPic
+	score     []rules.ScorePic
+	pickModel PickModel
+	endModel  EndModel
+	rcard     ResultCard
+	endAt     float64 // tick of the first Ending picture, or -1
+	names     []string
+	portraits bool
+	swingAt   float64 // tick your 社畜's latest swing was first pictured, or -1
+	ownAct    uint8
+	ownAnimT  uint8
+	atk       bool // Attack held
+
 	held    Dir8
 	card    bool
 	lastNow time.Duration
@@ -73,7 +96,7 @@ func NewModel(me game.SeatID, teams []world.Team, w *world.World, hg worldgen.He
 // newModel is NewModel with the walls made by mk (tests use a fake).
 func newModel(me game.SeatID, teams []world.Team, w *world.World, hg worldgen.HeightGrid, cfg Config, mk func() walls) *Model {
 	m := &Model{me: me, teams: teams, w: w, hg: hg, cfg: cfg, held: DirNone,
-		smooth: newSmoother(mk(), teams), pred: newPredictor(mk())}
+		smooth: newSmoother(mk(), teams), pred: newPredictor(mk()), trainT: -1, goAt: -1, endAt: -1, swingAt: -1}
 	m.frame.Own = -1
 	return m
 }
@@ -87,9 +110,10 @@ func (m *Model) Push(p rules.Picture, evs []rules.Event, now time.Duration) {
 		return
 	}
 	m.heroes = append(m.heroes[:0], p.Heroes...)
+	m.pushMatch(&p)
 	m.pic, m.havePic = p, true
 	m.pic.Heroes = m.heroes
-	m.pic.Minions, m.pic.Creatures, m.pic.Bldg, m.pic.Zones, m.pic.Pick = nil, nil, nil, nil, nil // not kept: they alias the framework's
+	m.pic.Minions, m.pic.Creatures, m.pic.Bldg, m.pic.Zones, m.pic.Pick, m.pic.Score = nil, nil, nil, nil, nil, nil // not kept: they alias the framework's
 	m.smooth.Push(&p, now)
 	m.clock.Observe(p.Tick, now)
 	if me := int(m.me); me >= 0 && me < len(p.Heroes) {
@@ -123,13 +147,23 @@ func (m *Model) Frame(now time.Duration) *Frame {
 		}
 	}
 	m.smooth.checkDrawn(f.Units)
+	m.play(f.R, f.Units)
+	m.shots(f, f.R)
+	m.numbers(f, f.R)
+	m.alerts(f, f.R)
+	f.Pick = m.pickOf()
+	f.End = m.endOf(f.R)
 	f.Cam = m.cam.Step(dt, m.camInput(f))
-	f.HUD = m.hud()
+	f.HUD = m.hudOf(f.R)
 	f.Mini.Frust = f.Cam.Ground(CamAspect)
 	f.Mini.Dots = m.dots(f.Mini.Dots[:0], f.Units)
-	m.dropPlayed(f.R)
 	return f
 }
+
+// SetHeights gives the model the generated height grid once it is ready
+// (the model is made with the first picture, often before), for shot arcs
+// over the roofs and the buildings' heights.
+func (m *Model) SetHeights(hg worldgen.HeightGrid) { m.hg = hg }
 
 // Frame is one drawn frame.
 type Frame struct {
@@ -170,4 +204,8 @@ type Unit struct {
 	Status     uint32
 	Alpha      float32
 	Mine, Ally bool
+	// Down is a 社畜 lying where it fell until it respawns, or a minion
+	// playing its death clip: no head bar, no minimap dot, never the own
+	// 社畜 the camera follows.
+	Down bool
 }

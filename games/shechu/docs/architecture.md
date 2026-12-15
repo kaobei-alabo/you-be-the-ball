@@ -390,8 +390,8 @@ func (s *Space) Check(b *Body) error                                          //
 
 // Soft separation (4.4): the caller sums Push over the overlapping bodies, clamps it and adds it
 // to the walk it passes to Slide, so a push obeys the walls like any step.
-func Push(f world.Foot, p world.Pt, g world.Foot, q world.Pt) world.Pt // half the overlap on the axis of least overlap, ≤ 2 px; 0 on the same spot
-func ClampPush(d world.Pt) world.Pt                                   // each axis to ±2 px
+func Push(f world.Foot, p world.Pt, g world.Foot, q world.Pt) world.Pt // half the overlap on the axis of least overlap, ≤ 0.5 px; 0 on the same spot
+func ClampPush(d world.Pt) world.Pt                                   // each axis to ±0.5 px (under the slowest walk, so units never block)
 ```
 
 A second Slide/Sweep/Place on the same body in the same tick panics (the stamp); Spawn does not
@@ -409,7 +409,9 @@ even that fails the point is returned unchanged and Check reports it.
 
 ### 2.4 `internal/kit` — the 14 社畜 and 42 abilities as data (pure, stdlib only)
 
-Files: types.go, chars_melee.go, chars_ranged.go, chars_added.go, levels.go, validate.go.
+Files: types.go, ability.go, chars_melee.go, chars_ranged.go, chars_added.go, levels.go, config.go,
+validate.go (+ kit_test.go, design_test.go: the stat, attack, shot-speed, role and ability name and
+cooldown lines are parsed out of design.md and compared).
 
 ```go
 type Sec float64
@@ -419,9 +421,22 @@ type CharID uint8 // 0..13 in design.md order: 主管 客服 業務 總務 實�
 type Role uint8   // RoleTank, RoleFighter, RoleAssassin, RoleMarksman, RoleMage, RoleSupport
 type Char struct {
 	ID CharID; Key, Name string; Role Role; Melee, Support, NeedsTeammate bool
-	HP, HPLvl, Speed float64; Atk Attack; Ab [3]Ability
+	HP, HPLvl, Speed float64; Regen, RegenLvl float64 /*HP/s at level 1, + a level (design.md "Health regeneration")*/
+	Atk Attack; Ab [3]Ability
+	Aura *Effect // a lasting effect round the 社畜, per second (人資: OpHeal, R 80, 4 +0.5/level); nil otherwise
 }
-type Attack struct{ Dmg, DmgLvl float64; Interval, Strike Sec; Reach, ShotSpeed float64; Passive []Passive }
+func (c *Char) HPAt(lvl int) float64      // HP + HPLvl × (lvl−1)
+func (c *Char) RegenAt(lvl int) float64   // Regen + RegenLvl × (lvl−1)
+type Attack struct{ Name string; Dmg, DmgLvl float64; Interval, Strike Sec; Reach, ShotSpeed float64; Passive []Passive }
+func (a *Attack) DmgAt(lvl int) float64   // Dmg + DmgLvl × (lvl−1)
+// Strike is 0 for all 14 until the models' swing timings (M3): a hit lands, a shot leaves, on the tick it starts.
+type Passive struct{ Every int; Row bool /*count Every over hits in a row on one target*/; If Cond; InZone CharID; ZoneAb int8; Effects []Effect }
+// Cond: CondAlways, CondMinion, CondControlled, CondInZone, CondIsolated. A rider's effects: OpDamage
+// Base/Lvl = flat extra; OpDamage Pct = × (1+Pct), with ScaleCombo × (1 + Pct × earlier hits in a row,
+// at most Max); OpDoT Base over Dur; OpSlow Pct for Dur. Riders other than damage never touch a building.
+// config.go: HRShotSpeed 320 (design.md gives 人資's memo none), IsolatedR 120 (稽核's 抽查),
+// RegenStep 0.05 HP/s (every Regen and RegenLvl is a whole number of them; Validate checks it).
+// M2 rows: every ability's Name and CD (shown by the HUD); the rest of each row comes with M3/M4.
 type Ability struct{ /* section 4.7 */ }
 type Effect struct{ /* section 4.7 */ }
 func All() *[14]Char
@@ -450,23 +465,70 @@ func WalkStep(d int8, speed float64) world.Pt // one tick of walking, 1/16 px: u
 type Config struct {
 	Seats int; Team []world.Team; Seed uint64
 	PickTicks int32; WavePeriod kit.Sec; StartAt kit.Sec /*tests and dev: clock at fight start*/
+	Picks []kit.CharID /*tests and dev: each seat's 社畜; given, the Pick phase is skipped*/
 }
 func New(cfg Config) *State
 func (s *State) Step(in *[6]Keys, present *[6]bool) []Event
 func (s *State) Away(seat int)
 func (s *State) Back(seat int)
 func (s *State) Over() (bool, Result)
-func (s *State) CheckSolid() error                 // the hard rule over every live body
+func (s *State) CheckSolid() error                 // the hard rule over every live body, its layer included (minions on MinionLane)
 func (s *State) Hash() uint64                      // FNV-64 over a canonical encoding
 func (s *State) Clone() *State                     // mirror and replay tests
 func (s *State) EachBody(f func(id UnitID, k world.BodyKind, b *phys.Body)) // tests, proof
+func (s *State) Speed(seat int) float64            // walking speed now, whole px/s (趕打卡, slows); HeroPic.Speed
+func (s *State) Rushing(seat int) bool             // 趕打卡 is on (the HUD's shoe)
+func BldgID(i int) UnitID                          // building i's id (16 + i)
+
+func (s *State) SetChar(seat int, c kit.CharID)    // the Pick phase gives a seat its 社畜 (level-1 health)
+// pick.go: startPick / stepPick (the grid, cursors, locks, timeout picks), endPick, startLineup, stepLineup.
+// wave.go: waves (step 2), minionTargets (sets Core.Target, step 5), moveMinions (step 8); steer.go: lane steering.
+const ( PickCols = 7; PickRows = 2 )               // the pick grid: card i is kit.CharID i, row by row
+func (s *State) NextWave() int32                   // ticks until the next wave leaves (Picture.WaveIn); 0 outside the fight
+func (s *State) MVP() int                          // 本月最佳員工 as things stand (the result's; Picture.Score in the Ending)
+func (s *State) AddMinions(lane int8, k world.BodyKind, at world.Pt) (blue, red UnitID) // a mirror pair: blue at
+                                                   // at on lane, red at at.Mirror() on the twin lane; ids 64+2n, 65+2n
+func (s *State) AddMinion(t world.Team, lane int8, k world.BodyKind, at world.Pt) UnitID // one (tests, scenes)
+func (s *State) MinionStrike(i int, to UnitID) bool // minion i attacks to if ready and in reach (called by step 5 too)
+func (s *State) MinionsOn(t world.Team, lane int8) int // live minions of a team on a lane (the cap)
+func (s *State) MinionGrow() float64               // 1 + 6% per minute, for a minion spawned now
+func MinionStatsOf(k world.BodyKind) MinionStats   // {HP, Dmg, Interval, Reach, ShotSpeed, Speed, XP} at 0:00
 
 // Defined here and aliased by rules (2.6): Phase and its constants (5.2),
 // EvKind, its constants and Event (5.3), Result and SeatResult (4.14).
 type EndReason uint8 // EndNone, EndHQ, EndLights, EndForfeit, EndDraw
 type EndInfo struct{ Reason EndReason; Loser world.Team /*TeamNeutral on a draw*/; Clock int32 }
-const ( ActIdle Act = iota; ActWalk )        // Core.Act, pictured as HeroPic.Anim
+const ( ActIdle Act = iota; ActWalk; ActAttack ) // Core.Act, pictured as HeroPic.Anim; ActT counts a swing down
+type ShotKind uint8 // ShotHero, ShotBldg, ShotMinion: Event.T of an EvShot
+type HitKind uint8  // HitMelee, HitShot, HitDoT, HitBldg, HitMinion: Event.T of an EvHit
+type Alert int16    // AlertTrainSoon (14:00), AlertLastTrain (15:00), AlertLightsSoon (19:00): Event.N of an EvAlert
+type SK uint8       // status kinds SKStun … SKMeeting (4.6); M2 runs SKSlow and SKDoT
 ```
+
+Since M2 (part two): the Pick phase and the waves are real. Pick: a seat's first press shows its
+cursor on the first free card (no lock), arrows move it by presses and wrap round the 7x2 grid
+(up and down both go to the other row), Attack locks; seats are read 0..5, so a same-tick clash goes
+to the lower seat and a later lock of a taken card is refused; the phase ends on the tick the last
+seat locks, else at `PickTicks` (≤ 0: the first tick) with the timeout picks of 4.2 (an unlocked
+seat that never pressed has no hover and gets a seeded random allowed one; locking by hand is never
+limited by the exclusions). EvPickMove: A the seat's 社畜 id, N the card; EvPickLock: A, N the 社畜,
+T 1 when the timer chose. Presses are kept per tick in an unexported `press` array (step 0) and
+dropped outside Pick and Fight. Waves: 4.9. `Config.WavePeriod` 0 means the standard 20 s. Every
+box distance in sim is `boxDist` (to the closed box), not `world.DistToBoxPx` (which measures to
+the last 1/16 px inside the half-open box and so is not exact under the half-turn). Tests may set
+the unexported `noWaves` for scripted scenes.
+
+Since M2: the phases are Gather → Pick → Lineup (3 s) → Countdown → Fight → Ending. The fight tick
+runs 4.3 with the clock alerts, respawns, statuses (slow, DoT), the 總公司 and 人資 heals, normal
+attacks, the minion seams, buildings (unlock, target, fire), moves, flights, resolveHits, deaths
+and the end rules; casts, creatures and zones join later. A 社畜's death counts in `State.Kills`
+(the top bar and the 20:00 tie-break) only when an enemy 社畜 is credited with the kill: its killer,
+or for a building's or minion's last blow the enemy 社畜 that hurt it last within the 5 s assist
+window (owner question 15), so the team kills are the seats' kills added up.
+Every living 社畜 regenerates its kit's RegenAt(level) HP/s in step 3 (heals), before the 總公司 and
+人資 heals and stacking with them: fixed point in whole 1/1200 HP (one 0.05 HP/s step is one unit a
+tick), moved into HP a whole HP at a time, never above MaxHP (the count resets at full health and on
+death). No EvHeal, no Stats.Healing, no floating number. XP is a float64 (shares keep their fractions).
 
 Since M1: Step repeats a seat's last keys when `present` is false (a missing input repeats the
 last); the returned events are a fresh slice (nil when none), never touched again. Away is
@@ -474,7 +536,8 @@ deferred: the 社畜 is hidden at once and Placed at its respawn on the next Ste
 calls Away between Steps, when the body may already have used the tick's move). M1 runs Gather
 (until every seat is Back, at most 10 s) → Countdown (bodies spawned at the respawns, 3-2-1; each teammate on its own spot, the
 respawn moved by `homeSpread` in config.go for its place in the team, red's the half-turn, so
-teammates never stand on one point, where Push cannot part them; meetings use the same spot) →
+teammates never stand on one point, where Push cannot part them; all three spots lie inside the
+總公司's 90 px heal zone (M2, TestEveryHomeHeals); meetings use the same spot) →
 Fight (walking with soft separation) → 20:00 draw → Ending (10 s) → Over; the cast is a fixed
 pick by seat (`fixedPick` in config.go) until the Pick phase lands in M2.
 
@@ -486,7 +549,7 @@ Files: info.go, options.go, teams.go, input.go, picture.go, pack.go, event.go, m
 result.go (+ net_test.go, size_test.go).
 
 ```go
-var Info = game.Info{ID: "shechu", Name: "社畜亂打", Version: "0.1", MinPlayers: 2, MaxPlayers: 6,
+var Info = game.Info{ID: "shechu", Name: "社畜亂打", Version: "0.3", MinPlayers: 2, MaxPlayers: 6,
 	PlayerStep: 2, Bots: false, Mode: game.Realtime, Options: options()} // 分隊, 選角時間, 節奏
 
 type Input struct{ Up, Down, Left, Right, Attack, Ab1, Ab2, Ab3 bool } // held only; comparable
@@ -495,6 +558,8 @@ type Game struct{ /* config */ }
 type Option func(*config)
 func New(opts ...Option) Game
 func StartAt(d time.Duration) Option        // tests and devplay only
+func Picks(chars ...kit.CharID) Option      // tests and devplay only: each seat's 社畜, Pick skipped; NewMatch
+                                            // refuses a wrong length or a 社畜 twice
 func (Game) TPS() int                        // sim.TPS
 func (Game) NewMatch(setup game.MatchSetup) (game.RealtimeMatch[Picture, Input, Event], error)
 var ErrUneven = errors.New("shechu: 2, 4 or 6 players")
@@ -517,8 +582,11 @@ type Result = sim.Result // section 4.14; JSON tags in sim
 func DecodeResult(b []byte) (Result, error)
 
 const ( HeroAway uint8 = 1 << iota; HeroDead; HeroFreeCast; HeroRecast ) // HeroPic.Flags bits (5.2 order)
-const ( AnimIdle, AnimWalk = uint8(sim.ActIdle), uint8(sim.ActWalk) )   // HeroPic.Anim
-const PictureV = 1                                                      // Picture.V
+const ( AnimIdle, AnimWalk, AnimAttack = uint8(sim.ActIdle), … )      // HeroPic.Anim, UnitRec.Act; AnimT = ticks left of a swing
+const ( StatusSlow = 1 << sim.SKSlow; StatusDoT = 1 << sim.SKDoT; StatusRush = 1 << 31 ) // HeroPic.Status: bit k = SK k; 31 趕打卡
+const ( UnitStunned uint8 = 1 << iota; UnitRooted; UnitSlowed; UnitTaunted; UnitAwake ) // UnitRec.Status
+func StatusOf(c *sim.Core) uint32                                       // a unit's statuses as HeroPic.Status bits
+const PictureV = 3                                                      // Picture.V (3: Pick filled, Score in the Ending)
 const ( EndNone, EndHQ, EndLights, EndForfeit, EndDraw uint8 = … )      // Picture.End>>2 (sim.EndReason values)
 func AppendUnit(dst []byte, r UnitRec) []byte // packs a minion/creature record (8 B; Kind stored as Kind-1 in 3 bits)
 func AppendBldg(dst []byte, r BldRec) []byte  // packs a building record (4 B); with no records Building(i) reads whole
@@ -526,15 +594,19 @@ func StateOf(m game.RealtimeMatch[Picture, Input, Event]) *sim.State // the host
 func WalkStep(d int8, speed float64) world.Pt // sim.WalkStep, for the view's predictor
 ```
 
-HeroPic: X/Y whole px rounded half away from zero; Char −1 until the Countdown; Speed whole px/s;
-Facing 0..7 like view.Dir8; Warp = phys warp count mod 256; 社畜 ids are seat+1. NewMatch also
-refuses computer seats (there are none in 社畜亂打).
+HeroPic: X/Y whole px rounded half away from zero; Char −1 until the Countdown; Speed whole px/s
+(`sim.Speed`, the speed the host walks with); XPPct 0..100 from this level to the next (100 at 8);
+Respawn whole seconds left while HeroDead; Facing 0..7 like view.Dir8; Warp = phys warp count mod
+256; 社畜 ids are seat+1. Since M2 every picture carries the 14 building records (HP rounded up)
+and one minion record per live minion in id order. NewMatch also refuses computer seats (there
+are none in 社畜亂打).
 
 ### 2.7 `internal/view` — what to show (pure)
 
 Files: model.go, frame.go (the parts of Model.Frame), walls.go (the phys forms it uses, DirOf, the
-walk step), smooth.go, predict.go, clock.go, camera.go, fx.go, fxdata.go, hudmodel.go, minimap.go,
-plates.go, alerts.go, sounds.go, fake.go.
+walk step), smooth.go, predict.go, clock.go, camera.go, fx.go, fxdata.go, hudmodel.go, hudsample.go, minimap.go,
+plates.go, alerts.go, sounds.go, fake.go; since M2 also events.go (shots, numbers and alert lines played
+on the render clock) and match.go (buildings, pick screen, Ending card, the HUD's own-社畜 lines).
 
 ```go
 type Config struct{ Detail int; Debug Debug }
@@ -543,6 +615,10 @@ func NewModel(me game.SeatID, teams []world.Team, w *world.World, hg worldgen.He
 func (m *Model) Push(p rules.Picture, evs []rules.Event, now time.Duration)
 func (m *Model) Held(d Dir8, card bool)           // from screen.Input, every frame
 func (m *Model) Frame(now time.Duration) *Frame   // reuses its slices; no per-frame allocation
+func (m *Model) SetSeats(names []string)          // players by seat: the pick line-ups and the Ending's card
+func (m *Model) SetHeights(hg worldgen.HeightGrid) // the height grid once generated (shot arcs over roofs)
+func (m *Model) HeldAttack(on bool)               // Space/Enter held: the attack slot lights, a dead camera recentres
+func (m *Model) SetPortraits(ready bool)          // PickModel.Portrait
 
 type Dir8 int8 // -1 none, 0..7 from east counter-clockwise
 type Frame struct {
@@ -556,7 +632,11 @@ type Unit struct {
 	ID uint16; Kind world.BodyKind; Char kit.CharID; Team world.Team
 	X, Y float64 /*map px*/; Yaw float32; Clip string; ClipT, ClipSpeed float32
 	HP, MaxHP int32; Level uint8; Status uint32; Alpha float32; Mine, Ally bool
+	Down bool /*a dead 社畜 lying where it fell, or a dead minion's corpse: no bar, no dot, never Own*/
 }
+type Shot struct{ Kind uint8 /*ShotFromHero, ShotFromBldg, ShotFromMinion*/; Team world.Team; Char int8; X, Y, H, TX, TY, Apex float64; T float32 }
+type Number struct{ N int32; X, Y, H float64; Heal bool; Alpha float32 }
+type Alert struct{ Kind uint8; Text string; X, Y float64; Alpha float32 } // StrAlert… lines in alerts.go
 type CameraPose struct{ FX, FY, Pitch, Dist, FovY float64 }
 
 func (p CameraPose) Ground(aspect float64) [4][2]float64 // the ground trapezoid in view, map px (minimap, tests)
@@ -581,7 +661,41 @@ func (c *Camera) Step(dt float64, in CamInput) CameraPose
 func (c *Camera) Pose() CameraPose
 func GuardCount() (lerpFallbacks, badStates int) // test hooks; badStates must stay 0
 func DrawnCount() int // drawn points (after lerp, prediction and ease) not free; must stay 0
+
+// hudmodel.go, minimap.go: the plain structs the HUD draws from (filled by Model.Frame)
+type HUDModel struct {
+	Clock uint16; Kills [2]uint8; HP, MaxHP int32; XPPct, Level uint8; CD [3]uint8; Char kit.CharID
+	Name string; Team world.Team; Picked, Dead bool; Respawn float32; Away bool
+	AtkWait float32 /*0 ready..1*/; AtkHeld bool; Train float32 /*0 none, (0,1] across*/; LightOff float32 /*0 none, age s*/
+	Count uint8 /*the 3-2-1, else 0*/; Go bool /*「開工！」 for GoSecs*/
+}
+type BldShow struct{ State uint8 /*BldIntact BldHurt BldLow BldRuin*/; HP float32; Locked, Dark, Hit bool; Top float64 /*units, 0 = tier default*/ }
+type PickModel struct{ Seats []PickSeat; Me int; Left float64; Solo, Portrait bool }
+type PickSeat struct{ Name string; Team world.Team; Cursor int8; Locked bool; Char int8 }
+type EndModel struct{ T float64; Reason, Loser uint8; Card *ResultCard } // card from EndGlideSecs (4 s)
+type ResultCard struct{ Winner world.Team; Reason uint8; Seconds int; Rows []ResultRow; MVP, Me int }
+type ResultRow struct{ Seat int; Name string; Char kit.CharID; Team world.Team; Kills, Deaths, Assist, Level int }
+func CardOf(r rules.Result, names []string, me int) ResultCard
+type MiniModel struct{ Dots []MiniDot; Frust [4][2]float64 }
+type MiniDot struct{ X, Y float64; Team, Kind uint8; Mine bool }
+// ClockTrainWarn, ClockTrain, ClockLightWarn, ClockLights (0.1 s); NoticeSecs, TrainSecs
+// hudsample.go: SampleFrame, SampleLate, SampleLights, SamplePick, SampleCard (example values; hud tests)
 ```
+
+Since M2 the Model shows the fight. Clips: a unit first pictured attacking (or a 社畜 whose AnimT starts
+over) plays `attack` from that picture for AttackClipSecs; a 社畜 pictured dead lies `die` where it fell
+until it respawns (`Down`); a minion gone from the pictures stays CorpseSecs as a `Down` corpse at its last
+pictured (free) point; else `walk` while it moves, `idle`. Events play when the render clock reaches the
+tick of their picture: EvShot starts a flight from the drawn shooter homing on the drawn target (a
+building's from its roof), arcing to max(ShotApexH, MaxAlong + 0.5), gone after its N ticks or when its
+target's EvDeath plays; EvHit and EvHeal on or by a 社畜, on a building, or with N = 0 rise as Numbers
+(minion-on-minion hits make none; hits together stack apart); EvAlert, EvBldgDown, EvUnlock and your
+EvLevel become alert lines, your own building's HitRecent rising one 「… 遭攻擊」 at most every
+HitAlertGap; EvAlert LastTrain starts the train strip; EvGo 「開工！」. Buildings: State by the share of
+the most HP seen (buildings start whole): Intact ≥ 0.7, Hurt ≥ 0.35, else Low, Ruin when fallen; every
+building Dark in an Ending by 大樓熄燈. Pick from Picture.Pick with the seat names and teams (Solo for
+2 seats, Left from PhaseLeft); End from the first Ending picture (T on the render clock) and its Card
+from Picture.Score with each HeroPic's Char and Lvl.
 
 The predictor walks one `SlideFrom` of the walk step a tick, the step being the held Dir8's unit
 vector (y south, 0 = east, counter-clockwise) × `HeroPic.Speed` (read as whole px/s) / TPS, each
@@ -666,7 +780,11 @@ scene3d relies on:
 
 Files: skel.go, geom.go, body.go, heads.go, heroes_a.go … heroes_d.go, minions.go, creatures.go,
 decoy.go, shots.go, anims.go, variants.go, glb.go, pose.go; since M1 also figure.go (the capsule
-figure every kind uses until its real model lands) and palette.go (team and kind colours).
+figure, since M2 only the decoy's until M4) and palette.go (team slots and shared colours); since M2
+also build.go (Spec, Model, Build), shapes.go (tube, sphere, box, per-triangle paint), rig.go (clip
+keying and fitting to the foot), hero.go (the 社畜 look as data, props) and heroes_a.go (主管, 業務,
+工程師), heroes_b.go (客服, 會計, 實習生), heroes_c.go (the other eight as placeholders on the
+real body, M4 replaces them).
 
 ```go
 type LOD uint8 // LODPlay, LODClose
@@ -687,6 +805,17 @@ vertex, linear keys at 30 a second, the root's height keyed so the lowest vertex
 `Needed` lists heroes by CharID in blue then red, then 派遣人員, 工讀生 and the decoy in blue then
 red, then the five creatures once in TeamNeutral.
 
+Since M2: colour is painted per triangle from a palette of slots, a vertex split only where slots
+meet; the team owns two slots (a minion's suit and cap, a 社畜's company lanyard on the collar and
+ID badge), so blue and red builds share every vertex. Clips: 社畜, minions and creatures have idle,
+walk, attack and die (attack and die one-shot; die ends down, kneeling or tipped, still inside the
+foot); the decoy idle and walk. The 社畜 skeleton has 13 joints: the spike's 11 plus `prop_L` and
+`prop_R` in the hands, which clips turn against the arm's pitch so a held prop keeps pointing the way
+it is held. Build damps a clip that would leave the foot (towards the held pose, by the largest
+factor that fits), shrinks a prop that still would, checks the poses drawn between keys, and fails
+if the model still leaves its foot; tests require every clip to keep ≥ 60% of its motion and every
+prop ≥ 60% of its size. Building the cast for 6 seats takes about 80 ms on one core (M3 Pro).
+
 ### 2.10 `internal/scene3d` — Tetra3D (Ebitengine side)
 
 Files: assets.go, static.go, batch.go, units.go, decals.go, fx3d.go, camera.go, render.go,
@@ -694,7 +823,8 @@ studio.go, portraits.go, mask.go. Since M1: assets.go, static.go (worldgen meshe
 Tetra3D model per (chunk, group, texture); a model per building), upload.go (the run's upload,
 cached in the package for rematches, a job a slice), units.go (one cloned node tree per unit,
 blob shadow and team ring under it), camera.go, render.go, mask.go, world.go (World, Heights,
-Progress) and studio.go; batch.go, decals.go, fx3d.go and portraits.go arrive with M2-M7.
+Progress) and studio.go; since M2 buildings.go (the damage state and tint per building) and
+fx3d.go (pooled shots); batch.go, decals.go and portraits.go arrive with M3-M7.
 
 ```go
 type Assets struct{ World *worldgen.Scene; Models map[models.Spec]models.Model; Specs []models.Spec; ModelsTook, WorldTook time.Duration }
@@ -734,18 +864,34 @@ Tetra3D's own collision and bounds types are never used for gameplay. Statics ar
 view's yaw (0 east, counter-clockwise) turns it by π/2 + yaw about Y. Blob (16 triangles) and ring
 (32) are blended flat meshes at 0.03 and 0.04 units, scaled with the foot; hidden in mask mode.
 
+Since M2: the playhead is set from `Unit.ClipT` every frame; `attack` and `die` hold their last
+pose (a downed unit stays down), `idle` and `walk` wrap. Rings by relation: yours gold and whole,
+an ally's whole in the team colour, an enemy's with `RingGaps` (6) segments left out; a `Down`
+unit has no ring. Every blob is drawn in one dynamic batch and every ring in another (one by one,
+each blended marker cost Tetra3D several full-picture passes: at 60 units most of the frame);
+the bodies stay one draw each, because batched they lose the depth order against props beside
+them (TestTopDownNoUnitUnderASolid fails). Each building is uploaded in its four worldgen states
+(`building%02d`, `_hurt`, `_low`, `_ruin`) and shows the one `Frame.Bldg[i].State` names, tinted
+grey while locked and dark while `Dark`. Shots are pooled octahedra (8 triangles: paper in the team
+colour for a 社畜's or 工讀生's, an orange bundle for a building's), tumbling, never below 0.5
+units; hidden in mask mode.
+
 ### 2.11 `internal/hud`, `internal/audio`, `internal/screen` (Ebitengine side)
 
 ```go
 // hud
 type HUD struct{ /* … */ }
 func New(portraits map[kit.CharID]*ebiten.Image) *HUD
+func (h *HUD) SetPortraits(p map[kit.CharID]*ebiten.Image)                    // the baked portraits once Models() is true (name cards until then)
+func (h *HUD) SetSeats(names []string, me int)                                // players by seat and yours, for DrawResult's card
 func (h *HUD) SetMinimap(img image.Image)                                     // worldgen's Scene.Minimap, uploaded on the next DrawScreen
 type Projector interface{ Project(x, y, h float64) (float64, float64, bool) }
-func (h *HUD) DrawWorld(dst *ebiten.Image, f *view.Frame, p Projector, k int) // bars, names, numbers, stamps (M1: names and your gold arrow)
-func (h *HUD) DrawScreen(dst *ebiten.Image, f *view.Frame, k int)             // 768x432 layer, scaled k (M1: clock, phase, your HP, plain minimap)
-func (h *HUD) DrawResult(dst *ebiten.Image, r rules.Result, k int)
+func (h *HUD) DrawWorld(dst *ebiten.Image, f *view.Frame, p Projector, k int) // 「施工中」 plates, building bars, head bars (社畜 and hurt minions), numbers (stamps M3)
+func (h *HUD) DrawScreen(dst *ebiten.Image, f *view.Frame, k int)             // 768x432 layer, scaled k: f.Pick's grid, or the bars, minimap, train, alerts, 3-2-1, 熄燈, Ending banner and card
+func (h *HUD) DrawPick(dst *ebiten.Image, p *view.PickModel, k int)           // the pick grid alone, while the 3D world still loads
+func (h *HUD) DrawResult(dst *ebiten.Image, r rules.Result, k int)            // the card as a still (view.CardOf with SetSeats' names)
 func (h *HUD) DrawLoading(dst *ebiten.Image, stage int, done float64, k int)  // the 載入中 card: 0 generating, 1 uploading
+func (h *HUD) DrawLoadFailed(dst *ebiten.Image, k int)
 func (h *HUD) DrawNoResult(dst *ebiten.Image, k int)
 func (h *HUD) DrawWalls(dst *ebiten.Image, cam view.CameraPose, p Projector, k int) // SHECHU_DEBUG=walls: Walk-mask edges in red
 func (h *HUD) DrawFeet(dst *ebiten.Image, f *view.Frame, p Projector, k int)        // SHECHU_DEBUG=feet
@@ -778,6 +924,12 @@ func (v *View) Picture() *rules.Picture      // the newest picture, for devplay'
 var Debug DebugFlags // set by cmd/devplay or SHECHU_DEBUG: Walls, Feet, GhostFreeze
 ```
 
+Since M2 Draw follows the phases: during Pick and Lineup the pick screen (`hud.DrawPick`, name
+cards) with the upload going on behind it a slice a frame, no 3D pass; then 載入中 until the 3D
+world is ready; then the 3D world, the 3-2-1, the fight and the Ending with its card, all from the
+Frame. New calls `hud.SetSeats` with the room's names; the first Update gives the model the seat
+names and, once generated, the height grid.
+
 Since M1 New builds no view.Model: the screen may not import world or worldgen, and world.Get
 takes about 15 ms the first time, so the model is made by the first Update with
 `scene3d.World()` and `scene3d.Heights(pending)` (empty until ready; shot arcs need it from M2).
@@ -794,14 +946,16 @@ func Stand() Driver
 func Lane(lane int) Driver            // walk out, hold Attack, press abilities when ready
 func Chaos(seed uint64) Driver        // random held keys changed every 3-30 ticks, every ability
 func WallHug(seed uint64) Driver      // walks diagonally into the nearest solid edge and keeps pushing
-func Picker(char kit.CharID) Driver   // moves the pick cursor and locks
+func Picker(char kit.CharID) Driver   // shows the pick cursor, moves it by presses and locks (a taken card: it keeps trying, the timer picks)
 func Script(steps ...Step) Driver     // Step{Ticks int; In rules.Input}
+func Duel(lane int, foe game.SeatID) Driver // Lane's walk with Attack held until foe is within 320 px, then at it
 func Inputs(ds map[game.SeatID]Driver, p *rules.Picture) map[game.SeatID]rules.Input
 func Dir(d int) rules.Input           // the arrows of direction d (0..7 from east counter-clockwise)
 
 // proof: shared harnesses (imported by _test files only)
-type RunConfig struct{ Seats int; Seed uint64; Ticks int; Drivers func(game.SeatID) devdrive.Driver; Options game.Options; Start time.Duration }
-type Report struct{ Hashes []uint64; Result []byte; MaxFrameBytes, MeanFrameBytes int }
+type RunConfig struct{ Seats int; Seed uint64; Ticks int; Drivers func(game.SeatID) devdrive.Driver; Options game.Options; Start time.Duration; Picks []kit.CharID /*nil: the Pick phase runs*/ }
+type Report struct{ Hashes []uint64; Result []byte; MaxFrameBytes, MeanFrameBytes, MaxEvents, MaxMinions int }
+func Cast(n int) []kit.CharID              // n different 社畜 for RunConfig.Picks
 func Run(t testing.TB, c RunConfig) Report // fails at the first CheckSolid error with tick, body, position;
                                            // also checks every picture as a guest draws it (8.2 picture level)
 func Worst(seed uint64) rules.Picture      // every cap full
@@ -839,6 +993,21 @@ events it passes 1.7 KB.
   tick N), `-run 20s` (simulated time, then exit 0; screenshots are waited for only with `-shots`), `-shots dir -shot-at 5s,12s`, `-detail`, `-walls`, `-feet`, `-seed`, `-bench`
   (`-seconds`, `-warmup`, `-out x.json`, `-vsync=false`; render p50/p95/p99, frame intervals, load
   and upload; exit 4 over budget).
+  Since M2: every scripted seat picks on the real pick screen, a press at a time (`-pick 業務,工程師`
+  names the cast in seat order, the rest take the six M2 models; `-pick-wait 1s` staggers them;
+  `-skip-pick` gives the cast at once through `rules.Picks`), then plays as its driver (also `duel`,
+  `mid`, `wave` (a lane player that walks with its own wave and keeps out of an enemy tower's range
+  without minions there), `push` (blue waves 中路, red stands), `centre`); `-speed N` runs the host
+  N times faster and drops to real time when the Ending begins; `-until-over` plays to the result,
+  takes the `result` shot, presses Confirm and exits 0 with the match time and how it ended;
+  `-shot-at` also takes phase times (`pick+3s`, `fight+40s`, `ending+6s`, `result`); the ghost check
+  also tests every pictured unit of every kind as a guest draws it (its point and, at an equal warp,
+  its hull from the last picture, against `world`'s masks) and reports the count per kind;
+  `-scene teamfight` (the bench's worst fight: every seat at 宵夜圓環 and the whole map's minion cap,
+  54, kept there between host Steps through the host's own `AddMinion`, so spawned through phys;
+  the bench waits until all of it is near the centre and reports how much was), `-scene siege`
+  (a blue squad kept at red's 中路 營業所) and `-scene hq` (… at red's 總公司 from 15:00). The
+  bench also reports Update times.
 
 ---
 
@@ -1025,20 +1194,24 @@ type Forced struct{ Step world.Pt; Left int32; Kind uint8; HitPath bool; Hit [8]
 
 type Hero struct {
 	Core
-	Seat int8; Char kit.CharID; Level, XP int32; CD [3]int32; AtkT int32
+	Seat int8; Char kit.CharID; Level int32; XP float64; CD [3]int32; AtkT, AtkN int32
 	Combo struct{ Target UnitID; N int32 }
 	Cast *CastJob; Recast struct{ Marker world.Pt; Left int32 }; Free struct{ Left int32 }
 	Flag struct{ On UnitID; Left int32 }; DealtQ [16]float32 /*帳目不符: per 0.25 s, 4 s*/
-	Respawn int32; Away, Meeting bool; AwayFor int32
+	Dead bool; Respawn int32; Regen int32 /*regeneration not yet in HP, in 1/1200 HP*/; Away, Meeting bool; AwayFor int32
 	Touched, Helped [6]int32 /*assist windows*/; Hurt int32 /*趕打卡*/
 	Stats Stats; Keys, Prev Keys; PrevOK bool
 }
 type Status struct{ Kind SK; Class kit.Class; Src UnitID; Abil uint8; Left int32; Mag, Aux float64 }
 type Statuses struct{ N uint8; A [16]Status; ccEnd int32; ccLog [8][2]int32; immune int32 }
 
-type Minion struct{ Core; Lane int8; Grow float64 }
+type Minion struct{ Core; Lane int8; Grow float64; AtkT int32; Off float64 /*px right of travel it keeps beside the line: its slot's*/ }
+type PickSlot struct{ Cursor int8 /*-1 before the first press*/; Locked bool; Char kit.CharID }
 type Creature struct{ Core; Camp int8; Awake bool; Fade int32; Shots int32; Jam int32; LastHurt, LastHit int32; Hitters [6]int32 }
-type Building struct{ ID uint8; HP, MaxHP float64; Locked, Fallen bool; Dark int32; ShotT int32; Target UnitID; Aggro [6]int32 }
+type Building struct{ ID uint8; HP, MaxHP float64; Locked, Fallen, Protected bool; Dark int32; ShotT int32; Target UnitID; Aggro [6]int32; HitAt int32 }
+type Stats struct{ Kills, Deaths, Assists int32; Damage, BldgDamage, Healing float64 } // the result card's counts
+type Missile struct{ From UnitID; Seat int8; Team world.Team; To UnitID; At world.Pt; Speed, Dmg float64; Kind ShotKind; Hit HitKind; Ride []kit.Effect }
+type Hit struct{ From UnitID; Seat int8; Team world.Team; To UnitID; Dmg float64; Kind HitKind; Ride []kit.Effect }
 type Decoy struct{ Core; Owner UnitID; Left int32 }
 
 type State struct {
@@ -1115,9 +1288,11 @@ at 600 px/s 10 px a tick. None of it can tunnel, and hulls make that true at any
 4. if the hull from old to new is not free (an L round a convex corner), keep only the longer
    single-axis move.
 Speed = base × (1 + biggest haste; 趕打卡 counts as 0.5) × (1 − strongest slow). Soft separation
-comes from a position snapshot at the start of step 8: push 50% of the overlap, at most 2 px a
-tick, as part of the same Slide (so separation can never push into a wall). Units never block each
-other.
+comes from a position snapshot at the start of step 8: push 50% of the overlap, at most 0.5 px a
+tick on each axis, as part of the same Slide (so separation can never push into a wall). Units
+never block each other: 0.5 px a tick (30 px/s) is under the slowest walk on a diagonal (a minion's
+60 px/s), so a walker always gains on whatever pushes it. (M1 pushed up to 2 px, which let a
+faster 社畜 shove a slower one backwards and locked head-on pairs; TestUnitsPassEachOther.)
 
 **Sweep(d)** — every dash, charge, run-through, knockback and pull: bisection on t ∈ [0, 1] for the
 largest t whose hull from the start is free (hulls are nested, so bisection over the 1/16 px points of the move is exact). Cut short
@@ -1293,6 +1468,21 @@ minion, 社畜 or decoy within 150 px whose point is within 140 px of the lane c
 next enemy building of this lane (營業所, 分公司, 總公司). Creatures ignored both ways.
 XP: 派遣人員 12, 工讀生 18, split between allied 社畜 within 220 px.
 
+As built (M2): the cap is counted before each minion, per team (twins share a pair of ids whether
+or not both spawn); one EvWave per wave (N its number). A unit target must also be reachable: on
+minion ground, or no farther off the line than `SteerOff` plus the minion's reach (so a 派遣人員
+never stands at a curb swinging at a 社畜 100-140 px off the line in an alley mouth; the 工讀生 still
+throws). A minion keeps a unit it fights while it stays in reach and a fair target; it walks
+straight at a unit target (at the band beside it when the target is off minion ground), or toward a
+building target's box once within 150 px of it, else along its lane at its slot's offset
+(`Minion.Off`), the look-ahead doubled where the bend's fixed point would stop it. Separation is between minions only, and every walk and push is worked out from where the
+minions stood before any moved. All lane maths runs in the blue frame (a red minion's point,
+lane and targets turned half round, its step turned back), so twins compute identical numbers and
+TestNobodyMoves stays exactly point-symmetric for 20 minutes; there the fronts sway at most about
+310 px past the middle on the side lanes and not at all on 中路 (the nearest 營業所 fire starts 448 px
+past it) and no building is touched. First contact as built: 中路 about 0:31.6, the side lanes about
+0:34.8 (the 派遣人員 lead at d = 128 and the look-ahead cuts the bends a little).
+
 ### 4.10 Buildings
 
 The 14 of map.md section 4. Unlock: 營業所 always; 分公司 after its lane's 營業所; 總公司 after any
@@ -1399,7 +1589,9 @@ type Picture struct {
 	Bldg []byte               // packed 4 B records, world.Buildings order
 	Zones []ZonePic           // zones, puddle, ledger mat, decoy, 限時動態 markers, flags
 	Pick []PickPic            // only during Pick and Lineup
+	Score []ScorePic          // only during the Ending: each seat's kills, deaths, assists, MVP (the card inside the Ending)
 }
+type ScorePic struct{ Kills, Deaths, Assists uint8; MVP bool }
 type HeroPic struct {
 	Char int8; X, Y int16; HP, MaxHP, Shield int16; Lvl, XPPct, Anim, AnimT, Warp, Respawn, Speed uint8
 	CD [3]uint8 /*0.1 s*/; Status uint32; Flags uint8 /*away, dead, free cast, recast ready …*/; Facing uint8
@@ -1414,6 +1606,11 @@ Packed records as map.md section 11: a minion or creature is id 2 B, x/y 12+12 b
 HP fraction 1 B, flags 1 B (team 2, kind 3, warp 2, fade 1), act/status 1 B (act 3, status 5). A
 building is HP 2 B, flags 1 B, shot cooldown 1 B. Static map data is never sent.
 
+As built at M2, three fields are sent that no screen reads yet: `WaveIn` (for the HUD's next-wave
+timer and the big map, M5), `BldRec.Protected` (the 70% protection plate over a building, M5) and
+`BldRec.ShotT` (a tower's wind-up glow before it fires, M7). ShotT changes every tick while a
+tower fights, so if the glow is cut, drop ShotT first (it would also defeat any delta coding).
+
 ### 5.3 Events (one concrete struct; no gob.Register)
 
 ```go
@@ -1422,6 +1619,10 @@ type EvKind uint8 // EvShot EvHit EvHeal EvCast EvNoTarget EvChain EvRing EvDeat
                   // EvPickLock EvEnd
 type Event struct{ K EvKind; A, B UnitID; X, Y int16; N int16; T uint8 }
 ```
+
+rules.Step drops the events no screen shows before they are sent: an EvHit whose dealer and target
+are both minions (only blows on or by a 社畜, on a building, or a 0 are drawn; a minion's death is
+its EvDeath). The sim still emits them for its own tests.
 
 All shots (社畜, minion, building, creature) are events: shooter, target, kind, flight ticks. The
 view animates them homing on the target's drawn point; the host applies the hit when the flight
@@ -1539,7 +1740,8 @@ cut; dead: hold 1.5 s, then pan with the keys at 480 px/s, Attack recentres; 去
 - Why at load: the meshes come from the same `world.Get()` the rules collide with, so they cannot
   drift; committed output would be 25-40 MB re-committed on every tweak.
 - Skinned models: `models.Build` writes .glb bytes (children before parents, the v0.18.0 loader
-  rule), loaded with `tetra3d.LoadGLTFData`. Team variants recolour only the shirt and suit.
+  rule), loaded with `tetra3d.LoadGLTFData`. Team variants recolour only the team slots (a
+  minion's suit and cap, a 社畜's lanyard and badge; the 社畜's own outfit is its identity).
 - Static meshes go straight to `tetra3d.NewMesh`/`AddVertices`; textures through
   `ebiten.NewImageFromImage`, no PNG step.
 - Determinism: committed golden SHA-256s (`testdata/worldgen.<GOARCH>.sha256` — per GOARCH because arm64 fuses multiply-adds —, `models.sha256`, `-update`).
@@ -2126,3 +2328,30 @@ Intel Macs; a balance tool beyond `proof` (a `cmd/balance` comes after v1 if pla
     goroutines, while the pick screen shows; with 1 it is measured at ≤ 3 s (6.6). If you meant
     the whole process on one core, set `Workers: 1`; nothing else changes. *Recommendation: as
     planned.*
+13. **The frame budget in the worst teamfight (raised at M2).** With all 54 minions and 6 社畜 in
+    one melee, the 3D pass costs 4.4-4.8 ms of CPU at p99 (inside 8 ms), but frames are shown every
+    23-25 ms (about 42 fps) at both 1536x864 and 768x432, so the cost is per drawn body, not per
+    pixel: Tetra3D v0.18.0 draws each of the 60 skinned bodies on its own. `devplay -bench` now
+    counts the frame p99 and the frames over 16.7 ms, so it exits 4 on this scene. Batching the
+    bodies brought frames to a median of 8.8 ms but loses the depth test between the bodies of one
+    batch, which hid unit pixels behind props in the hard-rule picture test, so it was reverted.
+    Options: (a) a minion level of detail or impostors at a distance, (b) fewer separately drawn
+    bodies (for example the minions of one team and kind in one depth-correct batch, which needs a
+    Tetra3D change), or (c) accept about 40 fps in the worst fight and keep 10 ms for ordinary play.
+    *Recommendation: (c) for v1, (a) at M7 if LAN tests show it matters.*
+14. **A 總公司 cannot be taken while its waves spawn at its door (raised at M2).** The waves leave
+    from d = 100-128 px of each 總公司's centre, beside its box, and a normal attack aims at the
+    nearest enemy (design.md "Aim rules"), so a 社畜 at the 總公司 hits each fresh wave first. In
+    scripted M2 matches (attacks only) every played match ended at 20:00 大樓熄燈; three level-8
+    attackers placed at the red 總公司 from 15:00 left it at 1405 of 3600 HP after 120 s (without
+    waves it fell in 23 s). Abilities (M3/M4) add burst and area damage, which may be enough.
+    Options: (a) accept until M4 and measure again, (b) move the wave slots away from the 總公司
+    box, (c) hold a team's wave while an enemy 社畜 stands by its spawn, or (d) rank an attackable
+    總公司 ahead of minions that spawned in the last few seconds. *Recommendation: (a); if the M4
+    soak still never ends by a 總公司 fall, (b).*
+15. **Who is credited with a kill a building or a minion made (decided at M2, change if you
+    like).** map.md's 20:00 tie-break is "more 社畜 kills". As built, a death counts as a kill only
+    when an enemy 社畜 is credited with it: the killer, or for a building's or minion's last blow
+    the enemy 社畜 that hurt the victim last within the 5 s assist window (as in most MOBAs). A
+    death nobody had a hand in is nobody's kill. So the top bar, the tie-break and the result card
+    always agree.

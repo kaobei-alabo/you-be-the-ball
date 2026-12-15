@@ -1,6 +1,7 @@
 package view
 
 import (
+	"math"
 	"math/rand/v2"
 	"testing"
 
@@ -198,15 +199,79 @@ func TestFadeIn(t *testing.T) {
 	}
 }
 
-// TestHiddenHeroes: an unpicked 社畜, one at a meeting and a dead one are
-// not drawn.
+// TestHiddenHeroes: an unpicked 社畜 and one at a meeting are not drawn;
+// a dead one lies down where it fell, playing its death clip from the
+// picture it was first seen dead in.
 func TestHiddenHeroes(t *testing.T) {
 	s := newSmoother(fakeField(), teams2())
 	unpicked, away, dead := hp(100, 100, 0), hp(150, 100, 0), hp(200, 100, 0)
 	unpicked.Char, away.Flags, dead.Flags = -1, heroAway, heroDead
-	s.Push(picOf(10, unpicked, away, dead, hp(250, 100, 0)), 0)
-	if us := s.At(10, nil); len(us) != 1 || us[0].ID != heroID(3) {
-		t.Errorf("drew %+v, want only seat 3", us)
+	s.Push(picOf(10, unpicked, away, hp(200, 100, 0), hp(250, 100, 0)), 0)
+	s.Push(picOf(11, unpicked, away, dead, hp(250, 100, 0)), 0)
+	s.Push(picOf(12, unpicked, away, dead, hp(250, 100, 0)), 0)
+	us := s.At(12+0.6*tps, nil)
+	if len(us) != 2 || us[0].ID != heroID(2) || us[1].ID != heroID(3) {
+		t.Fatalf("drew %+v, want seats 2 and 3", us)
+	}
+	if d := us[0]; !d.Down || d.Clip != clipDie || math.Abs(float64(d.ClipT)-(1+0.6*tps)/tps) > 1e-3 || d.X != 200 {
+		t.Errorf("the dead one is drawn %+v, want down at x 200, %.3f s into its fall", d, (1+0.6*tps)/tps)
+	}
+	if us[1].Down {
+		t.Errorf("the living one is drawn down")
+	}
+}
+
+// TestClipsFollowTheState: a swing plays the attack clip from where it is
+// first pictured, and starts over on the next swing; a minion that leaves
+// the pictures lies down as a corpse, then fades and goes.
+func TestClipsFollowTheState(t *testing.T) {
+	s := newSmoother(fakeField(), teams2())
+	swing := func(tk uint32, animT uint8) *rules.Picture {
+		h := hp(100, 100, 0)
+		if animT > 0 {
+			h.Anim, h.AnimT = rules.AnimAttack, animT
+		}
+		p := picOf(tk, h)
+		if tk < 40 {
+			p.Minions = rules.AppendUnit(nil, rules.UnitRec{ID: 64, X: 300, Y: 300, HPFrac: 9, Kind: world.KindDispatch})
+		}
+		return p
+	}
+	for tk := uint32(1); tk <= 60; tk++ {
+		at := uint8(0)
+		switch {
+		case tk >= 10 && tk < 28:
+			at = uint8(28 - tk)
+		case tk >= 50:
+			at = uint8(68 - tk)
+		}
+		s.Push(swing(tk, at), 0)
+		us := s.At(float64(tk), nil)
+		h := us[0]
+		switch {
+		case tk >= 10 && float64(tk-10) < AttackClipSecs*tps:
+			if h.Clip != clipAttack || math.Abs(float64(h.ClipT)-float64(tk-10)/tps) > 1e-6 {
+				t.Fatalf("tick %d: %s at %.3f, want the attack clip %.3f s in", tk, h.Clip, h.ClipT, float64(tk-10)/tps)
+			}
+		case tk >= 50:
+			if h.Clip != clipAttack || math.Abs(float64(h.ClipT)-float64(tk-50)/tps) > 1e-6 {
+				t.Fatalf("tick %d: the second swing plays %s at %.3f", tk, h.Clip, h.ClipT)
+			}
+		case h.Clip != clipIdle:
+			t.Fatalf("tick %d: %s, want idle", tk, h.Clip)
+		}
+		switch {
+		case tk < 40 && (len(us) != 2 || us[1].Down):
+			t.Fatalf("tick %d: the minion is not drawn standing: %+v", tk, us)
+		case tk >= 40 && float64(tk-40) < CorpseSecs*tps-1 && (len(us) != 2 || !us[1].Down || us[1].Clip != clipDie):
+			t.Fatalf("tick %d: the dead minion is not drawn down: %+v", tk, us)
+		}
+	}
+	for tk := uint32(61); tk < 61+uint32(CorpseSecs*tps)+2; tk++ {
+		s.Push(swing(tk, 0), 0)
+	}
+	if us := s.At(float64(61+uint32(CorpseSecs*tps)+1), nil); len(us) != 1 {
+		t.Errorf("the corpse is still drawn after %.1f s: %+v", CorpseSecs, us)
 	}
 }
 

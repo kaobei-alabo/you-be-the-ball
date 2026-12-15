@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
 )
 
@@ -23,14 +24,25 @@ func TestPhasesOfAWalkingMatch(t *testing.T) {
 	}
 	var seen []Event
 	seen = append(seen, stepT(t, s, [6]Keys{})...)
-	if s.Phase != PhaseCountdown {
+	if s.Phase != PhasePick {
 		t.Fatalf("everyone is here, but the phase is %d", s.Phase)
 	}
+	stepT(t, s, [6]Keys{})
+	lineup := 0
+	for s.Phase == PhaseLineup {
+		lineup++
+		seen = append(seen, stepT(t, s, [6]Keys{KeyUp, KeyUp, KeyUp, KeyUp, KeyUp, KeyUp})...)
+	}
+	if lineup != int(Ticks(LineupTime)) || s.Phase != PhaseCountdown {
+		t.Fatalf("the Lineup took %d ticks into phase %d", lineup, s.Phase)
+	}
+	var taken [kit.NChars]bool
 	for i := range 6 {
 		h := &s.Heroes[i]
-		if !h.Body.Live() || h.Body.Pos() != s.homeOf(i) || h.Char != fixedPick[i] {
-			t.Errorf("seat %d: live %v at %v char %d", i, h.Body.Live(), h.Body.Pos(), h.Char)
+		if !h.Body.Live() || h.Body.Pos() != s.homeOf(i) || taken[h.Char] || h.HP != kit.Get(h.Char).HP {
+			t.Errorf("seat %d: live %v at %v char %d (twice: %v) HP %v", i, h.Body.Live(), h.Body.Pos(), h.Char, taken[h.Char], h.HP)
 		}
+		taken[h.Char] = true
 	}
 	countdown := 0
 	for s.Phase == PhaseCountdown {
@@ -75,6 +87,9 @@ func TestGatherWaitsForEveryone(t *testing.T) {
 	}
 	if s.Tick != uint32(Ticks(GatherMax)) {
 		t.Errorf("Gather ended at tick %d, want %d", s.Tick, Ticks(GatherMax))
+	}
+	for s.Phase != PhaseCountdown {
+		stepT(t, s, [6]Keys{})
 	}
 	if !s.Heroes[3].Meeting || s.Heroes[1].Meeting {
 		t.Errorf("meeting: seat 1 %v, seat 3 %v", s.Heroes[1].Meeting, s.Heroes[3].Meeting)
@@ -145,7 +160,7 @@ func TestAMissingInputRepeatsTheLast(t *testing.T) {
 // TestLightsOutEndsInADraw: at 20:00 the match goes to the 10 s Ending,
 // then Over gives the result.
 func TestLightsOutEndsInADraw(t *testing.T) {
-	s := New(Config{Seats: 2, Team: alternate(2), Seed: 3, StartAt: LightsOut - 1})
+	s := New(Config{Seats: 2, Team: alternate(2), Seed: 3, StartAt: LightsOut - 1, Picks: []kit.CharID{kit.CharSales, kit.CharIntern}})
 	toFight(t, s)
 	for s.Phase == PhaseFight {
 		stepT(t, s, [6]Keys{KeyRight, KeyLeft})

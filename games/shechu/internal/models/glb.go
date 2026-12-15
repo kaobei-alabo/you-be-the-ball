@@ -36,7 +36,11 @@ func encodeGLB(doc *gltf.Document) ([]byte, error) {
 // node. Nodes come children first (post-order), because Tetra3D v0.18.0
 // links a node's children while it is still creating nodes in file order
 // and panics on a child with a higher index; glTF itself allows any order.
-func writeGLB(name string, m *mesh, sk skeleton, clips []keyedClip) ([]byte, error) {
+//
+// cols is the palette for the triangles' slots and height the figure's
+// height, for the baked shading (palette.go's shade).
+func writeGLB(name string, m *mesh, cols []rgb, height float64, sk skeleton, clips []keyedClip) ([]byte, error) {
+
 	doc := gltf.NewDocument()
 	doc.Asset.Generator = "you-be-the-ball shechu models"
 	doc.Materials = []*gltf.Material{{
@@ -47,9 +51,13 @@ func writeGLB(name string, m *mesh, sk skeleton, clips []keyedClip) ([]byte, err
 			RoughnessFactor: gltf.Float(0.85),
 		},
 	}}
+	prim, err := writePrimitive(doc, m, cols, height)
+	if err != nil {
+		return nil, err
+	}
 	doc.Meshes = []*gltf.Mesh{{
 		Name:       name,
-		Primitives: []*gltf.Primitive{writePrimitive(doc, m)},
+		Primitives: []*gltf.Primitive{prim},
 		Extras:     map[string]any{extraColourNames: []any{"Col"}},
 	}}
 	nodeOf := writeJoints(doc, sk)
@@ -67,14 +75,21 @@ func writeGLB(name string, m *mesh, sk skeleton, clips []keyedClip) ([]byte, err
 	return encodeGLB(doc)
 }
 
-// writePrimitive writes the mesh's vertex attributes and indices.
-func writePrimitive(doc *gltf.Document, m *mesh) *gltf.Primitive {
-	n := len(m.v)
+// writePrimitive writes the mesh's vertex attributes and indices: each
+// vertex once per colour slot around it (mesh.split), coloured from cols
+// and shaded.
+func writePrimitive(doc *gltf.Document, m *mesh, cols []rgb, height float64) (*gltf.Primitive, error) {
+	vs, idx, err := m.split()
+	if err != nil {
+		return nil, err
+	}
+	n := len(vs)
 	pos, nrm := make([][3]float32, n), make([][3]float32, n)
 	col := make([][4]float32, n)
 	jnt, wts := make([][4]uint16, n), make([][4]float32, n)
-	for k, v := range m.v {
-		pos[k], nrm[k], col[k] = v.p.f32(), v.n.f32(), v.c.linear()
+	for k, v := range vs {
+		pos[k], nrm[k] = v.p.f32(), v.n.f32()
+		col[k] = cols[v.s].scale(shade(v.p, v.n, height)).linear()
 		for s := range MaxWeights {
 			if v.w.w[s] != 0 {
 				jnt[k][s], wts[k][s] = uint16(v.w.j[s]), v.w.w[s]
@@ -89,10 +104,10 @@ func writePrimitive(doc *gltf.Document, m *mesh) *gltf.Primitive {
 			gltf.JOINTS_0:  modeler.WriteJoints(doc, jnt),
 			gltf.WEIGHTS_0: modeler.WriteWeights(doc, wts),
 		},
-		Indices:  gltf.Index(modeler.WriteIndices(doc, m.i)),
+		Indices:  gltf.Index(modeler.WriteIndices(doc, idx)),
 		Material: gltf.Index(0),
 		Mode:     gltf.PrimitiveTriangles,
-	}
+	}, nil
 }
 
 // writeJoints adds the joint nodes children first and returns the node

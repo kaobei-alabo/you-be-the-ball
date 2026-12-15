@@ -60,6 +60,7 @@ func (v *View) Renderer() *scene3d.Renderer { return v.rend }
 // Ready is whether the 3D world is uploaded and drawn.
 func (v *View) Ready() bool { return v.ready }
 
-// Picture is the newest picture Update was given, for devplay's drivers
-// that hold seat 0's keys in place of the keyboard.
-func (v *View) Picture() *rules.Picture { return &v.lastPic }
+// Picture is a copy of the newest picture Update was given, for devplay's
+// drivers that hold seat 0's keys in place of the keyboard. It is the
+// view's own copy, valid until the next Update.
+func (v *View) Picture() *rules.Picture { return &v.pic }

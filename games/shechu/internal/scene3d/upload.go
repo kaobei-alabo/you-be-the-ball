@@ -21,7 +21,7 @@ type gpuWorld struct {
 	mats    *materials
 	marks   *markers
 	byGroup [nGroups][]*tetra3d.Model
-	bldg    [14]*tetra3d.Model
+	bldg    [14][4]*tetra3d.Model // every building in each damage state; one shows at a time (buildings.go)
 	tmpls   map[models.Spec]*template
 	names   []string // every static model's name
 
@@ -118,12 +118,16 @@ func (g *gpuWorld) addBatch(b batch) error {
 	return nil
 }
 
+// addBuilding uploads building i in its four damage states; only the
+// intact one shows until a Frame says otherwise.
 func (g *gpuWorld) addBuilding(i int) error {
-	m := buildModel(buildingBatch(g.assets.World, i), g.mats.solid)
-	g.scene.Root.AddChildren(m)
-	g.bldg[i] = m
-	g.byGroup[groupSolid] = append(g.byGroup[groupSolid], m)
-	g.names = append(g.names, m.Name())
+	for st := range g.bldg[i] {
+		m := buildModel(buildingBatch(g.assets.World, i, st), g.mats.solid)
+		m.SetVisible(st == 0, false)
+		g.scene.Root.AddChildren(m)
+		g.bldg[i][st] = m
+		g.names = append(g.names, m.Name())
+	}
 	return nil
 }
 
@@ -162,6 +166,11 @@ func (g *gpuWorld) setMask(on, noSolids bool) {
 	for _, m := range g.byGroup[groupSolid] {
 		m.Mesh().VertexActiveColorChannel = ch
 		m.SetVisible(!noSolids, false)
+	}
+	for i := range g.bldg {
+		for _, m := range g.bldg[i] {
+			m.Mesh().VertexActiveColorChannel = ch
+		}
 	}
 	g.scene.World.LightingOn = !on
 }

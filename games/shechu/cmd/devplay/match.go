@@ -8,6 +8,7 @@ import (
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/devdrive"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/rules"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/screen"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
 	"github.com/kaobei-alabo/you-be-the-ball/shell"
 )
 
@@ -20,13 +21,21 @@ type checked struct {
 	g *ghosts
 }
 
-// ghosts collects what the check found, and counts the ticks it ran.
+// ghosts collects what the check found, and counts the ticks it ran. It
+// also notes when each phase began and when the match ended, for the
+// screenshots and the run's report, and holds the bench scene's filler.
 type ghosts struct {
 	mu       sync.Mutex
 	on       bool
 	first    error
 	ticks    int
 	selftest int // a made-up violation at this tick (-ghost-selftest)
+	pics     *picGuard
+	phaseAt  map[rules.Phase]int // host tick each phase was first pictured
+	overAt   int                 // host tick the match ended, 0 before
+	result   []byte
+	clock    uint16                                                                                // the match clock (0.1 s) of the last picture
+	fill     func(m game.RealtimeMatch[rules.Picture, rules.Input, rules.Event], p *rules.Picture) // the bench scene, or nil
 }
 
 func (c checked) NewMatch(s game.MatchSetup) (game.RealtimeMatch[rules.Picture, rules.Input, rules.Event], error) {
@@ -47,6 +56,13 @@ func (m *checkedMatch) Step(in map[game.SeatID]rules.Input) (rules.Picture, []ru
 	m.g.mu.Lock()
 	defer m.g.mu.Unlock()
 	m.g.ticks++
+	if _, ok := m.g.phaseAt[p.Phase]; !ok {
+		m.g.phaseAt[p.Phase] = m.g.ticks
+	}
+	m.g.clock = p.Clock
+	if m.g.fill != nil {
+		m.g.fill(m.RealtimeMatch, &p)
+	}
 	if !m.g.on || m.g.first != nil {
 		return p, evs
 	}
@@ -56,10 +72,46 @@ func (m *checkedMatch) Step(in map[game.SeatID]rules.Input) (rules.Picture, []ru
 	}
 	if s := rules.StateOf(m.RealtimeMatch); s != nil {
 		if err := s.CheckSolid(); err != nil {
-			m.g.first = err
+			m.g.first = fmt.Errorf("host tick %d: %w", m.g.ticks, err)
+			return p, evs
 		}
 	}
+	if err := m.g.pics.check(&p); err != nil {
+		m.g.first = err
+	}
+	if m.g.ticks%60 == 0 {
+		m.g.pics.forget(p.Tick)
+	}
 	return p, evs
+}
+
+// Over notes when the match ended.
+func (m *checkedMatch) Over() (bool, []byte) {
+	over, res := m.RealtimeMatch.Over()
+	if over {
+		m.g.mu.Lock()
+		if m.g.overAt == 0 {
+			m.g.overAt, m.g.result = m.g.ticks, res
+		}
+		m.g.mu.Unlock()
+	}
+	return over, res
+}
+
+// phase is the host tick phase ph was first pictured, if it has been.
+func (g *ghosts) phase(ph rules.Phase) (int, bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	t, ok := g.phaseAt[ph]
+	return t, ok
+}
+
+// ended is the host tick the match ended, the match clock then, and the
+// result; 0 before.
+func (g *ghosts) ended() (int, uint16, []byte) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.overAt, g.clock, g.result
 }
 
 // found is the first violation and how many ticks the host has stepped.
@@ -82,10 +134,7 @@ func setupFor(n int, seed uint64) game.MatchSetup {
 // gameFor is the registered game with the ghost check, whose screens are
 // recorded in views so the window can measure and shoot them.
 func gameFor(o opts, g *ghosts, views *[]*screen.View) shell.Game {
-	var ropts []rules.Option
-	if o.start > 0 {
-		ropts = append(ropts, rules.StartAt(o.start))
-	}
+	ropts := rulesOpts(o)
 	res := screen.NewResources()
 	return shell.Realtime[rules.Picture, rules.Input, rules.Event](rules.Info, checked{Game: rules.New(ropts...), g: g},
 		func(m shell.Match) (shell.RealtimeView[rules.Picture, rules.Input, rules.Event], error) {
@@ -101,6 +150,19 @@ func gameFor(o opts, g *ghosts, views *[]*screen.View) shell.Game {
 		})
 }
 
+// rulesOpts are the rules' dev options devplay's flags ask for: the fight
+// clock at the start, and with -skip-pick the cast given at once.
+func rulesOpts(o opts) []rules.Option {
+	var ropts []rules.Option
+	if o.start > 0 {
+		ropts = append(ropts, rules.StartAt(o.start))
+	}
+	if o.skipPick {
+		ropts = append(ropts, rules.Picks(o.cast...))
+	}
+	return ropts
+}
+
 // driverFor is the driver called name for a seat.
 func driverFor(name string, seat game.SeatID, seed uint64) (devdrive.Driver, error) {
 	s := seed*7919 + uint64(seat)
@@ -109,6 +171,19 @@ func driverFor(name string, seat game.SeatID, seed uint64) (devdrive.Driver, err
 		return devdrive.Stand(), nil
 	case "lane":
 		return devdrive.Lane(int(seat) % 3), nil
+	case "duel":
+		return devdrive.Duel(duelLane(seat), seat^1), nil // teams alternate by seat: seat^1 is across the lane
+	case "mid":
+		return devdrive.Duel(1, seat^1), nil
+	case "wave":
+		return Wave(duelLane(seat), world.Team(seat%2)), nil // the default 分隊 (輪流) puts even seats in blue
+	case "centre":
+		return Centre(seat), nil
+	case "push":
+		if seat%2 == 1 {
+			return devdrive.Stand(), nil // red stands at home …
+		}
+		return Wave(int(world.LaneMid), world.TeamBlue), nil // … while all of blue pushes 中路 with its waves
 	case "chaos":
 		return devdrive.Chaos(s), nil
 	case "wallhug":
@@ -118,8 +193,12 @@ func driverFor(name string, seat game.SeatID, seed uint64) (devdrive.Driver, err
 	case "hq":
 		return hqScript(), nil
 	}
-	return nil, fmt.Errorf("no driver %q (stand, lane, chaos, wallhug, walk, hq)", name)
+	return nil, fmt.Errorf("no driver %q (stand, lane, duel, mid, wave, push, centre, chaos, wallhug, walk, hq)", name)
 }
+
+// duelLane is the lane a duelling pair takes: seats 0 and 1 中路, 2 and 3
+// 上路, 4 and 5 下路.
+func duelLane(seat game.SeatID) int { return [3]int{1, 0, 2}[int(seat)/2%3] }
 
 // walkScript is a fixed walk out of the base: after the 3-2-1, east along
 // the plaza, north, north-east into the street, west, and round again, so

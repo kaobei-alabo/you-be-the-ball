@@ -3,20 +3,22 @@ package sim
 import (
 	"fmt"
 
-	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/phys"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
 )
 
 // New starts a match in Gather. cfg must have an even number of seats from
-// 2 to MaxSeats and a team for each (package rules checks both before it
-// calls New); anything else is a bug in the caller and panics.
+// 2 to MaxSeats and a team for each, and Picks nil or one 社畜 per seat
+// (package rules checks all of it before it calls New); anything else is a
+// bug in the caller and panics.
 //
-// Every 社畜 gets its seat's fixed pick at once (M1 has no Pick phase); its
-// body joins the world when the Countdown starts.
+// Every seat holds a 社畜 from the start (its fixed pick, so the state is
+// always whole) until the Pick phase gives the real one; the bodies join
+// the world when the Countdown starts.
 func New(cfg Config) *State {
-	if cfg.Seats < 2 || cfg.Seats > MaxSeats || cfg.Seats%2 != 0 || len(cfg.Team) != cfg.Seats {
-		panic(fmt.Sprintf("sim: %d seats with %d teams", cfg.Seats, len(cfg.Team)))
+	if cfg.Seats < 2 || cfg.Seats > MaxSeats || cfg.Seats%2 != 0 || len(cfg.Team) != cfg.Seats ||
+		cfg.Picks != nil && len(cfg.Picks) != cfg.Seats {
+		panic(fmt.Sprintf("sim: %d seats with %d teams and %d picks", cfg.Seats, len(cfg.Team), len(cfg.Picks)))
 	}
 	s := &State{
 		Phase: PhaseGather, PhaseT: Ticks(GatherMax),
@@ -30,22 +32,18 @@ func New(cfg Config) *State {
 		}
 		h := &s.Heroes[i]
 		h.ID, h.Kind, h.BK, h.Team = HeroID(i), UnitHero, world.KindHero, t
-		h.Seat, h.Char, h.Level = int8(i), fixedPick[i], 1
-		h.MaxHP = kit.Get(h.Char).HP
-		h.HP = h.MaxHP
+		h.Seat = int8(i)
+		s.SetChar(i, fixedPick[i])
 		h.Facing = homeFacing[t]
 	}
-	for i := range s.Bldg {
-		s.Bldg[i].ID = uint8(i)
-	}
+	s.initBuildings()
 	return s
 }
 
 // Step runs one tick with every seat's held keys (in) and whether the seat
 // sent any this tick (present), and returns the tick's events. A seat that
 // sent nothing keeps holding what it held: a missing input repeats the
-// last. The order of a tick is architecture 4.3; M1 has the phases, the
-// meetings and walking.
+// last. The order of a tick is architecture 4.3.
 //
 // The returned slice is the caller's: nothing in it is touched again.
 func (s *State) Step(in *[6]Keys, present *[6]bool) []Event {
@@ -57,6 +55,10 @@ func (s *State) Step(in *[6]Keys, present *[6]bool) []Event {
 	switch s.Phase {
 	case PhaseGather:
 		s.stepGather()
+	case PhasePick:
+		s.stepPick()
+	case PhaseLineup:
+		s.stepLineup()
 	case PhaseCountdown:
 		s.stepCountdown()
 	case PhaseFight:
@@ -69,15 +71,21 @@ func (s *State) Step(in *[6]Keys, present *[6]bool) []Event {
 
 // readKeys takes in the held keys, seats in order 0..5 (step 0 of 4.3).
 // Presses are edges against the previous tick and only count when PrevOK,
-// so keys already held when a seat comes back never cast. M1 has nothing
-// to press yet, so the presses are found and dropped.
+// so keys already held when a seat comes back never cast. They are kept
+// for this tick in s.press: the Pick phase moves cursors and locks on
+// them; the fight casts nothing on a press before the abilities (M3), and
+// Attack works on the held key. Presses outside Pick and Fight (Lineup,
+// Countdown, Ending) are dropped.
 func (s *State) readKeys(in *[6]Keys, present *[6]bool) {
 	for i := range s.NHeroes {
 		h := &s.Heroes[i]
 		if present[i] && !h.Away {
 			h.Keys = in[i]
 		}
-		_ = h.pressed()
+		s.press[i] = 0
+		if s.Phase == PhasePick || s.Phase == PhaseFight && !h.Dead {
+			s.press[i] = h.pressed()
+		}
 		h.Prev, h.PrevOK = h.Keys, true
 	}
 }
@@ -114,13 +122,13 @@ func (s *State) stepGather() {
 		all = all && !s.Heroes[i].Away
 	}
 	if all || s.PhaseT <= 0 {
-		s.startCountdown()
+		s.startPick()
 	}
 }
 
 // startCountdown puts every 社畜 at its team's respawn point (through
-// phys, as every move) and counts 3-2-1. A seat still away is put there
-// too, already 去開會.
+// phys, as every move) at full health and counts 3-2-1. A seat still away
+// is put there too, already 去開會.
 func (s *State) startCountdown() {
 	s.Phase, s.PhaseT = PhaseCountdown, Ticks(CountdownTime)
 	for i := range s.NHeroes {
@@ -128,6 +136,7 @@ func (s *State) startCountdown() {
 		s.Space.Spawn(&h.Body, world.KindHero, world.LayerWalk, s.homeOf(i), s.Tick)
 		h.Meeting = h.Away
 		h.Keys, h.Act = 0, ActIdle
+		h.HP = h.MaxHP
 	}
 	s.emit(Event{K: EvCountdown, N: int16(CountdownTime)})
 }
@@ -140,19 +149,50 @@ func (s *State) stepCountdown() {
 	case s.PhaseT <= 0:
 		s.Phase, s.PhaseT = PhaseFight, 0
 		s.Clock = Ticks(s.Cfg.StartAt)
+		for i := range s.Bldg {
+			s.Bldg[i].Locked = s.lockedNow(i)
+		}
+		s.updateProtection()
 		s.emit(Event{K: EvGo})
 	case s.PhaseT%TPS == 0:
 		s.emit(Event{K: EvCountdown, N: int16(s.PhaseT / TPS)})
 	}
 }
 
-// stepFight is one tick of the fight: in M1 the clock, the meetings,
-// walking and the 20:00 end.
+// stepFight is one tick of the fight, in the order of architecture 4.3
+// (step 0, the keys, is Step's). Casts (4), creatures (6), zones and areas
+// (9) join in later milestones; the minion seams are wave.go's.
 func (s *State) stepFight() {
-	s.Clock++
-	s.meetings()
-	s.moveHeroes()
-	s.endRules()
+	s.Clock++       // 1
+	s.clockEvents() // 1: 14:00, 15:00, 19:00
+	s.meetings()    // 2: away 社畜 go to their meeting
+	s.waves()       // 2
+	s.respawns()    // 2
+	s.statusTicks() // 3: DoTs, slows
+	s.heals()       // 3: 總公司 and 人資
+	s.heroAttacks() // 4
+	s.minions()     // 5
+	s.buildings()   // 7
+	s.moveHeroes()  // 8
+	s.moveMinions() // 8
+	s.flights()     // 9
+	s.resolveHits() // 10
+	s.deaths()      // 11
+	s.endRules()    // 12
+}
+
+// clockEvents is the clock's alerts: the 末班捷運 countdown at 14:00,
+// 末班捷運 at 15:00 (both 總公司 open at once; the rules that change read
+// the clock) and the 熄燈倒數 at 19:00. Event.N is the Alert.
+func (s *State) clockEvents() {
+	switch s.Clock {
+	case Ticks(TrainSoon):
+		s.emit(Event{K: EvAlert, N: int16(AlertTrainSoon)})
+	case Ticks(LastTrain):
+		s.emit(Event{K: EvAlert, N: int16(AlertLastTrain)})
+	case Ticks(LightsSoon):
+		s.emit(Event{K: EvAlert, N: int16(AlertLightsSoon)})
+	}
 }
 
 // stepEnding lets the Ending run out, keys ignored; then Over is true.

@@ -43,7 +43,7 @@ func runBroken(t *testing.T, host func(int, *sim.State), pic func(int, *rules.Pi
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		Run(f, RunConfig{Seats: 2, Seed: 1, Ticks: 600, Drivers: func(game.SeatID) devdrive.Driver { return devdrive.Chaos(3) }})
+		Run(f, RunConfig{Seats: 2, Picks: Cast(2), Seed: 1, Ticks: 600, Drivers: func(game.SeatID) devdrive.Driver { return devdrive.Chaos(3) }})
 	}()
 	<-done
 	return f.msg

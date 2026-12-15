@@ -3,7 +3,6 @@ package view
 import (
 	"math"
 
-	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/rules"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
 )
@@ -34,7 +33,7 @@ func (m *Model) mark(us []Unit) int {
 		u := &us[i]
 		u.Ally = u.Team == team
 		u.Mine = u.Kind == world.KindHero && u.ID == id
-		if u.Mine {
+		if u.Mine && !u.Down {
 			own = i
 		}
 	}
@@ -44,7 +43,7 @@ func (m *Model) mark(us []Unit) int {
 // camInput is what the camera follows this frame (architecture 6.3).
 func (m *Model) camInput(f *Frame) CamInput {
 	h := m.ownPic()
-	in := CamInput{X: m.lastX, Y: m.lastY, Facing: h.Facing, Pan: m.held, Dead: h.Flags&heroDead != 0}
+	in := CamInput{X: m.lastX, Y: m.lastY, Facing: h.Facing, Pan: m.held, Dead: h.Flags&heroDead != 0, Recentre: m.atk}
 	if f.Own >= 0 {
 		in.X, in.Y = f.Units[f.Own].X, f.Units[f.Own].Y
 		in.Warped = h.Warp != m.warp
@@ -95,30 +94,13 @@ func (m *Model) nearestEnemy(us []Unit, x, y float64) int {
 	return best
 }
 
-// hud is the HUD's numbers from the newest picture.
-func (m *Model) hud() HUDModel {
-	h := m.ownPic()
-	return HUDModel{Clock: m.pic.Clock, Kills: m.pic.Kills, HP: int32(h.HP), MaxHP: int32(h.MaxHP),
-		XPPct: h.XPPct, Level: h.Lvl, CD: h.CD, Char: kit.CharID(max(h.Char, 0))}
-}
-
 // dots appends the minimap's dots for the drawn units.
 func (m *Model) dots(dst []MiniDot, us []Unit) []MiniDot {
 	for _, u := range us {
+		if u.Down {
+			continue
+		}
 		dst = append(dst, MiniDot{X: u.X, Y: u.Y, Team: uint8(u.Team), Kind: uint8(u.Kind), Mine: u.Mine})
 	}
 	return dst
-}
-
-// dropPlayed removes the events the render clock has reached. M2 turns
-// them into shots, numbers and cues here; M1 has none to show.
-func (m *Model) dropPlayed(r float64) {
-	n := 0
-	for _, q := range m.evq {
-		if float64(q.tick) > r {
-			m.evq[n] = q
-			n++
-		}
-	}
-	m.evq = m.evq[:n]
 }

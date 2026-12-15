@@ -1,6 +1,10 @@
 package sim
 
-import "github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
+import (
+	"math"
+
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
+)
 
 // Result is how the match ended, as the record keeps it (architecture
 // 4.14). package rules sends it as JSON.
@@ -43,14 +47,13 @@ var teamNames = [3]string{world.TeamBlue: "blue", world.TeamRed: "red", world.Te
 // reasonNames are the end reasons as the result names them.
 var reasonNames = [...]string{EndNone: "", EndHQ: "hq", EndLights: "lights", EndForfeit: "forfeit", EndDraw: "draw"}
 
-// result is the record of the match as it stands. M1 has no kills,
-// damage or experience, so every count is 0, every 社畜 is level 1 and
-// 本月最佳員工 is the first seat of the winning side (seat 0 on a draw).
+// result is the record of the match as it stands: each seat's counts, and
+// 本月最佳員工 (MVP).
 func (s *State) result() Result {
 	r := Result{
 		Reason:  reasonNames[s.End.Reason],
 		Seconds: int(s.End.Clock / TPS),
-		MVP:     -1,
+		MVP:     s.MVP(),
 	}
 	if l := s.End.Loser; l <= world.TeamRed {
 		r.Winner = teamNames[1-l]
@@ -58,11 +61,38 @@ func (s *State) result() Result {
 	for i := range s.NHeroes {
 		h := &s.Heroes[i]
 		team := teamNames[h.Team]
+		st := &h.Stats
 		r.Teams = append(r.Teams, team)
-		r.Seats = append(r.Seats, SeatResult{Seat: i, Char: int(h.Char), Team: team, XP: int(h.XP), Level: int(h.Level)})
-		if r.MVP < 0 && (r.Winner == "" || r.Winner == team) {
-			r.MVP = i
-		}
+		r.Seats = append(r.Seats, SeatResult{
+			Seat: i, Char: int(h.Char), Team: team,
+			Kills: int(st.Kills), Deaths: int(st.Deaths), Assists: int(st.Assists),
+			Damage: math.Round(st.Damage), BuildingDamage: math.Round(st.BldgDamage), Healing: math.Round(st.Healing),
+			XP: int(math.Floor(h.XP + xpEps)), Level: int(h.Level),
+		})
 	}
 	return r
+}
+
+// MVP is the seat of 本月最佳員工 as things stand: the best mvpScore on the
+// winning side (overall on a draw or before the end; the lower seat on a
+// tie). The Picture names it during the Ending, so the result card drawn
+// inside the Ending agrees with the result that follows.
+func (s *State) MVP() int {
+	mvp, best := -1, 0.0
+	for i := range s.NHeroes {
+		h := &s.Heroes[i]
+		if l := s.End.Loser; s.End.Reason != EndNone && l <= world.TeamRed && h.Team == l {
+			continue
+		}
+		if sc := mvpScore(&h.Stats); mvp < 0 || sc > best {
+			mvp, best = i, sc
+		}
+	}
+	return mvp
+}
+
+// mvpScore is the weighted score 本月最佳員工 is chosen by.
+func mvpScore(st *Stats) float64 {
+	return mvpKill*float64(st.Kills) + mvpAssist*float64(st.Assists) + mvpDeath*float64(st.Deaths) +
+		(mvpDamage*st.Damage+mvpBldg*st.BldgDamage+mvpHeal*st.Healing)/100
 }

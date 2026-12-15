@@ -3,11 +3,14 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"slices"
 	"time"
 
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/rules"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/screen"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
 )
 
 // The budgets -bench checks (architecture 6.6, 8.5).
@@ -16,6 +19,7 @@ const (
 	budgetFrameP99  = 10 * time.Millisecond
 	budgetLoad      = 1500 * time.Millisecond
 	budgetUpload    = 300 * time.Millisecond
+	budgetOver16    = 3 // frames over 16.7 ms in a 60 s run
 )
 
 // bench measures the window's 3D passes once the world is drawn: -warmup
@@ -29,17 +33,72 @@ type bench struct {
 	frames    []time.Duration // Draw to Draw
 	size      [2]int
 	v         *screen.View
+	heroes    int // the most 社畜 and minions near the centre while measuring
+	minions   int
+	sumH      int // … summed over the frames measured, for the mean
+	sumM      int
+	nIn       int
+	updates   []time.Duration // CPU time of each Update (every seat's frame: the host's Step, the guests')
 }
 
-// step starts, resets and ends the measurement; true when done.
+// update records one Update's time.
+func (b *bench) update(d time.Duration) {
+	if b.measuring {
+		b.updates = append(b.updates, d)
+	}
+}
+
+// gatherR is how near the map's centre a unit counts as in the scene: the
+// camera sees about 384 px either side and 224 north, 203 south.
+const gatherR = 320
+
+// gathered is whether the teamfight scene is on: every 社畜 and nearly the
+// whole minion cap near the centre.
+func gathered(p *rules.Picture) bool {
+	return p != nil && p.Phase == rules.PhaseFight && inView(p, true) >= len(p.Heroes) && inView(p, false) >= 48
+}
+
+// inView counts the 社畜 (heroes) or minions within gatherR of the centre.
+func inView(p *rules.Picture, heroes bool) int {
+	cx, cy := float64(world.WorldW)/2, float64(world.WorldH)/2
+	near := func(x, y int16) bool { return math.Hypot(float64(x)-cx, float64(y)-cy) <= gatherR }
+	n := 0
+	if heroes {
+		for _, h := range p.Heroes {
+			if h.Char >= 0 && h.Flags&(rules.HeroAway|rules.HeroDead) == 0 && near(h.X, h.Y) {
+				n++
+			}
+		}
+		return n
+	}
+	for i := range p.NMinions() {
+		if r := p.Minion(i); near(r.X, r.Y) {
+			n++
+		}
+	}
+	return n
+}
+
+// step starts, resets and ends the measurement; true when done. With a
+// set scene the clock starts only once the scene has gathered in view
+// (gathered), so the warm-up and the measured part both see the fight.
 func (b *bench) step(v *screen.View) bool {
 	if b.perf == nil {
+		if b.o.scene != "" && !gathered(v.Picture()) {
+			return false
+		}
 		b.perf, b.t0, b.v = v.Measure(), time.Now(), v
+	}
+	if p := v.Picture(); b.measuring {
+		h, m := inView(p, true), inView(p, false)
+		b.heroes, b.minions = max(b.heroes, h), max(b.minions, m)
+		b.sumH, b.sumM, b.nIn = b.sumH+h, b.sumM+m, b.nIn+1
 	}
 	el := time.Since(b.t0)
 	if !b.measuring && el >= b.o.warmup {
 		b.perf.Reset()
 		b.frames, b.measuring, b.last = b.frames[:0], true, time.Time{}
+		b.updates = b.updates[:0]
 	}
 	return el >= b.o.seconds
 }
@@ -84,6 +143,7 @@ type result struct {
 	Self, Drive     string
 	Seconds, Warmup float64
 	Render, Draw    stats
+	Update          stats
 	Frame           stats
 	FramesOver16ms  int
 	UploadMs        float64
@@ -91,6 +151,11 @@ type result struct {
 	ModelsMs        float64
 	WorldMs         float64
 	FirstFrameMs    float64
+	Scene           string
+	HeroesInView    int // the most seen near the centre while measuring
+	MinionsInView   int
+	HeroesMean      float64 // … and on average
+	MinionsMean     float64
 	Fits            bool
 }
 
@@ -103,20 +168,29 @@ func (b *bench) report() int {
 	}
 	r := result{Size: b.size, Seats: b.o.seats, Self: b.o.self, Drive: b.o.drive,
 		Seconds: b.o.seconds.Seconds(), Warmup: b.o.warmup.Seconds(),
-		Render: statsOf(b.perf.Render), Draw: statsOf(b.perf.Draw), Frame: statsOf(b.frames),
+		Render: statsOf(b.perf.Render), Draw: statsOf(b.perf.Draw), Frame: statsOf(b.frames), Update: statsOf(b.updates),
 		UploadMs: ms(b.perf.Upload), UploadDraws: b.perf.UploadDraws,
-		ModelsMs: ms(b.perf.ModelsTook), WorldMs: ms(b.perf.WorldTook), FirstFrameMs: ms(b.perf.FirstFrame)}
+		ModelsMs: ms(b.perf.ModelsTook), WorldMs: ms(b.perf.WorldTook), FirstFrameMs: ms(b.perf.FirstFrame),
+		Scene: b.o.scene, HeroesInView: b.heroes, MinionsInView: b.minions}
+	if b.nIn > 0 {
+		r.HeroesMean, r.MinionsMean = float64(b.sumH)/float64(b.nIn), float64(b.sumM)/float64(b.nIn)
+	}
 	for _, f := range b.frames {
 		if f > 16700*time.Microsecond {
 			r.FramesOver16ms++
 		}
 	}
-	r.Fits = r.Render.P99 <= ms(budgetRenderP99) && b.perf.Upload <= budgetUpload &&
-		b.perf.ModelsTook+b.perf.WorldTook <= budgetLoad
+	misses := r.misses()
+	r.Fits = len(misses) == 0
 	fmt.Printf("devplay -bench %dx%d, %d seats (%s / %s), %d 3D passes over %.0f s after %.0f s warm-up\n",
 		r.Size[0], r.Size[1], r.Seats, r.Self, r.Drive, r.Render.N, r.Seconds-r.Warmup, r.Warmup)
+	if r.Scene != "" {
+		fmt.Printf("  scene %s: up to %d 社畜 and %d minions within %d px of the centre while measuring (mean %.1f and %.1f)\n",
+			r.Scene, r.HeroesInView, r.MinionsInView, gatherR, r.HeroesMean, r.MinionsMean)
+	}
 	fmt.Printf("  render  median %.3f ms  p95 %.3f  p99 %.3f  max %.3f   (budget p99 %v)\n", r.Render.Median, r.Render.P95, r.Render.P99, r.Render.Max, budgetRenderP99)
 	fmt.Printf("  draw    median %.3f ms  p99 %.3f  (3D pass + HUD, CPU)\n", r.Draw.Median, r.Draw.P99)
+	fmt.Printf("  update  median %.3f ms  p99 %.3f  (every seat's frame in this one process: the host's Step and Picture, %d guests)\n", r.Update.Median, r.Update.P99, r.Seats-1)
 	fmt.Printf("  frame   median %.3f ms  p99 %.3f  over 16.7 ms: %d of %d (frame p99 budget %v, vsync %v)\n", r.Frame.Median, r.Frame.P99, r.FramesOver16ms, r.Frame.N, budgetFrameP99, b.o.vsync)
 	fmt.Printf("  load    models %.1f ms + world %.1f ms; upload %.1f ms over %d draws; first 3D frame %.0f ms after New\n", r.ModelsMs, r.WorldMs, r.UploadMs, r.UploadDraws, r.FirstFrameMs)
 	if b.o.out != "" {
@@ -126,10 +200,37 @@ func (b *bench) report() int {
 		}
 	}
 	if !r.Fits {
-		fmt.Println("  OVER BUDGET")
+		for _, m := range misses {
+			fmt.Println("  OVER BUDGET:", m)
+		}
 		return 4
 	}
 	return 0
+}
+
+// misses is every budget of architecture 8.5 the run missed: the 3D pass's
+// render p99, the frame p99 and the frames over 16.7 ms (at most 3 in 60 s,
+// so as many in proportion to the measured time), the upload and the load.
+// The frame time is what the player sees, so a run that renders quickly but
+// shows frames late is over budget too.
+func (r *result) misses() []string {
+	var out []string
+	if r.Render.P99 > ms(budgetRenderP99) {
+		out = append(out, fmt.Sprintf("render p99 %.2f ms > %v", r.Render.P99, budgetRenderP99))
+	}
+	if r.Frame.P99 > ms(budgetFrameP99) {
+		out = append(out, fmt.Sprintf("frame p99 %.2f ms > %v", r.Frame.P99, budgetFrameP99))
+	}
+	if allowed := int(budgetOver16 * (r.Seconds - r.Warmup) / 60); r.FramesOver16ms > allowed {
+		out = append(out, fmt.Sprintf("%d frames over 16.7 ms, at most %d in %.0f s", r.FramesOver16ms, allowed, r.Seconds-r.Warmup))
+	}
+	if r.UploadMs > ms(budgetUpload) {
+		out = append(out, fmt.Sprintf("upload %.1f ms > %v", r.UploadMs, budgetUpload))
+	}
+	if r.ModelsMs+r.WorldMs > ms(budgetLoad) {
+		out = append(out, fmt.Sprintf("load %.1f ms > %v", r.ModelsMs+r.WorldMs, budgetLoad))
+	}
+	return out
 }
 
 func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }

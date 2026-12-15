@@ -51,6 +51,9 @@ func loadTemplate(s models.Spec, m models.Model) (*template, error) {
 	}
 	t := &template{name: s.Name(), proto: proto, clips: map[string]*tetra3d.Animation{}}
 	for _, a := range lib.Animations {
+		// The playhead is set from the view's clip time every frame, so
+		// the loader's loop mode never advances anything; looping clips
+		// wrap and one-shot ones hold their last pose (oneShot).
 		a.SetLoopMode(tetra3d.AnimationLoopModeLoop)
 		t.clips[a.Name()] = a
 	}
@@ -70,6 +73,44 @@ func (t *template) clip(name string) *tetra3d.Animation {
 	return t.idle
 }
 
+// oneShot is whether a clip plays once and holds its last pose (models
+// marks attack and die one-shot): a downed unit stays down instead of
+// falling again every 0.9 s.
+func oneShot(name string) bool { return name == models.ClipAttack || name == models.ClipDie }
+
+// playhead is where clip a stands t seconds in: wrapped for a looping
+// clip, held just before the end for a one-shot one.
+func playhead(a *tetra3d.Animation, name string, t float32) float32 {
+	l := a.Length()
+	if l <= 0 {
+		return 0
+	}
+	if oneShot(name) {
+		return min(max(t, 0), l*0.999)
+	}
+	return float32(math.Mod(float64(max(t, 0)), float64(l)))
+}
+
+// ringStyle is how a unit's ring is drawn (architecture 6.7): yours gold
+// and whole, an ally's whole in the team colour, an enemy's with six gaps.
+type ringStyle uint8
+
+const (
+	ringAlly ringStyle = iota
+	ringOwn
+	ringEnemy
+)
+
+func ringOf(u *view.Unit) ringStyle {
+	switch {
+	case u.Mine:
+		return ringOwn
+	case u.Ally:
+		return ringAlly
+	}
+	return ringEnemy
+}
+
 // inst is one unit drawn: its own node tree, animation player and markers.
 type inst struct {
 	spec   models.Spec
@@ -79,15 +120,17 @@ type inst struct {
 	bodies []*tetra3d.Model // the skinned model(s), for the mask colour
 	blob   *tetra3d.Model
 	ring   *tetra3d.Model
+	style  ringStyle
+	marks  *markers
 	clip   *tetra3d.Animation
 	seen   bool
 }
 
 // newInst clones t for one unit and puts a blob shadow and a team ring
-// under it.
-func newInst(s models.Spec, t *template, mk *markers) *inst {
+// under it, each drawn through its batch (markBatch).
+func newInst(s models.Spec, t *template, mk *markers, mb *markBatch) *inst {
 	n := t.proto.Clone()
-	in := &inst{spec: s, tmpl: t, node: n, ap: n.AnimationPlayer()}
+	in := &inst{spec: s, tmpl: t, node: n, ap: n.AnimationPlayer(), marks: mk}
 	in.ap.SetRoot(n)
 	n.ForEachChild(true, func(c tetra3d.INode, _ int) bool {
 		if m, ok := c.(*tetra3d.Model); ok && m.Mesh() != nil {
@@ -100,8 +143,9 @@ func newInst(s models.Spec, t *template, mk *markers) *inst {
 	}
 	f := world.FootOf(s.Kind)
 	in.blob = tetra3d.NewModel("blob", mk.blob(f))
-	in.ring = tetra3d.NewModel("ring", mk.ring(f, s.Team))
+	in.ring = tetra3d.NewModel("ring", mk.ring(f, s.Team, ringAlly))
 	n.AddChildren(in.blob, in.ring)
+	mb.add(in)
 	if in.clip = t.idle; in.clip != nil {
 		in.ap.Play(in.clip)
 	}
@@ -118,9 +162,11 @@ func (in *inst) place(u *view.Unit, mask bool) {
 			in.clip = a
 			in.ap.Play(a)
 		}
-		if l := a.Length(); l > 0 {
-			in.ap.SetPlayhead(float32(math.Mod(float64(u.ClipT*max(u.ClipSpeed, 0)), float64(l))))
-		}
+		in.ap.SetPlayhead(playhead(a, a.Name(), u.ClipT*max(u.ClipSpeed, 0)))
+	}
+	if st := ringOf(u); st != in.style {
+		in.style = st
+		in.ring.SetMesh(in.marks.ring(world.FootOf(in.spec.Kind), in.spec.Team, st))
 	}
 	tint, ch := tetra3d.NewColor4(1, 1, 1, min(max(u.Alpha, 0), 1)), 0
 	if mask { // one flat colour: no vertex colours, no light
@@ -131,7 +177,7 @@ func (in *inst) place(u *view.Unit, mask bool) {
 		b.Mesh().VertexActiveColorChannel = ch
 	}
 	in.blob.SetVisible(!mask, false)
-	in.ring.SetVisible(!mask, false)
+	in.ring.SetVisible(!mask && !u.Down, false)
 	in.node.SetVisible(true, false)
 }
 
@@ -160,12 +206,47 @@ func specOf(u *view.Unit) models.Spec {
 	return s
 }
 
+// markBatch draws every unit's blob in one draw and every ring in another
+// (Tetra3D's dynamic batching). Drawn one by one, each blended marker costs
+// Tetra3D several full-picture passes (its depth and colour intermediates),
+// which at 60 units and 1536x672 was most of the frame on the GPU. The
+// bodies stay one draw each: batched, Tetra3D draws them in one call with
+// no depth test between their triangles, and the picture test then finds
+// unit pixels lost behind props beside them (TestTopDownNoUnitUnderASolid).
+type markBatch struct {
+	blobs, rings *tetra3d.Model
+}
+
+func newMarkBatch(root tetra3d.INode, mk *markers) *markBatch {
+	owner := func(name string, m *tetra3d.Mesh) *tetra3d.Model {
+		o := tetra3d.NewModel(name, m)
+		o.FrustumCulling = false
+		root.AddChildren(o)
+		return o
+	}
+	return &markBatch{blobs: owner("blobs", mk.blob(world.FootOf(world.KindHero))),
+		rings: owner("rings", mk.ring(world.FootOf(world.KindHero), world.TeamNeutral, ringAlly))}
+}
+
+// add puts a unit's markers into the batches (a few triangles each: far
+// below Tetra3D's cap for one draw).
+func (mb *markBatch) add(in *inst) {
+	_ = mb.blobs.DynamicBatchAdd(mb.blobs.Mesh().MeshParts[0], in.blob)
+	_ = mb.rings.DynamicBatchAdd(mb.rings.Mesh().MeshParts[0], in.ring)
+}
+
+// remove takes a unit's markers out of the batches.
+func (mb *markBatch) remove(in *inst) {
+	mb.blobs.DynamicBatchRemove(in.blob)
+	mb.rings.DynamicBatchRemove(in.ring)
+}
+
 // markers makes and shares the blob and ring meshes, one per foot (and
 // team, for rings).
 type markers struct {
 	mat   *tetra3d.Material
 	blobs map[world.Foot]*tetra3d.Mesh
-	rings map[[2]int]*tetra3d.Mesh
+	rings map[[3]int]*tetra3d.Mesh
 }
 
 func newMarkers() *markers {
@@ -173,7 +254,7 @@ func newMarkers() *markers {
 	m.Shadeless, m.Fogless, m.UseTexture, m.BackfaceCulling = true, true, false, false
 	m.TransparencyMode = tetra3d.TransparencyModeTransparent
 	m.TriangleSortMode = tetra3d.TriangleSortModeNone
-	return &markers{mat: m, blobs: map[world.Foot]*tetra3d.Mesh{}, rings: map[[2]int]*tetra3d.Mesh{}}
+	return &markers{mat: m, blobs: map[world.Foot]*tetra3d.Mesh{}, rings: map[[3]int]*tetra3d.Mesh{}}
 }
 
 // footScale is how much larger than a 24 px foot f's short side is.
@@ -212,14 +293,19 @@ func (mk *markers) blob(f world.Foot) *tetra3d.Mesh {
 	return mesh
 }
 
-// ring is a flat team-coloured annulus, RingSegs×2 triangles.
-func (mk *markers) ring(f world.Foot, t world.Team) *tetra3d.Mesh {
-	key := [2]int{int(f.HW)<<16 | int(f.HH), int(t)}
+// ring is a flat annulus, RingSegs×2 triangles: in the team colour, gold
+// for your own, and with RingGaps segments left out for an enemy, so friend
+// and foe differ by shape as well as colour.
+func (mk *markers) ring(f world.Foot, t world.Team, st ringStyle) *tetra3d.Mesh {
+	key := [3]int{int(f.HW)<<16 | int(f.HH), int(t), int(st)}
 	if m := mk.rings[key]; m != nil {
 		return m
 	}
 	s := footScale(f)
 	c := TeamRing[min(int(t), 2)]
+	if st == ringOwn {
+		c = OwnRing
+	}
 	col := colour4(color.NRGBA{c.R, c.G, c.B, RingAlpha})
 	mesh := tetra3d.NewMesh("ring")
 	part := mesh.AddMeshPart(mk.mat)
@@ -235,6 +321,9 @@ func (mk *markers) ring(f world.Foot, t world.Team) *tetra3d.Mesh {
 	}
 	var idx []int
 	for i := 0; i < RingSegs; i++ {
+		if st == ringEnemy && i%(RingSegs/RingGaps) == 0 {
+			continue // a gap
+		}
 		j := (i + 1) % RingSegs
 		idx = append(idx, 2*i, 2*j+1, 2*j, 2*i, 2*i+1, 2*j+1)
 	}

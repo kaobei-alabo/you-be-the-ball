@@ -21,8 +21,10 @@ type Renderer struct {
 	g      *gpuWorld
 	cam    *tetra3d.Camera
 	eye    eye
-	units  tetra3d.INode // this renderer's units, under the scene root
+	units  tetra3d.INode // this renderer's units and shots, under the scene root
 	insts  map[uint16]*inst
+	shots  *shotPool
+	marks  *markBatch
 	studio *Studio
 	mask   MaskMode
 
@@ -71,6 +73,8 @@ func (r *Renderer) Upload(budget time.Duration) (done bool, err error) {
 	r.eye = poseCamera(r.cam, mapCentre)
 	r.units = tetra3d.NewNode("units")
 	r.g.scene.Root.AddChildren(r.units)
+	r.shots = newShotPool(r.units)
+	r.marks = newMarkBatch(r.units, r.g.marks)
 	r.ready = true
 	return true, nil
 }
@@ -105,8 +109,15 @@ func (r *Renderer) render(f *view.Frame) {
 		r.eye = poseCamera(r.cam, f.Cam)
 	}
 	r.own()
-	r.g.setMask(r.mask == MaskIDs, r.noSolids)
+	mask := r.mask == MaskIDs
+	r.g.setMask(mask, r.noSolids)
+	r.g.setBuildings(f, mask, r.noSolids)
 	r.placeUnits(f)
+	if f != nil {
+		r.shots.place(f.Shots, mask)
+	} else {
+		r.shots.place(nil, mask)
+	}
 	r.cam.ClearWithColor(r.clear())
 	r.cam.RenderScene(r.g.scene)
 }
@@ -157,13 +168,14 @@ func (r *Renderer) placeUnits(f *view.Frame) {
 			in := r.insts[u.ID]
 			if in == nil || in.spec != s {
 				if in != nil {
+					r.marks.remove(in)
 					r.units.RemoveChildren(in.node)
 				}
 				t := r.g.tmpls[s]
 				if t == nil {
 					continue // a model not uploaded: nothing is drawn rather than the wrong one
 				}
-				in = newInst(s, t, r.g.marks)
+				in = newInst(s, t, r.g.marks, r.marks)
 				r.insts[u.ID] = in
 				r.units.AddChildren(in.node)
 			}
@@ -176,6 +188,7 @@ func (r *Renderer) placeUnits(f *view.Frame) {
 	// per dead minion over a match (deleting while ranging is allowed).
 	for id, in := range r.insts {
 		if !in.seen {
+			r.marks.remove(in)
 			r.units.RemoveChildren(in.node)
 			delete(r.insts, id)
 		}

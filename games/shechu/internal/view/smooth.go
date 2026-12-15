@@ -25,6 +25,15 @@ type Smoother struct {
 	n     int
 	first map[uint16]int64 // tick each unit was first pictured, for its fade-in
 	dyn   []world.Box
+	dead  []corpse // minions and creatures gone from the pictures, playing their death clip
+}
+
+// corpse is a unit gone from the pictures (a minion or creature that died):
+// it is drawn where it was last pictured, down, until CorpseSecs have
+// passed. That point was free, so the corpse is too.
+type corpse struct {
+	u  snap
+	at int64 // the tick of the first picture without it
 }
 
 // shot is one kept picture: its tick and every unit in it, copied so
@@ -47,6 +56,11 @@ type snap struct {
 	hp, max int32
 	lvl     uint8
 	status  uint32
+	act     uint8 // rules.AnimIdle, AnimWalk or AnimAttack
+	animT   uint8 // a 社畜's ticks left of its swing pose
+	down    bool  // a dead 社畜, lying where it fell until it respawns
+	swing   int64 // tick of the picture its latest swing was first seen in, or -1
+	downAt  int64 // tick of the picture it was first seen down in
 }
 
 // NewSmoother is a smoother over the walls of w for a match with these
@@ -74,14 +88,46 @@ func (s *Smoother) Push(p *rules.Picture, now time.Duration) {
 	sh.units = s.collect(p, sh.units[:0])
 	s.dyn = dynBoxes(p, s.dyn[:0])
 	setDyn(s.walls, s.dyn)
+	if prev {
+		s.carry(sh, s.slot(s.n-2))
+	} else {
+		s.carry(sh, nil)
+	}
 	s.note(sh, prev)
+}
+
+// carry works out, for every unit of the new picture sh, when its swing
+// and its fall began, from the picture before (old, nil for none): a swing
+// starts where a unit is first seen attacking, or where a 社畜's swing pose
+// starts over; a fall where it is first seen down.
+func (s *Smoother) carry(sh, old *shot) {
+	for i := range sh.units {
+		u := &sh.units[i]
+		u.swing, u.downAt = -1, int64(sh.tick)
+		j := -1
+		if old != nil {
+			j = find(old.units, u.id, i)
+		}
+		if j >= 0 {
+			o := &old.units[j]
+			u.swing = o.swing
+			if o.down && u.down {
+				u.downAt = o.downAt
+			}
+			if u.act == rules.AnimAttack && (o.act != rules.AnimAttack || u.animT > o.animT) {
+				u.swing = int64(sh.tick)
+			}
+		} else if u.act == rules.AnimAttack {
+			u.swing = int64(sh.tick)
+		}
+	}
 }
 
 // collect appends every drawable unit of p to dst.
 func (s *Smoother) collect(p *rules.Picture, dst []snap) []snap {
 	for i, h := range p.Heroes {
-		if h.Char < 0 || h.Flags&(heroAway|heroDead) != 0 {
-			continue // not picked yet, at a meeting or dead (M2 adds the death clip)
+		if h.Char < 0 || h.Flags&heroAway != 0 {
+			continue // not picked yet, or at a meeting
 		}
 		team := world.TeamNeutral
 		if i < len(s.teams) {
@@ -89,7 +135,7 @@ func (s *Smoother) collect(p *rules.Picture, dst []snap) []snap {
 		}
 		dst = append(dst, snap{id: heroID(i), kind: world.KindHero, team: team, char: h.Char,
 			x: h.X, y: h.Y, warp: h.Warp, facing: h.Facing, hp: int32(h.HP), max: int32(h.MaxHP),
-			lvl: h.Lvl, status: h.Status})
+			lvl: h.Lvl, status: h.Status, act: h.Anim, animT: h.AnimT, down: h.Flags&heroDead != 0})
 	}
 	for i := range p.NMinions() {
 		dst = append(dst, recSnap(p.Minion(i)))
@@ -104,7 +150,7 @@ func (s *Smoother) collect(p *rules.Picture, dst []snap) []snap {
 // out of 255 (5.2); the head bar needs nothing more.
 func recSnap(r rules.UnitRec) snap {
 	return snap{id: r.ID, kind: r.Kind, team: r.Team, char: -1, x: r.X, y: r.Y, warp: r.Warp,
-		hp: int32(r.HPFrac), max: 255, status: uint32(r.Status)}
+		hp: int32(r.HPFrac), max: 255, status: uint32(r.Status), act: r.Act}
 }
 
 // note checks every new pictured point against the walls (a point not free
@@ -126,9 +172,33 @@ func (s *Smoother) note(sh *shot, prev bool) {
 	}
 	for id := range s.first {
 		if find(sh.units, id, 0) < 0 {
-			delete(s.first, id) // vanished; M2 plays its death clip
+			delete(s.first, id) // vanished
 		}
 	}
+	if prev {
+		s.bury(sh, s.slot(s.n-2))
+	}
+}
+
+// bury keeps every minion and creature of the picture before (old) that
+// is gone from sh as a corpse: it died (a 社畜 stays pictured while dead,
+// and one at a meeting simply goes). A corpse whose id comes back, or
+// whose time is up, is dropped.
+func (s *Smoother) bury(sh, old *shot) {
+	for i, u := range old.units {
+		if u.kind != world.KindHero && find(sh.units, u.id, i) < 0 {
+			u.down = true
+			s.dead = append(s.dead, corpse{u: u, at: int64(sh.tick)})
+		}
+	}
+	keep := s.dead[:0]
+	life := int64(math.Ceil(CorpseSecs * tps))
+	for _, c := range s.dead {
+		if int64(sh.tick)-c.at <= life && find(sh.units, c.u.id, 0) < 0 {
+			keep = append(keep, c)
+		}
+	}
+	s.dead = keep
 }
 
 // dynBoxes appends the solid boxes of the live copiers and clocks in p.
@@ -184,7 +254,22 @@ func (s *Smoother) At(r float64, out []Unit) []Unit {
 		j := find(a.units, ub.id, i)
 		out = append(out, s.unit(r, a, j, ub, u, gapSnap))
 	}
+	for _, c := range s.dead {
+		out = append(out, s.corpseAt(r, c))
+	}
 	return out
+}
+
+// corpseAt is a corpse as drawn at render clock r: down where it was last
+// pictured, playing its death clip, fading out over its last CorpseFade
+// seconds.
+func (s *Smoother) corpseAt(r float64, c corpse) Unit {
+	x, y := picPt(c.u.x, c.u.y).PxF()
+	age := max(r-float64(c.at), 0) / tps
+	alpha := min(max((CorpseSecs-age)/CorpseFade, 0), 1)
+	return Unit{ID: c.u.id, Kind: c.u.kind, Team: c.u.team, X: x, Y: y,
+		Yaw: float32(c.u.facing%8) * math.Pi / 4, Clip: clipDie, ClipT: float32(age), ClipSpeed: 1,
+		MaxHP: c.u.max, Status: c.u.status, Alpha: float32(alpha), Down: true}
 }
 
 // unit is ub drawn at fraction u of the way from its record a.units[j]
@@ -208,12 +293,26 @@ func (s *Smoother) unit(r float64, a *shot, j int, ub snap, u float64, gapSnap b
 	}
 	x, y := p.PxF()
 	out := Unit{ID: ub.id, Kind: ub.kind, Char: kit.CharID(max(ub.char, 0)), Team: ub.team, X: x, Y: y,
-		Yaw: float32(ub.facing%8) * math.Pi / 4, Clip: clipIdle, ClipT: float32(r / tps), ClipSpeed: 1,
-		HP: ub.hp, MaxHP: ub.max, Level: ub.lvl, Status: ub.status, Alpha: s.alpha(ub.id, r)}
-	if moving {
-		out.Clip = clipWalk
-	}
+		Yaw: float32(ub.facing%8) * math.Pi / 4, ClipSpeed: 1,
+		HP: ub.hp, MaxHP: ub.max, Level: ub.lvl, Status: ub.status, Alpha: s.alpha(ub.id, r), Down: ub.down}
+	out.Clip, out.ClipT = clipOf(r, ub, moving)
 	return out
+}
+
+// clipOf is the clip a unit plays at render clock r, and how far into it:
+// down, its death clip from the fall (scene3d holds the last pose); in a
+// swing, the attack clip from the swing's start; else walking or idle,
+// looping on the render clock.
+func clipOf(r float64, u snap, moving bool) (string, float32) {
+	switch {
+	case u.down:
+		return clipDie, float32(max(r-float64(u.downAt), 0) / tps)
+	case u.swing >= 0 && r >= float64(u.swing) && r-float64(u.swing) < AttackClipSecs*tps:
+		return clipAttack, float32((r - float64(u.swing)) / tps)
+	case moving:
+		return clipWalk, float32(r / tps)
+	}
+	return clipIdle, float32(r / tps)
 }
 
 // guard is the point u of the way from pa to pb if it is free for the

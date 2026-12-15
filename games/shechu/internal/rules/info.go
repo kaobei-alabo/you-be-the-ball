@@ -5,12 +5,13 @@ import (
 	"time"
 
 	"github.com/kaobei-alabo/you-be-the-ball/framework/game"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/sim"
 )
 
 // Info is 社畜亂打 for the lobby. Version is "0.N" while the game is being
 // built, bumped whenever Picture, Input or Event change; "1" when done.
-var Info = game.Info{ID: "shechu", Name: "社畜亂打", Version: "0.1", MinPlayers: 2, MaxPlayers: 6,
+var Info = game.Info{ID: "shechu", Name: "社畜亂打", Version: "0.3", MinPlayers: 2, MaxPlayers: 6,
 	PlayerStep: 2, Bots: false, Mode: game.Realtime, Options: options()} // 分隊, 選角時間, 節奏
 
 // ErrUneven refuses an odd number of players, so the rules never depend on
@@ -20,6 +21,7 @@ var ErrUneven = errors.New("shechu: 2, 4 or 6 players")
 // config is what New's options set.
 type config struct {
 	startAt time.Duration // the fight clock at its start
+	picks   []kit.CharID  // each seat's 社畜, skipping the Pick phase
 }
 
 // Game is the rules for shell.Realtime.
@@ -40,6 +42,13 @@ func New(opts ...Option) Game {
 // StartAt starts the fight clock at d instead of 0:00 (tests and devplay
 // only), so 15:00 and 20:00 can be reached quickly.
 func StartAt(d time.Duration) Option { return func(c *config) { c.startAt = d } }
+
+// Picks gives seat i the 社畜 chars[i] and skips the Pick phase (tests
+// and devplay only). NewMatch refuses a list that does not have one 社畜
+// per seat, all different.
+func Picks(chars ...kit.CharID) Option {
+	return func(c *config) { c.picks = append([]kit.CharID(nil), chars...) }
+}
 
 // TPS is sim.TPS.
 func (Game) TPS() int { return sim.TPS }

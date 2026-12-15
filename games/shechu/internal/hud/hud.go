@@ -2,35 +2,48 @@ package hud
 
 import (
 	"image"
-	"image/color"
-	"math"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
-	"github.com/hajimehoshi/ebiten/v2/vector"
 
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
-	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/view"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
 	"github.com/kaobei-alabo/you-be-the-ball/shell/ui"
 )
 
-// HUD draws the 2D layers. It keeps its 768x432 layer, the minimap base
-// and the closed-cell edges for the walls debug view between frames.
+// HUD draws the 2D layers. It keeps its 768x432 layer, the minimap base,
+// the fonts at each scale and a few scratch slices between frames, so a
+// frame allocates nothing once warm.
 type HUD struct {
 	portraits map[kit.CharID]*ebiten.Image
-	layer     *ebiten.Image // the 768x432 screen layer, made on the first DrawScreen
+	layer     *ebiten.Image // the 768x432 screen layer, made on the first scaled draw
 	miniSrc   image.Image   // the minimap base from worldgen, until uploaded
 	mini      *ebiten.Image
 	walls     []edge // closed-cell edges, made on the first DrawWalls
 	faces     map[int]*faceSet
+	bigFace   text.Face // the 3-2-1's digits, made on first use
+	order     []drawn   // DrawWorld's scratch: units far to near
+	world     *world.World
+
+	names []string // players by seat, for the result card (SetSeats)
+	me    int
+
+	log *[]textRec // tests: every piece of text drawn, and where it had to fit
 }
 
 // New is a HUD with these portraits (nil until the models are ready: name
 // cards are drawn instead). It makes no image.
 func New(portraits map[kit.CharID]*ebiten.Image) *HUD {
-	return &HUD{portraits: portraits, faces: map[int]*faceSet{}}
+	return &HUD{portraits: portraits, faces: map[int]*faceSet{}, me: -1}
 }
+
+// SetPortraits gives the HUD the baked portraits once the models are
+// ready; until then every face is a name card.
+func (h *HUD) SetPortraits(p map[kit.CharID]*ebiten.Image) { h.portraits = p }
+
+// SetSeats gives the HUD the players' names by seat and your seat, for the
+// result card that DrawResult draws from a bare rules.Result.
+func (h *HUD) SetSeats(names []string, me int) { h.names, h.me = names, me }
 
 // SetMinimap gives the HUD the minimap's static picture (worldgen's
 // MinimapW x MinimapH image of the Walk mask, blocks and buildings). It is
@@ -42,66 +55,28 @@ type Projector interface {
 	Project(x, y, h float64) (float64, float64, bool)
 }
 
-// The colours of the HUD (architecture 6.7: blue and red always mean the
-// teams; the own 社畜 is marked in gold).
-var (
-	colTeam  = [3]color.RGBA{{0x4a, 0x8c, 0xf0, 0xff}, {0xe8, 0x48, 0x40, 0xff}, {0xb8, 0xbc, 0xc6, 0xff}}
-	colGold  = color.RGBA{0xff, 0xd2, 0x5e, 0xff}
-	colBar   = color.RGBA{0x12, 0x14, 0x20, 0xe0}
-	colEdge  = color.RGBA{0x6a, 0x72, 0x90, 0xff}
-	colWall  = color.RGBA{0xff, 0x30, 0x30, 0xff}
-	colFoot  = color.RGBA{0xff, 0xe0, 0x30, 0xff}
-	colHP    = color.RGBA{0x6c, 0xd8, 0x6a, 0xff}
-	colHPLow = color.RGBA{0x2a, 0x28, 0x34, 0xff}
-)
-
-// Where things are on the 1x screen (architecture 6.2, 6.7).
-const (
-	topBarH   = 28
-	bottomY   = 364
-	miniX     = 638
-	miniY     = 360
-	nameAbove = 0.45 // units over a model's head for its name
-	heroH     = 1.75 // units, a 社畜's height
-)
-
-// DrawWorld draws, straight on dst at scale k, what belongs to a unit: each
-// 社畜's name in its team colour above its head, and a gold arrow over your
-// own (M2 adds bars, numbers and stamps).
-func (h *HUD) DrawWorld(dst *ebiten.Image, f *view.Frame, p Projector, k int) {
-	fs := h.facesAt(k)
-	for i := range f.Units {
-		u := &f.Units[i]
-		if u.Kind != world.KindHero || u.Alpha <= 0 {
-			continue
-		}
-		sx, sy, ok := p.Project(u.X, u.Y, heroH+nameAbove)
-		if !ok {
-			continue
-		}
-		sx, sy = math.Round(sx), math.Round(sy)
-		name := charName(u.Char)
-		col := colTeam[min(int(u.Team), 2)]
-		ui.Text(dst, name, sx, sy-ui.LineHeight(fs.name), ui.Style{Face: fs.name, Color: col, Align: ui.AlignCenter, Shadow: true})
-		if u.Mine {
-			drawArrow(dst, sx, sy-ui.LineHeight(fs.name)-float64(3*k), float64(k))
-		}
-	}
+// faceSet is the fonts at one scale.
+type faceSet struct {
+	name, small, title text.Face
 }
 
-// drawArrow is the own 社畜's gold arrow, pointing down, tip at (x, y).
-func drawArrow(dst *ebiten.Image, x, y, k float64) {
-	var p vector.Path
-	p.MoveTo(float32(x), float32(y))
-	p.LineTo(float32(x-5*k), float32(y-6*k))
-	p.LineTo(float32(x+5*k), float32(y-6*k))
-	p.Close()
-	vs, is := p.AppendVerticesAndIndicesForFilling(nil, nil)
-	for i := range vs {
-		vs[i].ColorR, vs[i].ColorG, vs[i].ColorB, vs[i].ColorA = 1, 0.82, 0.37, 1
-		vs[i].SrcX, vs[i].SrcY = 1, 1
+// facesAt is the fonts at scale k, made once: the pixel fonts stay crisp
+// only at whole multiples of their size.
+func (h *HUD) facesAt(k int) *faceSet {
+	if fs := h.faces[k]; fs != nil {
+		return fs
 	}
-	dst.DrawTriangles(vs, is, whitePixel(), &ebiten.DrawTrianglesOptions{AntiAlias: true})
+	fs := &faceSet{name: ui.Scaled(ui.Font(), k), small: ui.Scaled(ui.FontSmall(), k), title: ui.Scaled(ui.Font(), 2*k)}
+	h.faces[k] = fs
+	return fs
+}
+
+// theWorld is the one world definition, for the buildings' places.
+func (h *HUD) theWorld() *world.World {
+	if h.world == nil {
+		h.world = world.Get()
+	}
+	return h.world
 }
 
 // charName is a 社畜's job name, or 「你」 for one not picked yet.
@@ -112,26 +87,25 @@ func charName(c kit.CharID) string {
 	return StrYou
 }
 
-// faceSet is the fonts at one scale.
-type faceSet struct{ name text.Face }
-
-// facesAt is the fonts at scale k, made once.
-func (h *HUD) facesAt(k int) *faceSet {
-	if fs := h.faces[k]; fs != nil {
-		return fs
+// begin is the 1x layer to draw on: dst itself at k = 1.
+func (h *HUD) begin(dst *ebiten.Image, k int) *ebiten.Image {
+	if k <= 1 {
+		return dst
 	}
-	fs := &faceSet{name: ui.Scaled(ui.Font(), k)}
-	h.faces[k] = fs
-	return fs
+	if h.layer == nil {
+		h.layer = ebiten.NewImage(ui.ScreenW, ui.ScreenH)
+	}
+	h.layer.Clear()
+	return h.layer
 }
 
-var white *ebiten.Image
-
-// whitePixel is a 3x3 white image (its middle pixel is sampled), made once.
-func whitePixel() *ebiten.Image {
-	if white == nil {
-		white = ebiten.NewImage(3, 3)
-		white.Fill(color.White)
+// end puts the layer on dst k x k per pixel, so the 1x HUD stays as crisp
+// as the app's own screens at 2x.
+func (h *HUD) end(dst, l *ebiten.Image, k int) {
+	if l == dst {
+		return
 	}
-	return white
+	op := &ebiten.DrawImageOptions{Filter: ebiten.FilterNearest}
+	op.GeoM.Scale(float64(k), float64(k))
+	dst.DrawImage(l, op)
 }

@@ -4,8 +4,9 @@ import "github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
 
 // Push is the soft-separation nudge for a body with foot f at p away from
 // a body with foot g at q (architecture 4.4): half the overlap of the two
-// feet along the axis where they overlap least, away from q, at most 2 px.
-// Units never block each other; they only drift apart, and because the
+// feet along the axis where they overlap least, away from q, at most
+// 0.5 px (sepMax, under any walking step). Units never block each other;
+// they only drift apart, and because the
 // caller adds the push to the body's walk before Slide, a push can never
 // carry a body into a wall.
 //
@@ -35,7 +36,7 @@ func Push(f world.Foot, p world.Pt, g world.Foot, q world.Pt) world.Pt {
 	return world.Pt{}
 }
 
-// ClampPush limits a summed push to at most 2 px on each axis, the most
+// ClampPush limits a summed push to at most 0.5 px on each axis, the most
 // separation may move a body in one tick.
 func ClampPush(d world.Pt) world.Pt {
 	return world.Pt{X: max(-sepMax, min(d.X, sepMax)), Y: max(-sepMax, min(d.Y, sepMax))}

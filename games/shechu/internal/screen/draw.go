@@ -26,17 +26,23 @@ func (v *View) Input(in ui.Input) rules.Input {
 	}
 	v.held = view.DirOf(out.Up, out.Down, out.Left, out.Right)
 	v.card = in.Holds(ui.Cancel)
+	v.atk = out.Attack
 	v.inputSeen = true
 	return out
 }
 
 // Draw draws the match on dst, taking its scale from dst.Bounds(): the
-// 「載入中」 card until the 3D world is generated and uploaded (a slice of
-// upload a frame, never blocking), then the 3D world view with the names
-// over it and the HUD.
+// pick screen during Pick and Lineup (the 3D world is generated and
+// uploaded behind it, a slice a frame, never blocking), else the 「載入中」
+// card until the 3D world is ready, then the 3D world view with the names
+// and bars over it and the HUD (the 3-2-1, the fight, the Ending with its
+// result card).
 func (v *View) Draw(dst *ebiten.Image) {
 	k := scaleOf(dst)
 	t0 := time.Now()
+	if v.drawPick(dst, k) {
+		return
+	}
 	if !v.prepare(dst, k) {
 		return
 	}
@@ -63,19 +69,33 @@ func (v *View) Draw(dst *ebiten.Image) {
 	v.measure(t0)
 }
 
-// prepare makes the renderer once the assets are ready and uploads a slice
-// a frame; until all is done it draws the loading card and says no.
-func (v *View) prepare(dst *ebiten.Image, k int) bool {
-	if v.ready {
-		return true
-	}
-	if v.err != nil {
-		v.hud.DrawLoadFailed(dst, k)
+// drawPick draws the pick screen while the picture says Pick or Lineup,
+// and keeps the upload going behind it; false in every other phase.
+func (v *View) drawPick(dst *ebiten.Image, k int) bool {
+	if v.model == nil || v.err != nil {
 		return false
 	}
+	if ph := v.lastPhase; ph != rules.PhasePick && ph != rules.PhaseLineup {
+		return false
+	}
+	v.model.SetPortraits(false) // name cards until portraits are baked (M7)
+	f := v.frame(v.now())
+	if f.Pick == nil {
+		return false
+	}
+	if !v.ready {
+		v.upload(k)
+	}
+	dst.Fill(color.Black)
+	v.hud.DrawPick(dst, f.Pick, k)
+	return true
+}
+
+// upload makes the renderer once the assets are ready and does one slice
+// of the upload; it reports whether all is done.
+func (v *View) upload(k int) bool {
 	if v.rend == nil {
 		if !v.pending.Ready() {
-			v.hud.DrawLoading(dst, 0, 0, k)
 			return false
 		}
 		a, err := v.pending.Get()
@@ -91,12 +111,28 @@ func (v *View) prepare(dst *ebiten.Image, k int) bool {
 		v.err = err
 		return false
 	}
-	if !done || v.model == nil {
-		v.hud.DrawLoading(dst, 1, v.rend.Progress(), k)
-		return false
+	v.ready = done && v.model != nil
+	return v.ready
+}
+
+// prepare makes the renderer once the assets are ready and uploads a slice
+// a frame; until all is done it draws the loading card and says no.
+func (v *View) prepare(dst *ebiten.Image, k int) bool {
+	if v.ready {
+		return true
 	}
-	v.ready = true
-	return true
+	if v.upload(k) {
+		return true
+	}
+	switch {
+	case v.err != nil:
+		v.hud.DrawLoadFailed(dst, k)
+	case v.rend == nil:
+		v.hud.DrawLoading(dst, 0, 0, k)
+	default:
+		v.hud.DrawLoading(dst, 1, v.rend.Progress(), k)
+	}
+	return false
 }
 
 // frame is the view model's frame at now.

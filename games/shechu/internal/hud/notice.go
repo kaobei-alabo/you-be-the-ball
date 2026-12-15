@@ -1,0 +1,168 @@
+package hud
+
+import (
+	"fmt"
+	"image"
+	"image/color"
+
+	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/vector"
+
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/rules"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/view"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
+	"github.com/kaobei-alabo/you-be-the-ball/shell/ui"
+)
+
+// The announcements over the world view: the 15:00 末班捷運 train crossing
+// its top, the alert line under the top bar, the 20:00 大樓熄燈 notice, and
+// the Ending's banner and result card.
+
+// The train strip's place and look (1x px).
+const (
+	trainY    = worldY0 + 3
+	trainH    = 18
+	carW      = 64
+	carGap    = 4
+	alertY    = worldY0 + 6
+	alertBelo = trainY + trainH + 4 // the alert line while the train passes
+	countY    = 120                 // the top of the 3-2-1's plate
+)
+
+// notices draws the train and the alert line.
+func (h *HUD) notices(l *ebiten.Image, f *view.Frame) {
+	y := float64(alertY)
+	if t := f.HUD.Train; t > 0 {
+		h.train(l, float64(t))
+		y = alertBelo
+	}
+	for _, a := range f.Alerts {
+		if a.Text == "" || a.Alpha <= 0 {
+			continue
+		}
+		c := colNeutral
+		c.A = uint8(255 * min(a.Alpha, 1))
+		c.R, c.G, c.B = uint8(int(c.R)*int(c.A)/255), uint8(int(c.G)*int(c.A)/255), uint8(int(c.B)*int(c.A)/255)
+		h.text(l, a.Text, ui.ScreenW/2, y, 420, ui.Style{Color: c, Align: ui.AlignCenter, Shadow: true})
+		y += 16
+	}
+	if t := f.HUD.LightOff; t > 0 && (f.End == nil || f.End.T < view.EndGlideSecs) {
+		h.lightsOut(l, float64(t))
+	}
+	h.countdown(l, f)
+}
+
+// countdown is the 3-2-1 in big gold digits over the middle of the world
+// view, then 「開工！」 as the fight begins.
+func (h *HUD) countdown(l *ebiten.Image, f *view.Frame) {
+	s := ""
+	switch {
+	case f.HUD.Count > 0 && int(f.HUD.Count) < len(digits):
+		s = digits[f.HUD.Count]
+	case f.HUD.Go:
+		s = StrGo
+	default:
+		return
+	}
+	if h.bigFace == nil {
+		h.bigFace = ui.Scaled(ui.Title(), 2) // a pixel font stays crisp at whole multiples
+	}
+	w, lh := ui.Width(h.bigFace, s)+32, ui.LineHeight(h.bigFace)
+	r := image.Rect(ui.ScreenW/2-int(w)/2, countY, ui.ScreenW/2+int(w)/2, countY+int(lh)+8)
+	ui.Panel(l, r)
+	h.text(l, s, ui.ScreenW/2, float64(r.Min.Y+4), w, ui.Style{Face: h.bigFace, Color: colGold, Align: ui.AlignCenter, Shadow: true})
+}
+
+// train is the 末班捷運: a strip of lit carriages running right to left
+// across the top of the world view, t of the way across.
+func (h *HUD) train(l *ebiten.Image, t float64) {
+	length := float64(trainCars*(carW+carGap) + 24)
+	x0 := float64(ui.ScreenW) - t*(float64(ui.ScreenW)+length)
+	var nose vector.Path // the cab, nose to the left
+	nose.MoveTo(float32(x0), float32(trainY+trainH))
+	nose.LineTo(float32(x0+10), float32(trainY))
+	nose.LineTo(float32(x0+24), float32(trainY))
+	nose.LineTo(float32(x0+24), float32(trainY+trainH))
+	nose.Close()
+	fillPath(l, &nose, colTrain)
+	rect(l, x0+10, trainY+3, 10, 6, colNeutral)
+	rect(l, x0+4, trainY+trainH-4, 20, 2, colOrange)
+	for c := range trainCars {
+		x := x0 + 24 + carGap + float64(c*(carW+carGap))
+		rect(l, x, trainY, carW, trainH, colTrain)
+		rect(l, x, trainY+trainH-4, carW, 2, colOrange) // the line colour
+		if c == 0 {                                     // the first carriage carries the sign
+			h.text(l, StrLastTrain, x+carW/2, trainY, carW-4, ui.Style{Color: colNeutral, Align: ui.AlignCenter})
+			continue
+		}
+		for w := range 5 {
+			rect(l, x+4+float64(w*12), trainY+3, 9, 7, colNeutral)
+		}
+	}
+}
+
+var colTrain = color.RGBA{0x2c, 0x30, 0x3c, 0xff}
+
+// lightsOut is the 大樓熄燈 notice of 20:00, age t seconds: the screen
+// darkens as the lights go out, and the title says why the match ended.
+func (h *HUD) lightsOut(l *ebiten.Image, t float64) {
+	a := min(t/1.0, 1) * 0.55
+	rect(l, 0, worldY0, ui.ScreenW, bottomY-worldY0, color.RGBA{0, 0, 0, uint8(255 * a)})
+	r := image.Rect(ui.ScreenW/2-170, 120, ui.ScreenW/2+170, 196)
+	ui.Panel(l, r)
+	h.text(l, StrLightsOut, ui.ScreenW/2, float64(r.Min.Y+10), float64(r.Dx()-16), ui.Style{Face: ui.Title(), Color: colNeutral, Align: ui.AlignCenter})
+	h.text(l, StrLightsSub, ui.ScreenW/2, float64(r.Min.Y+50), float64(r.Dx()-16), ui.Style{Color: ui.ColDim, Align: ui.AlignCenter})
+}
+
+// ending is the Ending: the banner during the end glide (the lights-out
+// notice has its own), then the result card.
+func (h *HUD) ending(l *ebiten.Image, f *view.Frame, e *view.EndModel) {
+	if e.T < view.EndGlideSecs {
+		if e.Reason != rules.EndLights {
+			h.endBanner(l, e)
+		}
+		return
+	}
+	card := e.Card
+	if card == nil {
+		card = &view.ResultCard{Winner: winnerOf(e), Reason: e.Reason, MVP: -1, Me: -1}
+	}
+	h.card(l, card, StrResultWait)
+}
+
+// winnerOf is the Ending's winner, from the losing team.
+func winnerOf(e *view.EndModel) world.Team {
+	switch world.Team(e.Loser) {
+	case world.TeamBlue:
+		return world.TeamRed
+	case world.TeamRed:
+		return world.TeamBlue
+	}
+	return world.TeamNeutral
+}
+
+// endBanner is the line over the end glide: whose 總公司 fell, who
+// forfeited, or the draw.
+func (h *HUD) endBanner(l *ebiten.Image, e *view.EndModel) {
+	line, col := StrDraw, color.Color(ui.ColText)
+	if lt := world.Team(e.Loser); lt <= world.TeamRed {
+		name := teamName(lt)
+		line, col = fmt.Sprintf(StrHQDownFmt, name), colTeam[lt]
+		if e.Reason == rules.EndForfeit {
+			line = fmt.Sprintf(StrForfeitFmt, name)
+		}
+	}
+	a := min(e.T/0.4, 1)
+	y := 96 - 12*(1-a)
+	r := image.Rect(ui.ScreenW/2-200, int(y), ui.ScreenW/2+200, int(y)+48)
+	ui.Panel(l, r)
+	h.text(l, line, ui.ScreenW/2, float64(r.Min.Y+8), float64(r.Dx()-16), ui.Style{Face: ui.Title(), Color: col, Align: ui.AlignCenter})
+}
+
+// teamName is a team's company name.
+func teamName(t world.Team) string {
+	if t == world.TeamRed {
+		return StrRedTeam
+	}
+	return StrBlueTeam
+}

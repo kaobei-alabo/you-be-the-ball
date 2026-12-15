@@ -9,23 +9,30 @@ import (
 	"github.com/kaobei-alabo/you-be-the-ball/framework/game"
 	"github.com/kaobei-alabo/you-be-the-ball/framework/gametest"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/devdrive"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/models"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/phys"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/rules"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/view"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
 )
 
-// wallSpots are the extreme spots beside closed ground: from every
-// stride-th open cell with closed ground two cells away in one of 8
-// directions, a 社畜 a little back from it is pushed toward it with
-// phys.SlideFrom until blocked, and faces the wall.
-func wallSpots(stride int) []spot {
+// wallSpots are the extreme spots beside closed ground on layer l for a
+// unit of kind k: from every stride-th open cell with closed ground two
+// cells away in one of 8 directions, the unit a little back from it is
+// pushed toward it with phys.SlideFrom until blocked. Each spot is drawn
+// twice: walking and facing the wall, and in one of M2's one-shot poses
+// (the attack at three moments, the die clip mid-way and held at its
+// end, as a downed unit lies for its whole respawn wait) at one of 8
+// facings, so a swing or a fall that reaches into a facade is caught.
+func wallSpots(stride int, l world.Layer, k world.BodyKind) []spot {
 	w := world.Get()
-	m, sp, f := &w.Masks[world.LayerWalk], phys.NewSpace(w), world.FootOf(world.KindHero)
+	m, sp, f := &w.Masks[l], phys.NewSpace(w), world.FootOf(k)
 	closed := func(i, j int) bool { return i < 0 || j < 0 || i >= world.MaskW || j >= world.MaskH || !m.Open(i, j) }
 	seen := map[[2]int32]bool{}
 	var out []spot
 	n := 0
+	back := float64(f.HW)/world.Sub + 2
 	for j := 0; j < world.MaskH; j += stride {
 		for i := 0; i < world.MaskW; i += stride {
 			if closed(i, j) {
@@ -36,20 +43,25 @@ func wallSpots(stride int) []spot {
 					if (dx == 0 && dy == 0) || !closed(i+2*dx, j+2*dy) {
 						continue
 					}
-					cx, cy := float64(i*world.MaskCell+2-dx*14), float64(j*world.MaskCell+2-dy*14)
+					cx, cy := float64(i*world.MaskCell+2)-float64(dx)*back, float64(j*world.MaskCell+2)-float64(dy)*back
 					p := world.Pt{X: int32(cx * world.Sub), Y: int32(cy * world.Sub)}
-					if !sp.Free(world.LayerWalk, f, p) {
+					if !sp.Free(l, f, p) {
 						continue
 					}
-					q := sp.SlideFrom(world.LayerWalk, f, p, world.Pt{X: int32(dx * 48 * world.Sub), Y: int32(dy * 48 * world.Sub)})
+					q := sp.SlideFrom(l, f, p, world.Pt{X: int32(dx * 48 * world.Sub), Y: int32(dy * 48 * world.Sub)})
 					if seen[[2]int32{q.X / 8, q.Y / 8}] {
 						continue
 					}
 					seen[[2]int32{q.X / 8, q.Y / 8}] = true
 					x, y := q.PxF()
 					n++
-					out = append(out, spot{x: x, y: y, yaw: float32(math.Atan2(float64(-dy), float64(dx))),
-						clip: []float32{0.2, 0.6}[n%2], what: fmt.Sprintf("wall push (%d,%d)", dx, dy)})
+					yaw := float32(math.Atan2(float64(-dy), float64(dx)))
+					what := fmt.Sprintf("kind %d wall push (%d,%d)", k, dx, dy)
+					out = append(out, spot{x: x, y: y, yaw: yaw, kind: k, clipName: models.ClipWalk,
+						clip: []float32{0.2, 0.6}[n%2], what: what})
+					pose := oneShotPoses[n%len(oneShotPoses)]
+					out = append(out, spot{x: x, y: y, yaw: yaw + float32(n%8)*math.Pi/4, kind: k, clipName: pose.name,
+						clip: pose.t, down: pose.name == models.ClipDie, what: what + " " + pose.name})
 				}
 			}
 		}
@@ -57,14 +69,23 @@ func wallSpots(stride int) []spot {
 	return out
 }
 
-// recordedSpots are where 6 wall-hugging 社畜 are drawn through the real
-// Smoother over secs seconds of a match, sampled between pictures (where a
-// guest lerps) every few ticks.
+// oneShotPoses are the moments of the attack and die clips the wall spots
+// are drawn in (the die clip's last is held: 3 s is past its end).
+var oneShotPoses = []struct {
+	name string
+	t    float32
+}{{models.ClipAttack, 0.12}, {models.ClipAttack, 0.25}, {models.ClipAttack, 0.4}, {models.ClipDie, 0.4}, {models.ClipDie, 3}}
+
+// recordedSpots are where 6 wall-hugging 社畜 and the minions of the waves
+// are drawn through the real Smoother over secs seconds of a match from
+// its line-up on (the 社畜 are given, so no time goes on the Pick),
+// sampled between pictures (where a guest lerps) every few ticks.
 func recordedSpots(t *testing.T, secs int) []spot {
 	t.Helper()
 	names := []string{"a", "b", "c", "d", "e", "f"}
 	setup := gametest.Setup(rules.Info.ID, names, 0)
-	r := gametest.NewRealtime[rules.Picture, rules.Input, rules.Event](t, rules.New(), setup)
+	cast := rules.Picks(kit.CharSales, kit.CharIntern, kit.CharService, kit.CharGeneral, kit.CharMarketing, kit.CharEngineer)
+	r := gametest.NewRealtime[rules.Picture, rules.Input, rules.Event](t, rules.New(cast), setup) // no Pick phase: the fight starts at once
 	ds := map[game.SeatID]devdrive.Driver{}
 	for i := range names {
 		ds[game.SeatID(i)] = devdrive.WallHug(uint64(i + 1))
@@ -83,8 +104,8 @@ func recordedSpots(t *testing.T, secs int) []spot {
 		}
 		buf = sm.At(float64(pic.Tick)-0.5, buf[:0])
 		for _, u := range buf {
-			if u.Kind == world.KindHero && u.Alpha > 0 {
-				out = append(out, spot{x: u.X, y: u.Y, yaw: u.Yaw, clip: float32(tick%48) / 60,
+			if u.Alpha > 0 && (u.Kind == world.KindHero || u.Kind == world.KindDispatch || u.Kind == world.KindTemp) {
+				out = append(out, spot{x: u.X, y: u.Y, yaw: u.Yaw, kind: u.Kind, clipName: models.ClipWalk, clip: float32(tick%48) / 60,
 					what: fmt.Sprintf("recorded tick %d", tick)})
 			}
 		}

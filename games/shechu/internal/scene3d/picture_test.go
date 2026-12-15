@@ -20,16 +20,25 @@ import (
 // picture pixel, every unit is drawn alone and then with the solids. A unit
 // pixel that turns into a solid's colour is a unit drawn inside (or under)
 // a structure. The units stand (a) at the extreme spot beside closed
-// ground, pushed in with phys.SlideFrom until blocked, facing the wall, at
-// two walk frames, and (b) where a recorded 6-seat wall-hugging match drew
-// them through the real Smoother (spots.go).
+// ground, pushed in with phys.SlideFrom until blocked: 社畜 on the Walk
+// mask, 派遣人員 and 工讀生 on the MinionLane mask, each walking and facing
+// the wall, and again attacking or dying (held at the end) at one of 8
+// facings, and (b) where a recorded 6-seat wall-hugging match drew them
+// through the real Smoother (spots.go).
 func TestTopDownNoUnitUnderASolid(t *testing.T) {
 	r := testRenderer(t)
 	stride, secs := 2, 180
 	if testing.Short() || raceOn {
-		stride, secs = 6, 30
+		stride, secs = 6, 45 // the waves meet at 0:31 of the fight
 	}
-	spots := wallSpots(stride)
+	spots := wallSpots(stride, world.LayerWalk, world.KindHero)
+	lane := wallSpots(stride, world.LayerMinionLane, world.KindDispatch)
+	for i, s := range wallSpots(stride, world.LayerMinionLane, world.KindTemp) {
+		if i%2 == 0 { // the two minions' feet are alike: half the spots each
+			lane = append(lane, s)
+		}
+	}
+	spots = append(spots, lane...)
 	spots = append(spots, recordedSpots(t, secs)...)
 	if len(spots) < 1000 {
 		t.Fatalf("only %d spots: the test would prove little", len(spots))
@@ -53,10 +62,13 @@ func TestTopDownNoUnitUnderASolid(t *testing.T) {
 
 // spot is one unit to draw.
 type spot struct {
-	x, y float64 // map px
-	yaw  float32
-	clip float32 // ClipT
-	what string  // where it came from, for the failure message
+	x, y     float64 // map px
+	yaw      float32
+	kind     world.BodyKind
+	clipName string
+	clip     float32 // ClipT
+	down     bool    // a downed unit lying in its die pose
+	what     string  // where it came from, for the failure message
 }
 
 // tile is the spots one top-down picture holds.
@@ -98,8 +110,8 @@ func tilesOf(ss []spot) []tile {
 func checkTile(t *testing.T, r *Renderer, tl tile) (bad, seen int) {
 	f := &view.Frame{Own: -1}
 	for i, s := range tl.spots {
-		f.Units = append(f.Units, view.Unit{ID: uint16(i + 1), Kind: world.KindHero, Char: kit.CharID(i % kit.NChars),
-			Team: world.Team(i % 2), X: s.x, Y: s.y, Yaw: s.yaw, Clip: "walk", ClipT: s.clip, ClipSpeed: 1, Alpha: 1})
+		f.Units = append(f.Units, view.Unit{ID: uint16(i + 1), Kind: s.kind, Char: kit.CharID(i % kit.NChars),
+			Team: world.Team(i % 2), X: s.x, Y: s.y, Yaw: s.yaw, Clip: s.clipName, ClipT: s.clip, ClipSpeed: 1, Alpha: 1, Down: s.down})
 	}
 	r.SetTopDown(true, tl.cx, tl.cy)
 	r.noSolids = true

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
 	"github.com/qmuntal/gltf"
 )
@@ -26,7 +27,7 @@ func TestCheckerCatchesBrokenFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	loops := map[string]bool{ClipIdle: true, ClipWalk: true}
+	loops := loopsOf(good.Clips)
 	if errs := checkGLB(good.GLB, good.Clips, loops); len(errs) > 0 {
 		t.Fatalf("the good model fails: %v", errs)
 	}
@@ -80,10 +81,11 @@ func TestBadWeightsAreCaught(t *testing.T) {
 	m := &mesh{}
 	w := weights{j: [2]uint8{0, 1}, w: [2]float32{0.5, 0.4}}
 	for _, p := range []v3{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}} {
-		m.add(vert{p: p, n: v3{0, 0, 1}, w: w})
+		m.add(p, w)
 	}
-	m.i = []uint16{0, 1, 2}
-	b, err := writeGLB("bad", m, sk, nil)
+	m.tri(0, 1, 2, v3{0, 0, -1}, slotTeam)
+	m.smoothNormals()
+	b, err := writeGLB("bad", m, newPalette().forTeam(world.TeamBlue), 1, sk, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,17 +94,24 @@ func TestBadWeightsAreCaught(t *testing.T) {
 	}
 }
 
-// TestTooWideIsRefused: the reach guard in Build sees a pose leaving the
-// foot (here, both arms raised sideways).
+// TestTooWideIsRefused: the reach guard sees a pose leaving the foot
+// (a 社畜 with both arms raised sideways), and the rest pose is inside.
 func TestTooWideIsRefused(t *testing.T) {
-	z := sizeOf(world.KindHero)
-	sk, m := figureSkeleton(z), figureMesh(z, detailPlay, paletteOf(world.KindHero, world.TeamBlue))
-	rot := make([]v3, figJoints)
-	rot[jArmL], rot[jArmR] = v3{0, 0, 1.4}, v3{0, 0, -1.4}
-	if e := sk.extentOf(m, pose{rot: rot}); e.reach <= z.r {
-		t.Errorf("arms out reach %.3f, inside the foot's %.3f: the guard would miss it", e.reach, z.r)
+	r, err := rigFor(Spec{Kind: world.KindHero, Char: kit.CharSales})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if e := sk.extentOf(m, pose{rot: make([]v3, figJoints)}); e.reach > z.r {
-		t.Errorf("the rest pose reaches %.3f, outside the foot's %.3f", e.reach, z.r)
+	reach := reachOf(world.KindHero)
+	rot := make([]v3, heroJoints)
+	rot[hUpperArmL], rot[hUpperArmR] = v3{0, 0, 1.4}, v3{0, 0, -1.4}
+	if e := r.sk.extentOf(r.m, pose{rot: rot}); e.reach <= reach {
+		t.Errorf("arms out reach %.3f, inside the foot's %.3f: the guard would miss it", e.reach, reach)
+	}
+	if e := r.sk.extentOf(r.m, pose{rot: r.hold}); e.reach > reach {
+		t.Errorf("the base pose reaches %.3f, outside the foot's %.3f", e.reach, reach)
+	}
+	wide := clip{name: "wide", length: 0.5, at: func(float64) []v3 { return rot }}
+	if _, _, k, err := fitClip(wide, r.hold, r.sk, r.m, reach); err != nil || k >= 1 {
+		t.Errorf("a clip out of the foot was not damped: k %.2f, %v", k, err)
 	}
 }

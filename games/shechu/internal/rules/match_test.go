@@ -93,12 +93,14 @@ func TestTeamsOf(t *testing.T) {
 }
 
 // TestShortMatches: the framework's own test helper runs a short match of
-// 2, 4 and 6 players: Gather, the 3-2-1, then everyone walking.
+// 2, 4 and 6 players: Gather, the Pick (nobody presses, so its whole 20 s
+// and then the timeout picks), the Lineup, the 3-2-1, then everyone
+// walking.
 func TestShortMatches(t *testing.T) {
 	for _, n := range []int{2, 4, 6} {
 		r := start(t, New(), players(n))
 		toFight(t, r)
-		if r.Frame != 1+int(sim.Ticks(sim.CountdownTime)) {
+		if r.Frame != 1+int(sim.Ticks(pickTimes[0])+sim.Ticks(sim.LineupTime)+sim.Ticks(sim.CountdownTime)) {
 			t.Errorf("%d players: the fight started at frame %d", n, r.Frame)
 		}
 		from := slices.Clone(r.State.Heroes)

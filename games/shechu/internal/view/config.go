@@ -62,8 +62,44 @@ const (
 // The clip names the view asks for. They are models.Clip…'s values; view
 // may not import models, and scene3d checks every name it is given.
 const (
-	clipIdle = "idle"
-	clipWalk = "walk"
+	clipIdle   = "idle"
+	clipWalk   = "walk"
+	clipAttack = "attack"
+	clipDie    = "die"
+)
+
+// What the effects of M2 look like on the time line (seconds unless said).
+const (
+	AttackClipSecs = 0.5 // a swing plays the attack clip this long (models' attackLength)
+	CorpseSecs     = 1.6 // a dead minion lies this long …
+	CorpseFade     = 0.5 // … fading out over the last part
+
+	NumberSecs      = 0.9 // a damage or heal number floats this long …
+	NumberRise      = 0.9 // … rising this many units …
+	NumberFade      = 0.35
+	MaxNumbers      = 48   // the oldest go first beyond this
+	NumberStackSecs = 0.35 // numbers on one target this close in time …
+	NumberStackH    = 0.35 // … stack this many units apart
+	MaxShots        = 64
+	AlertSecs       = 3.0 // an alert line shows this long
+	AlertFade       = 0.6
+	MaxAlerts       = 3
+	HitAlertGap     = 10.0 // your building under attack is announced at most this often
+	GoSecs          = 1.0  // 「開工！」 shows this long after the 3-2-1
+
+	// Heights in units: where a shot leaves and lands, where numbers start.
+	ShotHandH    = 0.9
+	ShotChestH   = 0.8
+	ShotApexH    = 1.2 // the lowest top of an arc; over roofs MaxAlong + ShotOverRoof
+	ShotOverRoof = 0.5
+	BldShotH     = 2.2 // a building fires from about this high when the height grid is empty
+	HeroTopH     = 2.7 // a number over a 社畜 starts this high
+	UnitTopH     = 1.8 // … over a minion
+	BldTopH      = 2.8 // … over a building (without a height grid)
+
+	// A building's look by the share of its HP left (worldgen's four states).
+	BldHurtBelow = 0.7
+	BldLowBelow  = 0.35
 )
 
 // Hero flag bits of rules.HeroPic.Flags the view reads.

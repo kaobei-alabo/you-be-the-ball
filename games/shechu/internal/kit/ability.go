@@ -109,6 +109,7 @@ const (
 	ScaleMissingHP         //
 	ScaleDistance          // 50→110 over 0..210
 	ScaleDealtToTeam       // 40% of 4 s, max 400
+	ScaleCombo             // Pct per earlier hit in a row on the same target, up to Max (行銷's 按讚)
 )
 
 // MoveKind is how an ability moves its caster.

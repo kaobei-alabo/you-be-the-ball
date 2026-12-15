@@ -1,28 +1,32 @@
 package kit
 
-import "fmt"
+import (
+	"fmt"
+	"math"
+)
 
 // wantRoles is how many 社畜 each Role has: 2/2/2/3/2/3 (architecture 8.1).
 var wantRoles = [...]int{RoleTank: 2, RoleFighter: 2, RoleAssassin: 2, RoleMarksman: 3, RoleMage: 2, RoleSupport: 3}
 
-// Validate checks the kit as a whole. In M1 it checks the stat table; the
-// ability rows join it when they are written (M3, M4).
+// Cooldown bounds of design.md: abilities 1 and 2 take 7-14 s, ability 3
+// (the big one) 38-45 s.
+const (
+	cdSmallMin, cdSmallMax Sec = 7, 14
+	cdBigMin, cdBigMax     Sec = 38, 45
+)
+
+// Validate checks the kit as a whole: the stat table, the attacks and
+// their riders, and the ability rows as far as they are written (names and
+// cooldowns in M2; the interpreter's fields join it with M3 and M4).
 func Validate() error {
 	var roles [len(wantRoles)]int
 	names := map[string]bool{}
 	melee, needs := 0, 0
-	for i, c := range All() {
-		switch {
-		case int(c.ID) != i:
-			return fmt.Errorf("kit: 社畜 %d has id %d", i, c.ID)
-		case c.Name == "" || names[c.Name]:
-			return fmt.Errorf("kit: 社畜 %d: missing or repeated name %q", i, c.Name)
-		case c.HP <= 0 || c.Speed <= 0 || c.Atk.Interval <= 0 || c.Atk.Reach <= 0:
-			return fmt.Errorf("kit: %s: missing stats", c.Name)
-		case int(c.Role) >= len(roles):
-			return fmt.Errorf("kit: %s: unknown role %d", c.Name, c.Role)
+	for i := range All() {
+		c := &All()[i]
+		if err := validChar(i, c, names); err != nil {
+			return err
 		}
-		names[c.Name] = true
 		roles[c.Role]++
 		if c.Melee {
 			melee++
@@ -38,4 +42,81 @@ func Validate() error {
 		return fmt.Errorf("kit: %d melee and %d needing a teammate, want 6 and 4", melee, needs)
 	}
 	return nil
+}
+
+// validChar checks one 社畜; names collects every name seen (社畜 and
+// abilities), which must all differ.
+func validChar(i int, c *Char, names map[string]bool) error {
+	switch {
+	case int(c.ID) != i:
+		return fmt.Errorf("kit: 社畜 %d has id %d", i, c.ID)
+	case c.Name == "" || names[c.Name]:
+		return fmt.Errorf("kit: 社畜 %d: missing or repeated name %q", i, c.Name)
+	case c.HP <= 0 || c.HPLvl <= 0 || c.Speed <= 0 || c.Atk.Interval <= 0 || c.Atk.Reach <= 0 || c.Atk.Dmg <= 0:
+		return fmt.Errorf("kit: %s: missing stats", c.Name)
+	case int(c.Role) >= len(wantRoles):
+		return fmt.Errorf("kit: %s: unknown role %d", c.Name, c.Role)
+	case c.Atk.Name == "":
+		return fmt.Errorf("kit: %s: the attack has no name", c.Name)
+	case c.Melee != (c.Atk.ShotSpeed == 0):
+		return fmt.Errorf("kit: %s: melee %v with shot speed %v", c.Name, c.Melee, c.Atk.ShotSpeed)
+	case c.Support != (c.Role == RoleSupport):
+		return fmt.Errorf("kit: %s: support flag and role disagree", c.Name)
+	case c.Regen <= 0 || c.RegenLvl <= 0 || !onRegenStep(c.Regen) || !onRegenStep(c.RegenLvl):
+		return fmt.Errorf("kit: %s: regeneration %v (+%v) must be positive whole steps of %v HP/s", c.Name, c.Regen, c.RegenLvl, RegenStep)
+	}
+	names[c.Name] = true
+	for _, p := range c.Atk.Passive {
+		if err := validPassive(c, p); err != nil {
+			return err
+		}
+	}
+	if a := c.Aura; a != nil && (a.R <= 0 || a.Base <= 0 || a.Op >= NOps) {
+		return fmt.Errorf("kit: %s: aura %+v", c.Name, *a)
+	}
+	for k := range c.Ab {
+		a := &c.Ab[k]
+		lo, hi := cdSmallMin, cdSmallMax
+		if k == 2 {
+			lo, hi = cdBigMin, cdBigMax
+		}
+		if a.Name == "" || names[a.Name] {
+			return fmt.Errorf("kit: %s: ability %d: missing or repeated name %q", c.Name, k+1, a.Name)
+		}
+		if a.CD < lo || a.CD > hi {
+			return fmt.Errorf("kit: %s: %s: cooldown %v s, want %v-%v", c.Name, a.Name, a.CD, lo, hi)
+		}
+		names[a.Name] = true
+	}
+	return nil
+}
+
+// validPassive checks one attack rider: a known condition, effects that
+// the attack interpreter runs, sizes that make sense.
+func validPassive(c *Char, p Passive) error {
+	if p.Every < 0 || p.If > CondIsolated || len(p.Effects) == 0 || (p.Row && p.Every < 2) {
+		return fmt.Errorf("kit: %s: rider %+v", c.Name, p)
+	}
+	for _, e := range p.Effects {
+		ok := false
+		switch e.Op {
+		case OpDamage:
+			ok = (e.Base > 0) != (e.Pct > 0) && (e.Scale == ScaleNone || e.Scale == ScaleCombo && e.Max > 0)
+		case OpDoT:
+			ok = e.Base > 0 && e.Dur > 0 && e.Class == ClassDebuff
+		case OpSlow:
+			ok = e.Pct > 0 && e.Pct < 1 && e.Dur > 0 && e.Class == ClassSlow
+		}
+		if !ok {
+			return fmt.Errorf("kit: %s: rider effect %+v", c.Name, e)
+		}
+	}
+	return nil
+}
+
+// onRegenStep is whether v HP/s is a whole number of RegenSteps, which the
+// sim adds exactly in fixed point.
+func onRegenStep(v float64) bool {
+	n := v / RegenStep
+	return math.Abs(n-math.Round(n)) < 1e-9
 }

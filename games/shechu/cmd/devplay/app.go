@@ -41,14 +41,16 @@ type app struct {
 	seats   []*driven       // joined guests holding scripted keys
 	joinCh  chan *driven
 
-	canvas  *ebiten.Image
-	shotAt  []time.Duration
-	nextSh  int
-	bench   *bench
-	ghost   error // the first body the ghost check found inside a solid
-	exit    int
-	err     error
-	stopped bool
+	canvas    *ebiten.Image
+	shotAt    []shotAt
+	nextSh    int
+	afterOver int  // window frames since the match ended
+	slowed    bool // -speed is over: the Ending runs in real time
+	bench     *bench
+	ghost     error // the first body the ghost check found inside a solid
+	exit      int
+	err       error
+	stopped   bool
 }
 
 // driven is one guest seat held by a driver.
@@ -66,17 +68,26 @@ type joined struct {
 	err error
 }
 
-func newApp(o opts, shotAt []time.Duration) (*app, error) {
+func newApp(o opts, shotAt []shotAt) (*app, error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}
-	a := &app{o: o, tps: rules.New().TPS(), setup: setupFor(o.seats, o.seed), ghosts: &ghosts{on: o.ghostcheck, selftest: o.selftest},
+	g := &ghosts{on: o.ghostcheck, selftest: o.selftest, pics: newPicGuard(), phaseAt: map[rules.Phase]int{}}
+	switch o.scene {
+	case "teamfight":
+		g.fill = teamfight()
+	case "siege":
+		g.fill = siege(siegeX, siegeY)
+	case "hq":
+		g.fill = siege(hqX, hqY)
+	}
+	a := &app{o: o, tps: rules.New().TPS(), setup: setupFor(o.seats, o.seed), ghosts: g,
 		links: &links{ln: ln, lag: o.lag, jitter: o.jitter, seed: o.seed}, shotAt: shotAt, joinCh: make(chan *driven, 8)}
 	screen.Debug.Walls, screen.Debug.Feet = o.walls, o.feet
 	a.game = gameFor(o, a.ghosts, &a.views)
 	if o.self != "keys" {
-		if a.self, err = driverFor(o.self, a.shownSeat(), o.seed); err != nil {
+		if a.self, err = a.driver(o.self, a.shownSeat()); err != nil {
 			return nil, err
 		}
 	}
@@ -110,14 +121,11 @@ func (a *app) start() error {
 			return err
 		}
 	} else {
-		g := checked{Game: rules.New(), g: a.ghosts}
-		if a.o.start > 0 {
-			g.Game = rules.New(rules.StartAt(a.o.start))
-		}
+		g := checked{Game: rules.New(rulesOpts(a.o)...), g: a.ghosts}
 		if a.host, err = realtime.NewHost(a.links.Listen(), g, a.setup, wireOpts()); err != nil {
 			return err
 		}
-		if a.hostDrv, err = driverFor(a.o.drive, 0, a.o.seed); err != nil {
+		if a.hostDrv, err = a.driver(a.o.drive, 0); err != nil {
 			return err
 		}
 		a.sceneCh = make(chan joined, 1)
@@ -130,13 +138,25 @@ func (a *app) start() error {
 		if s.ID == 0 || s.ID == a.shownSeat() {
 			continue
 		}
-		d, err := driverFor(a.o.drive, s.ID, a.o.seed)
+		d, err := a.driver(a.o.drive, s.ID)
 		if err != nil {
 			return err
 		}
 		go a.join(s, d)
 	}
 	return nil
+}
+
+// driver is a scripted seat: it picks its 社畜 of the cast on the pick
+// screen (unless -skip-pick gave it already), then plays as the driver
+// called name.
+func (a *app) driver(name string, seat game.SeatID) (devdrive.Driver, error) {
+	d, err := driverFor(name, seat, a.o.seed)
+	if err != nil || a.o.skipPick {
+		return d, err
+	}
+	wait := int(a.o.pickWait.Seconds()*float64(a.tps)) * int(seat)
+	return pickThen(a.o.cast[seat], wait, d), nil
 }
 
 // join connects one driven guest.

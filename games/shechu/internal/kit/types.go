@@ -45,22 +45,51 @@ type Char struct {
 	Role                          Role
 	Melee, Support, NeedsTeammate bool
 	HP, HPLvl, Speed              float64 // Speed in px/s
-	Atk                           Attack
-	Ab                            [3]Ability
+	// Regen and RegenLvl are the 社畜's own health regeneration in HP/s at
+	// level 1 and what each level adds (design.md "Health regeneration"):
+	// small, so it tidies chip damage between fights without deciding one.
+	// Both are whole multiples of RegenStep, so the sim adds them exactly.
+	Regen, RegenLvl float64
+	Atk             Attack
+	Ab              [3]Ability
+	// Aura is a lasting effect round the 社畜 itself, per second (人資's
+	// 4 HP/s within 80 px); nil for the others.
+	Aura *Effect
 }
 
-// Attack is a 社畜's normal attack.
+// HPAt is the 社畜's most health at level lvl (1..8): the base and one
+// step per level above the first.
+func (c *Char) HPAt(lvl int) float64 { return c.HP + c.HPLvl*float64(max(lvl, 1)-1) }
+
+// RegenAt is the 社畜's regeneration in HP/s at level lvl (1..8).
+func (c *Char) RegenAt(lvl int) float64 { return c.Regen + c.RegenLvl*float64(max(lvl, 1)-1) }
+
+// Attack is a 社畜's normal attack. Strike is how long after the start of
+// a swing the hit lands or the shot leaves; it is 0 for every 社畜 until the
+// real models have their swing timings (M3), so a hit lands on the tick it
+// starts.
 type Attack struct {
+	Name             string // 拍肩, 丟 Bug …
 	Dmg, DmgLvl      float64
 	Interval, Strike Sec
 	Reach, ShotSpeed float64 // px, px/s (0 for melee)
 	Passive          []Passive
 }
 
+// DmgAt is the attack's damage at level lvl (1..8).
+func (a *Attack) DmgAt(lvl int) float64 { return a.Dmg + a.DmgLvl*float64(max(lvl, 1)-1) }
+
 // Passive is a rule on normal attacks (every third hit, a DoT every fourth,
 // +30% to minions …), run by the same Op switch as abilities.
+//
+// What its effects mean on a hit: OpDamage with Base/Lvl adds that much to
+// the hit; OpDamage with Pct multiplies the hit by 1+Pct (with ScaleCombo,
+// by 1 + Pct × the hits before it in a row on the same target, at most
+// Max); OpDoT puts Base damage over Dur on the target; OpSlow slows it by
+// Pct for Dur. Riders other than damage never touch a building.
 type Passive struct {
 	Every   int    // every Nth hit; 0 for every hit
+	Row     bool   // count Every over hits in a row on the same target, not all hits
 	If      Cond   // when the target qualifies
 	InZone  CharID // with If == CondInZone: a zone of this 社畜 …
 	ZoneAb  int8   // … and this ability slot (法務/3)

@@ -1,6 +1,10 @@
 package models
 
-import "github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
+import (
+	"math"
+
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
+)
 
 // MaxTris is the triangle budget of a model in play, by kind
 // (architecture 6.6). A close-up (LODClose) 社畜 may have up to
@@ -20,74 +24,107 @@ var MaxTris = map[world.BodyKind]int{
 // The other numbers of the models.
 const (
 	MaxCloseTris = 2200 // a 社畜 in the studio
-	MinHeroTris  = 700  // a 社畜 in play has at least this many (M2 on; capsules are exempt)
+	MinHeroTris  = 700  // a 社畜 in play has at least this many
+	MinUnitTris  = 130  // a minion has at least this many (6.6: 130-160)
 	MaxWeights   = 2    // joints per vertex
 	// footMargin is how far inside half the foot's short side every pose
 	// stays, in px (architecture 0, item 10).
 	footMargin = 0.5
 	// groundTol is how far, in units, the lowest vertex of any pose may be
-	// from the ground: feet neither float nor sink.
+	// below the ground (feet never sink), and floatTol how far above it
+	// (between two keys of a quick tilt a body may lift by a few mm, a
+	// tenth of a pixel; at the keys it stands exactly on the ground).
 	groundTol = 0.002
+	floatTol  = 0.006
+	// fitMargin is the share of the foot's reach a clip's keys keep free
+	// when it has to be damped, for the poses between keys.
+	fitMargin = 0.025
+	fitSteps  = 10 // halvings when damping a clip to fit
 )
 
 // The clips' timing. Keyframes are written at clipFPS; a looping clip's
 // last key equals its first so it loops without a hitch.
 const (
-	clipFPS    = 30
-	idleLength = 1.2 // s
-	walkLength = 0.8 // s, one full stride (two steps)
+	clipFPS      = 30
+	idleLength   = 1.2 // s
+	walkLength   = 0.8 // s, one full stride (two steps)
+	attackLength = 0.5 // s, a normal attack, wind-up to recovery
+	dieLength    = 0.9 // s, down and staying down
+	minionWalk   = 0.6 // s, a minion's stride is quicker
+	minionAttack = 0.5
 )
 
-// heights is how tall each kind's figure stands, in units (32 px a unit).
-// The 社畜 height is the spike's 1.75 (about 90 px tall at 1536x864 on the
-// game camera); minions and creatures are smaller so a 社畜 reads as a
-// person among them.
+// heights is how tall each kind stands, in units (32 px a unit). The 社畜
+// height is the spike's 1.75 (about 90 px tall at 1536x864 on the game
+// camera); minions and creatures are smaller so a 社畜 reads as a person
+// among them. A built model is within heightSlack below this.
 var heights = map[world.BodyKind]float64{
 	world.KindHero:     1.75,
 	world.KindDispatch: 1.15,
-	world.KindTemp:     1.05,
+	world.KindTemp:     1.10,
 	world.KindDecoy:    1.75,
-	world.KindCopier:   1.10,
-	world.KindMug:      0.80,
+	world.KindCopier:   1.02,
+	world.KindMug:      0.60,
 	world.KindBoard:    1.40,
-	world.KindNote:     0.60,
-	world.KindClock:    1.20,
+	world.KindNote:     0.56,
+	world.KindClock:    1.38,
 }
 
-// The capsule figure's proportions. Vertical numbers are fractions of the
-// figure's height; horizontal numbers are fractions of the reach the foot
-// allows (half its short side less footMargin), so every kind fits its
-// foot by construction and Build then proves it on every pose.
+// heightSlack is how much shorter than heights a model may be: hair and
+// hats differ, the body does not.
+const heightSlack = 0.08
+
+// The 社畜 body: the spike's big-head warp, then one scale for all 14 so
+// their bodies are the same size and only hair and hats differ.
 const (
-	hipY       = 0.49 // hip joint
-	legR       = 0.19 // leg radius
-	legX       = 0.24 // leg centre off the middle
-	torsoBot   = 0.44
-	torsoTop   = 0.80
-	torsoRX    = 0.47 // torso half width
-	torsoRZ    = 0.35 // torso half depth
-	spineY     = 0.60 // spine joint
-	shoulderY  = 0.75 // arm joint and top of the arm
-	handY      = 0.47 // bottom of the arm
-	armR       = 0.14 // arm radius
-	armX       = 0.62 // arm centre off the middle
-	neckY      = 0.80 // head joint
-	headCY     = 0.895
-	headRY     = 0.105 // of the height
-	headRXZ    = 0.42  // of the reach
-	hairFrom   = 0.30  // head directions with y above this are hair
-	faceBand   = 0.55  // front directions with z above this, at eye height, are the face mark
-	armsWalk   = 0.26  // rad, arm swing in the walk
-	legsWalk   = 0.26  // rad, leg swing in the walk
-	spineTwist = 0.06  // rad, shoulders counter-rotating in the walk
+	warpHeadK  = 1.20
+	warpBodyY  = 0.88
+	warpBodyXZ = 0.86
+	heroScale  = 1.06
+	armOut     = 0.07 // rad, the arms' rest spread
+	walkLeg    = 0.22 // rad, the thigh's swing in a stride
+	// Heights on the raw torso (1.67 to the crown) where colours change.
+	lanyardY  = 1.25 // the company lanyard on the collar, above this
+	beltY     = 0.85 // trousers below this
+	shortsHem = 0.62
+	// glassesOff and badgeProud keep thin parts off the surfaces under
+	// them by more than Tetra3D's sorting can confuse (about 1 cm).
+	glassesOff = 0.018
+	badgeProud = 0.022
+	// propScale is how much bigger than life a prop is drawn about the
+	// hand: a game prop has to read at a few pixels.
+	propScale = 1.15
 )
 
-// The figure's round detail: segments around each part and latitude
-// bands in each rounded end (see detail in figure.go).
+// The 社畜 detail at each LOD (6.6: 700-950 in play, at most 2,200 close).
 var (
-	detailPlay  = detail{limb: 6, limbLats: 2, body: 10, bodyLats: 3, head: 10, headLats: 6}
-	detailClose = detail{limb: 10, limbLats: 4, body: 16, bodyLats: 5, head: 16, headLats: 9}
-	// detailSmall keeps a minion or creature figure under its 160-170
-	// triangles: 54 minions on screen cost more than the six 社畜.
-	detailSmall = detail{limb: 4, limbLats: 1, body: 6, bodyLats: 2, head: 6, headLats: 4}
+	detailHeroPlay = heroDetail{
+		torso:      mirrored(deg(14, 30, 52, 80, 112, 146)...),
+		limb:       even(6),
+		leg:        even(6),
+		shoe:       even(4),
+		neck:       even(6),
+		skirt:      even(10),
+		hand:       even(5),
+		ear:        even(4),
+		prop:       even(6),
+		blobAround: even(6),
+		headAround: mirrored(deg(12, 27, 45, 70, 100, 135)...),
+		headPolar:  []float64{0, 0.42, 0.85, 1.20, 1.52, 1.75, 2.05, 2.45, math.Pi},
+	}
+	detailHeroClose = heroDetail{
+		fine:       true,
+		torso:      mirrored(deg(7, 14, 22, 30, 40, 52, 66, 80, 96, 112, 130, 146, 163)...),
+		limb:       even(10),
+		leg:        even(10),
+		shoe:       even(10),
+		neck:       even(10),
+		skirt:      even(16),
+		hand:       even(8),
+		ear:        even(6),
+		prop:       even(10),
+		blobAround: even(8),
+		headAround: mirrored(deg(6, 12, 18, 24, 31, 40, 52, 68, 88, 110, 135, 158)...),
+		headPolar:  []float64{0, 0.25, 0.5, 0.75, 1.0, 1.2, 1.38, 1.5, 1.6, 1.7, 1.8, 1.95, 2.1, 2.3, 2.6, math.Pi},
+	}
 )

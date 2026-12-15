@@ -27,6 +27,9 @@ type Config struct {
 	PickTicks  int32
 	WavePeriod kit.Sec
 	StartAt    kit.Sec // tests and dev: clock at fight start
+	// Picks is each seat's 社畜, for tests and dev: given, the Pick phase
+	// is skipped. A 社畜 may appear only once (the caller checks).
+	Picks []kit.CharID
 }
 
 // Act is what a unit is doing (idle, walk, wind-up, strike …).
@@ -66,12 +69,13 @@ type Hero struct {
 	Seat  int8
 	Char  kit.CharID
 	Level int32
-	XP    int32
+	XP    float64 // shares keep their fractions (architecture 4.11)
 	CD    [3]int32
-	AtkT  int32
+	AtkT  int32 // ticks until the next attack may start
+	AtkN  int32 // attacks made, for the every-Nth riders
 	Combo struct {
-		Target UnitID
-		N      int32
+		Target UnitID // the target of the attacks in a row
+		N      int32  // how many in a row, this one included
 	}
 	Cast   *CastJob
 	Recast struct {
@@ -84,21 +88,56 @@ type Hero struct {
 		Left int32
 	}
 	DealtQ  [16]float32 // 帳目不符: per 0.25 s, 4 s
-	Respawn int32
+	Dead    bool        // waiting to respawn
+	Respawn int32       // ticks until it respawns, while Dead
+	// Regen is the regeneration not yet added to HP, in whole 1/1200 HP
+	// (regenUnit): fixed point, so the fractions of each tick add up
+	// exactly (design.md "Health regeneration").
+	Regen   int32
 	Away    bool
 	Meeting bool
 	AwayFor int32
-	Touched [6]int32 // assist windows
-	Helped  [6]int32
-	Hurt    int32 // 趕打卡
+	Touched [6]int32 // by seat: the clock until which that seat's damage makes an assist on this 社畜
+	Helped  [6]int32 // by seat: the clock until which that seat's healing of this 社畜 makes an assist
+	Hurt    int32    // the clock until which 趕打卡 is off (it was hurt)
 	Stats   Stats
 	Keys    Keys
 	Prev    Keys
 	PrevOK  bool
 }
 
-// SK is a kind of status (SKStun, SKRoot …); the list comes with M3.
+// SK is a kind of status (architecture 4.6). M2 runs SKSlow and SKDoT
+// (the attack riders); the others are named now so the M3 interpreter and
+// the conditions of riders (法務's +30% on a rooted target) share them.
 type SK uint8
+
+const (
+	SKStun SK = iota
+	SKRoot
+	SKSilence
+	SKTaunt
+	SKSeize
+	SKSlow // Mag: the share of speed taken away
+	SKHaste
+	SKAtkInterval
+	SKReach
+	SKDmgTaken
+	SKDmgDealt
+	SKShield
+	SKLifesteal
+	SKReflect
+	SKMark
+	SKFlag
+	SKFreeCast
+	SKImmune
+	SKChainImmune
+	SKDoT // Mag: damage per DoTEvery; Aux: ticks to the next one
+	SKNextAttack
+	SKExtraTarget
+	SKCDOverride
+	SKBurnout // 爆肝
+	SKMeeting
+)
 
 // Status is one status on a unit.
 type Status struct {
@@ -121,11 +160,17 @@ type Statuses struct {
 	immune int32
 }
 
-// Minion is a 派遣人員 or 工讀生.
+// Minion is a 派遣人員 or 工讀生: a lane unit on the MinionLane layer.
+// Grow is its HP and damage factor, fixed when it spawned; AtkT the ticks
+// until its next attack may start; Off how far right of its travel it
+// walks beside the lane line (its wave slot's offset, px), so a wave keeps
+// its formation and walks back into it after a fight.
 type Minion struct {
 	Core
 	Lane int8
 	Grow float64
+	AtkT int32
+	Off  float64
 }
 
 // Creature is a camp creature.
@@ -141,17 +186,23 @@ type Creature struct {
 	Hitters  [6]int32
 }
 
-// Building is a building's state; its box is in world.
+// Building is a building's state; its box, range and tier are in world.
+// Locked: it cannot be damaged yet (the unlock order). Protected: no enemy
+// minion within ProtectR before 15:00, so it takes 70% less. Aggro is by
+// seat: the clock until which that enemy 社畜 is its first target (it hurt
+// an ally in range). HitAt is the clock of the last hit on it.
 type Building struct {
-	ID     uint8
-	HP     float64
-	MaxHP  float64
-	Locked bool
-	Fallen bool
-	Dark   int32
-	ShotT  int32
-	Target UnitID
-	Aggro  [6]int32
+	ID        uint8
+	HP        float64
+	MaxHP     float64
+	Locked    bool
+	Fallen    bool
+	Protected bool
+	Dark      int32
+	ShotT     int32
+	Target    UnitID
+	Aggro     [6]int32
+	HitAt     int32
 }
 
 // Decoy is the 董事長立牌.
@@ -163,18 +214,32 @@ type Decoy struct {
 
 // The parts of the state that later milestones fill in.
 type (
-	CastJob  struct{} // a wind-up in progress (M3)
-	Missile  struct{} // a shot in flight (M2)
-	Zone     struct{} // a lasting area (M3)
-	Hit      struct{} // a hit queued for resolveHits (M2)
-	PickSlot struct{} // a seat's pick cursor (M2)
-	Stats    struct{} // a seat's counts for the result (M2)
+	CastJob struct{} // a wind-up in progress (M3)
+	Zone    struct{} // a lasting area (M3)
 )
+
+// PickSlot is one seat in the Pick phase: the card its cursor is on (0..13
+// in kit order on the 7x2 grid, or -1 before its first press), whether it
+// has locked, and the 社畜 it locked.
+type PickSlot struct {
+	Cursor int8
+	Locked bool
+	Char   kit.CharID
+}
+
+// Stats is a seat's counts for the result card. Damage is to units (社畜,
+// minions, creatures), BldgDamage to buildings, both as dealt (after every
+// factor); Healing is health really restored to allied 社畜.
+type Stats struct {
+	Kills, Deaths, Assists      int32
+	Damage, BldgDamage, Healing float64
+}
 
 // Act is what a unit is doing, for its animation.
 const (
 	ActIdle Act = iota
 	ActWalk
+	ActAttack // a swing or a throw; ActT counts it down
 )
 
 // EndReason is why the match ended (architecture 4.13).
@@ -216,8 +281,18 @@ type State struct {
 	Zones     []Zone
 	Hits      []Hit
 	Pick      [6]PickSlot
-	Kills     [2]int
+	Kills     [2]int // enemy 社畜 deaths credited to each team's 社畜 (the sum of its seats' kills)
 	End       EndInfo
-	ev        []Event // events of the tick so far, and of Away and Back since the last Step
-	over      bool    // the Ending has run out: Over reports true
+	ev        []Event        // events of the tick so far, and of Away and Back since the last Step
+	over      bool           // the Ending has run out: Over reports true
+	pairs     uint32         // minion id pairs handed out (ids 64+2k, 65+2k)
+	dead      []death        // units brought to 0 this tick, in the order the hits did it
+	press     [MaxSeats]Keys // the keys each seat pressed this tick (step 0)
+	snap      []world.Pt     // scratch: the minions' points at the start of step 8 …
+	walks     []world.Pt     // … and their steps, worked out before any moves
+	noWaves   bool           // tests only: no wave leaves (scripted scenes place their own minions)
+	noRegen   bool           // tests only: no 社畜 regenerates (scenes that count one rule's health exactly)
 }
+
+// death is a unit that reached 0 HP this tick and the unit that did it.
+type death struct{ id, by UnitID }

@@ -16,7 +16,7 @@ const TPS = 60
 func Ticks(s kit.Sec) int32 { return int32(math.Round(float64(s) * TPS)) }
 
 // Every number of the rules lives here, in seconds and px (design.md and
-// map.md). M1 needs only the phases, walking and the 20:00 end.
+// map.md, with map.md section 12 applied).
 const (
 	MaxSeats = 6 // 1v1, 2v2 or 3v3
 
@@ -27,7 +27,14 @@ const (
 	WavePeriodStd  kit.Sec = 20
 	WavePeriodFast kit.Sec = 14      // 節奏 加班
 	FirstWave      kit.Sec = 10      // the first wave leaves at 0:10
+	TrainSoon      kit.Sec = 14 * 60 // 14:00: the 末班捷運 countdown shows
+	LastTrain      kit.Sec = 15 * 60 // 15:00 末班捷運 (map.md section 8)
+	LightsSoon     kit.Sec = 19 * 60 // 19:00: the 熄燈倒數 shows
 	LightsOut      kit.Sec = 20 * 60 // 20:00 大樓熄燈 ends the match
+
+	// The pick grid: 7 columns by 2 rows, card i is kit.CharID i.
+	PickCols = 7
+	PickRows = 2
 
 	// waveInCap is the most Picture.WaveIn can say, in 0.1 s.
 	waveInCap = 255
@@ -36,22 +43,134 @@ const (
 	seedSalt = 0x73686563
 )
 
-// fixedPick is each seat's 社畜 until the Pick phase lands (M2): one per
-// seat, all different (a 社畜 is once per match), so every match of M1 has
-// a known cast with a spread of walking speeds (94 to 76 px/s).
+// Damage (design.md "Aim rules", map.md section 4).
+const (
+	HeroToBldg           = 0.5   // every 社畜 hit deals 50% to buildings …
+	HeroToHQLate         = 1.0   // … but 100% to a 總公司 from 15:00
+	ProtectCut           = 0.70  // a building with no enemy minion near takes 70% less, until 15:00
+	ProtectR             = 200.0 // px from its box edge
+	AssistTime   kit.Sec = 5     // damage (or heal) this recent makes an assist
+	HitRecent    kit.Sec = 2     // a building hit this recent rings on the minimap
+	DoTEvery     kit.Sec = 0.5
+	AttackAnim   kit.Sec = 0.3 // how long a swing is pictured (Anim = AnimAttack)
+)
+
+// Buildings (map.md section 4). The tables are by world.Tier.
+var (
+	bldgHP  = [3]float64{world.TierOffice: 1800, world.TierBranch: 2400, world.TierHQ: 3600}
+	bldgDmg = [3]float64{world.TierOffice: 70, world.TierBranch: 80, world.TierHQ: 110}
+	// bldgXP is what every living enemy 社畜 gets when one falls; a
+	// fallen 總公司 ends the match instead.
+	bldgXP = [3]float64{world.TierOffice: 100, world.TierBranch: 150}
+	// formatHP is the building HP factor by team size (map.md section 9).
+	formatHP = [4]float64{1: 0.6, 2: 0.8, 3: 1.0}
+)
+
+const (
+	BldgInterval  kit.Sec = 1.0
+	BldgAggroTime kit.Sec = 2 // switch to an enemy 社畜 that hurt an ally in range this recently
+	// BldgShotSpeed is how fast a building's shot flies, px/s. map.md
+	// gives none; shots always hit, so this only sets how long one is seen.
+	BldgShotSpeed = 480.0
+	HQHealR       = 90.0 // px from the 總公司 box: allied 社畜 heal …
+	HQHealPct     = 0.08 // … 8% of their most HP per second
+)
+
+// Deaths, experience and levels (design.md "Levels", map.md sections 7-8).
+const (
+	RespawnBase   kit.Sec = 6
+	RespawnPerLvl kit.Sec = 2
+	RespawnLate           = 1.5 // from 15:00
+	KillXPBase            = 100.0
+	KillXPPerLvl          = 20.0
+	MinionXPR             = 220.0 // px: allied 社畜 this near a dying enemy minion share its XP
+	MaxLevel              = 8
+
+	// RushPct is 趕打卡: +50% move speed on the own half with no damage
+	// taken for RushQuiet. It does not stack with other haste: the larger wins.
+	RushPct           = 0.5
+	RushQuiet kit.Sec = 3
+
+	// xpEps keeps a share summed in fractions (46.67 × 3) from missing a
+	// level by a rounding error.
+	xpEps = 1e-6
+)
+
+// MinionStats is one minion kind's numbers at 0:00 (map.md section 5).
+type MinionStats struct {
+	HP, Dmg   float64
+	Interval  kit.Sec
+	Reach     float64 // px, centre to centre (to a building: from its box edge)
+	ShotSpeed float64 // px/s; 0 for melee
+	Speed     float64 // px/s
+	XP        float64 // shared by the enemy 社畜 within MinionXPR when it dies
+}
+
+// minionStats is by world.BodyKind: 派遣人員 and 工讀生.
+var minionStats = [3]MinionStats{
+	world.KindDispatch: {HP: 300, Dmg: 18, Interval: 1.0, Reach: 30, Speed: 60, XP: 12},
+	// The 工讀生's shot speed is not in map.md; it is a slow throw.
+	world.KindTemp: {HP: 200, Dmg: 24, Interval: 1.2, Reach: 110, ShotSpeed: 300, Speed: 60, XP: 18},
+}
+
+const (
+	// MinionGrowth is +6% HP and damage per minute of match time, fixed
+	// when the minion spawns.
+	MinionGrowth = 0.06
+	// MinionCap is the most alive per lane per team (a safety limit).
+	MinionCap = 9
+
+	// The minion target rule (map.md section 5): an enemy minion or 社畜
+	// within MinionAggroR of the minion whose point is within MinionLaneR
+	// of the lane's centreline; else the next enemy building of the lane.
+	MinionAggroR = 150.0
+	MinionLaneR  = 140.0
+	// MinionApproachR is how near a building target must be before a
+	// minion leaves its line to walk up to the box; farther away it walks
+	// its lane, which runs past the building.
+	MinionApproachR = 150.0
+	// minionShift and minionShifts: when the steering point is not free a
+	// minion tries it shifted right of travel 8 px at a time, up to 64
+	// (architecture 4.4).
+	minionShift  = 8.0
+	minionShifts = 8
+)
+
+// minionFormation is each wave slot's kind, in world.WaveSlots order:
+// the two 派遣人員 spawn first, so a wave cut by the cap loses its 工讀生
+// first (map.md section 5).
+var minionFormation = [3]world.BodyKind{
+	world.SlotDispatchL: world.KindDispatch,
+	world.SlotDispatchR: world.KindDispatch,
+	world.SlotTemp:      world.KindTemp,
+}
+
+// MVP score weights (本月最佳員工, architecture 4.14): per kill, assist
+// and death, and per 100 damage to units, to buildings and healed.
+const (
+	mvpKill, mvpAssist, mvpDeath = 3.0, 1.5, -1.0
+	mvpDamage, mvpBldg, mvpHeal  = 1.0, 1.0, 1.0
+)
+
+// fixedPick is the 社畜 each seat holds from New until the Pick phase
+// gives it its own, so the state is always whole: one per seat, all
+// different, with a spread of walking speeds (94 to 76 px/s).
 var fixedPick = [MaxSeats]kit.CharID{
 	kit.CharSales, kit.CharIntern, kit.CharService,
 	kit.CharGeneral, kit.CharMarketing, kit.CharLegal,
 }
 
 // homeSpread is each teammate's offset from the team's respawn point by
-// its place in the team (blue's; red's are the half-turn): across the
-// way the 社畜 face (north-east), 28 px apart on each axis, more than a
-// 24 px foot.
+// its place in the team (blue's; red's are the half-turn): 28 px apart on
+// each axis, more than a 24 px foot, and all three on the 總公司's side of
+// the respawn point, so every one of them stands inside the 90 px heal
+// zone (map.md section 8: blue's at 83, 86 and 45 px from the box). The
+// third used to stand south-east of the point, 98 px away, and came back
+// without healing.
 var homeSpread = [3]world.Pt{
 	{},
 	{X: -28 * world.Sub, Y: -28 * world.Sub},
-	{X: 28 * world.Sub, Y: 28 * world.Sub},
+	{X: -28 * world.Sub, Y: 28 * world.Sub},
 }
 
 // homeFacing is the way a 社畜 faces when it spawns: toward the enemy
