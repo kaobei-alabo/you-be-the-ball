@@ -32,8 +32,9 @@ type Smoother struct {
 // it is drawn where it was last pictured, down, until CorpseSecs have
 // passed. That point was free, so the corpse is too.
 type corpse struct {
-	u  snap
-	at int64 // the tick of the first picture without it
+	u     snap
+	at    int64 // the tick of the first picture without it
+	leave bool  // a 社畜 gone to its meeting (去開會): it fades out standing
 }
 
 // shot is one kept picture: its tick and every unit in it, copied so
@@ -204,15 +205,25 @@ func (s *Smoother) bury(sh, old *shot) {
 		// does a fallen copier, whiteboard or clock: its solid box goes off
 		// the moment it falls, so a body still drawn there would be a solid
 		// thing 社畜 walk through (the effects show its fall, recFixedFall).
-		if u.kind != world.KindHero && u.kind != world.KindDecoy && !world.FixedKind(u.kind) && find(sh.units, u.id, i) < 0 {
-			u.down = true
-			s.dead = append(s.dead, corpse{u: u, at: int64(sh.tick)})
+		if u.kind == world.KindDecoy || world.FixedKind(u.kind) || find(sh.units, u.id, i) >= 0 {
+			continue
 		}
+		// A 社畜 stays pictured while dead, so one gone went to its
+		// meeting: it fades out where it stood (a free point) instead of
+		// popping out, unless it was lying dead already.
+		leave := u.kind == world.KindHero
+		if leave && u.down {
+			continue
+		}
+		u.down = true
+		s.dead = append(s.dead, corpse{u: u, at: int64(sh.tick), leave: leave})
 	}
 	keep := s.dead[:0]
 	for _, c := range s.dead {
-		life, _ := corpseLife(c.u.kind)
-		if float64(int64(sh.tick)-c.at) <= life && find(sh.units, c.u.id, 0) < 0 {
+		life, _ := c.life()
+		// The render clock runs behind the pictures: keep it until the
+		// clock is surely past its end, so it fades out whole.
+		if float64(int64(sh.tick)-c.at) <= life+corpseSlack && find(sh.units, c.u.id, 0) < 0 {
 			keep = append(keep, c)
 		}
 	}
@@ -273,10 +284,12 @@ func (s *Smoother) At(r float64, out []Unit) []Unit {
 	gapSnap := float64(b.tick-a.tick) > SnapGap.Seconds()*tps
 	for i, ub := range b.units {
 		j := find(a.units, ub.id, i)
-		out = append(out, s.unit(r, a, j, ub, u, gapSnap))
+		out = append(out, s.unit(r, a, b, j, ub, u, gapSnap))
 	}
 	for _, c := range s.dead {
-		out = append(out, s.corpseAt(r, c))
+		if u := s.corpseAt(r, c); u.Alpha > 0 {
+			out = append(out, u)
+		}
 	}
 	return out
 }
@@ -287,20 +300,33 @@ func (s *Smoother) At(r float64, out []Unit) []Unit {
 func (s *Smoother) corpseAt(r float64, c corpse) Unit {
 	x, y := picPt(c.u.x, c.u.y).PxF()
 	age := max(r-float64(c.at), 0) / tps
-	life, fade := corpseLife(c.u.kind)
+	life, fade := c.life()
 	alpha := min(max((life/tps-age)/(fade/tps), 0), 1)
 	yaw := float32(c.u.facing%8) * math.Pi / 4
 	if isCreatureKind(c.u.kind) {
 		yaw = SouthYaw // as it stood (creatureYaw)
 	}
-	return Unit{ID: c.u.id, Kind: c.u.kind, Team: c.u.team, X: x, Y: y,
+	u := Unit{ID: c.u.id, Kind: c.u.kind, Team: c.u.team, X: x, Y: y,
 		Yaw: yaw, Clip: clipDie, ClipT: float32(age), ClipSpeed: 1,
 		MaxHP: c.u.max, Status: c.u.status, Alpha: float32(alpha), Down: true}
+	if c.leave { // standing, no bar, no status looks
+		u.Char, u.Level, u.Clip, u.Status = kit.CharID(max(c.u.char, 0)), c.u.lvl, clipIdle, 0
+	}
+	return u
+}
+
+// life is how many ticks a corpse lies and how many of them it fades.
+func (c corpse) life() (life, fade float64) {
+	if c.leave {
+		n := math.Ceil(AwayFadeSecs * tps)
+		return n, n
+	}
+	return corpseLife(c.u.kind)
 }
 
 // unit is ub drawn at fraction u of the way from its record a.units[j]
 // (j < 0: not in a) to ub.
-func (s *Smoother) unit(r float64, a *shot, j int, ub snap, u float64, gapSnap bool) Unit {
+func (s *Smoother) unit(r float64, a, b *shot, j int, ub snap, u float64, gapSnap bool) Unit {
 	p := picPt(ub.x, ub.y)
 	moving := false
 	var pa world.Pt
@@ -308,7 +334,7 @@ func (s *Smoother) unit(r float64, a *shot, j int, ub snap, u float64, gapSnap b
 		ua := a.units[j]
 		pa = picPt(ua.x, ua.y)
 		moving = pa != p
-		far := math.Hypot(float64(ub.x-ua.x), float64(ub.y-ua.y)) > SnapJumpPx
+		far := math.Hypot(float64(ub.x-ua.x), float64(ub.y-ua.y)) > snapJump(b.tick-a.tick)
 		switch {
 		case ua.warp != ub.warp || far || gapSnap || world.FixedKind(ub.kind) || ub.kind == world.KindDecoy:
 			if u < 0.5 { // snap to the nearer picture in time; both are free
@@ -331,6 +357,19 @@ func (s *Smoother) unit(r float64, a *shot, j int, ub snap, u float64, gapSnap b
 		}
 	}
 	return out
+}
+
+// corpseSlack is how many ticks a corpse is kept past its life, for the
+// render clock's delay behind the newest picture.
+var corpseSlack = math.Ceil((RenderDelay + ClockJump).Seconds() * tps)
+
+// snapJump is how far a unit may move between two pictures gap ticks
+// apart and still be lerped: SnapJumpPx in one tick, and for every tick
+// more what the fastest move that is not a warp covers (a dash, a
+// knockback: MaxMovePxS). A guest that skipped pictures to catch up so
+// still draws a dash as a dash; only what no move can do snaps.
+func snapJump(gap uint32) float64 {
+	return SnapJumpPx + MaxMovePxS*float64(max(gap, 1)-1)/tps
 }
 
 // clipOf is the clip a unit plays at render clock r, and how far into it:

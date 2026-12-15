@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestBenchMisses: -bench is over budget (and exits non-zero) when any of
@@ -31,5 +32,18 @@ func TestBenchMisses(t *testing.T) {
 		if c.want == "" && got != "" || c.want != "" && !strings.Contains(got, c.want) {
 			t.Errorf("%s: misses %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+// TestLateCauses: a late frame is put down to each thing it held, and one
+// with none of them to none; frames in time are not counted.
+func TestLateCauses(t *testing.T) {
+	ms := time.Millisecond
+	ds := []time.Duration{8 * ms, 20 * ms, 25 * ms, 18 * ms, 30 * ms}
+	fs := []lateFrame{{gcs: 1}, {gcs: 1}, {update: 7 * ms, draw: 9 * ms}, {}, {passes: 2}}
+	got := causes(ds, fs)
+	want := lateCauses{N: 4, GC: 1, Update: 1, Draw: 1, Pass: 1, None: 1, WithPass: 1, Gap: 1, GapN: 3, UpdatesInLate: 1.75, DrawInLate: 2.25}
+	if got != want {
+		t.Errorf("causes %+v, want %+v", got, want)
 	}
 }

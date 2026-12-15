@@ -28,6 +28,7 @@ type HUD struct {
 	campBars  []nameBox         // … and the creatures' bars, which keep off the names and each other
 	bigBoxes  []image.Rectangle // the big map's labels this frame, which keep off each other
 	icons     []view.Icon
+	studio    *ebiten.Image // the studio picture for this frame's stage (SetStudio)
 	world     *world.World
 
 	names []string // players by seat, for the result card (SetSeats)

@@ -189,7 +189,7 @@ func TestLightsOutEndsInADraw(t *testing.T) {
 	}
 	want := `{"winner":"","reason":"draw","seconds":1200,"teams":["blue","red"],"seats":[` +
 		`{"seat":0,"char":2,"team":"blue","kills":0,"deaths":0,"assists":0,"damage":0,"building_damage":0,"healing":0,"xp":0,"level":1},` +
-		`{"seat":1,"char":4,"team":"red","kills":0,"deaths":0,"assists":0,"damage":0,"building_damage":0,"healing":0,"xp":0,"level":1}],"mvp":0}`
+		`{"seat":1,"char":4,"team":"red","kills":0,"deaths":0,"assists":0,"damage":0,"building_damage":0,"healing":0,"xp":0,"level":1}],"mvp":-1}` // nobody scored: 本月從缺
 	if string(b) != want {
 		t.Errorf("result\n%s\nwant\n%s", b, want)
 	}

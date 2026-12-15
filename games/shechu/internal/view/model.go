@@ -68,6 +68,7 @@ type Model struct {
 	endAt     float64 // tick of the first Ending picture, or -1
 	names     []string
 	portraits bool
+	short     bool    // your 社畜 has the short-handed bonus (shortAlert)
 	swingAt   float64 // tick your 社畜's latest swing was first pictured, or -1
 	ownAct    uint8
 	ownAnimT  uint8

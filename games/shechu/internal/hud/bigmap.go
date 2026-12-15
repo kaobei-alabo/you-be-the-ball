@@ -19,8 +19,9 @@ import (
 // map.md gives no time until a camp comes back, since its wait stretches
 // while a 社畜 stands in its area, so none is shown), the minions, every
 // 社畜 (allies square, enemies diamonds, as on the head bars), you with
-// 「你在這裡」, your view, and a legend of the lamp colours and the camp
-// states.
+// 「你在這裡」, your view, and a legend of the 社畜 marks and the camp
+// states. (The lanes are named on the map itself: the map draws every
+// street in one grey, so a legend of lamp colours named nothing on it.)
 
 // The big map's place (1x px): beside the kit card, inside the world view.
 var (
@@ -43,9 +44,6 @@ type bigLabel struct {
 var bigLabels = []bigLabel{
 	{StrLaneTop, 1500, 176}, {StrLaneMid, 1456, 720}, {StrLaneBot, 1060, 1264}, {StrMarket, 770, 330},
 }
-
-// The lamp heads' colours by lane (worldgen's lampHead), for the legend.
-var colLamp = [3]color.RGBA{{0xf4, 0xf6, 0xff, 0xff}, {0xd0, 0xa0, 0xff, 0xff}, {0xff, 0xb0, 0x50, 0xff}}
 
 // bigPt is map point (x, y) on the big map.
 func bigPt(x, y float64) (float64, float64) {
@@ -76,7 +74,7 @@ func (h *HUD) bigMap(l *ebiten.Image, f *view.Frame) {
 	bigView(sub, f.Mini.Frust)
 	you := bigUnits(sub, f, blink)
 	h.bigNames(l, f, you)
-	h.bigLegend(l)
+	h.bigLegend(l, f.HUD.Team)
 }
 
 // bigBuildings draws each building as on the minimap, twice the size.
@@ -262,9 +260,9 @@ func overlapsAny(r image.Rectangle, boxes []image.Rectangle) bool {
 	return false
 }
 
-// bigLegend is the row under the map: the lamp colour of each lane, then
-// the camp states.
-func (h *HUD) bigLegend(l *ebiten.Image) {
+// bigLegend is the row under the map: an ally's square and an enemy's
+// diamond in their team colours, then the camp states.
+func (h *HUD) bigLegend(l *ebiten.Image, team world.Team) {
 	face := ui.Font()
 	y := float64(bigLegendY)
 	x := float64(bigMapR.Min.X + 2)
@@ -273,12 +271,14 @@ func (h *HUD) bigLegend(l *ebiten.Image) {
 		h.text(l, s, x, y, w, ui.Style{Color: c})
 		x += w + 6
 	}
-	put(StrLegendLamp, ui.ColDim)
-	for i, name := range StrLanes {
-		rect(l, x, y+4, 7, 7, colLamp[i])
-		x += 10
-		put(name, ui.ColText)
-	}
+	rect(l, x, y+4, 7, 7, colFrame)
+	rect(l, x+1, y+5, 5, 5, colTeam[teamOf(team)])
+	x += 10
+	put(StrLegendAlly, ui.ColText)
+	diamond(l, x+4.5, y+8, 4.5, colFrame)
+	diamond(l, x+4.5, y+8, 3.2, colTeam[teamOf(enemyOf(team))])
+	x += 11
+	put(StrLegendEnemy, ui.ColText)
 	x += 8
 	campDot(l, x+3, y+8)
 	x += 9
@@ -290,4 +290,12 @@ func (h *HUD) bigLegend(l *ebiten.Image) {
 	vector.StrokeCircle(l, float32(x+3), float32(y+8), 3, 1, colFallenLight, true)
 	x += 9
 	put(StrCampGone, ui.ColText)
+}
+
+// enemyOf is the other team (blue before the teams are known).
+func enemyOf(t world.Team) world.Team {
+	if t == world.TeamBlue {
+		return world.TeamRed
+	}
+	return world.TeamBlue
 }

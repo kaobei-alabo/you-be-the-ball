@@ -77,6 +77,9 @@ func TestArrowsKeepOffTheBars(t *testing.T) {
 		image.Rect(miniX-1, miniY-1, miniX+miniW+1, miniY+miniH+1)}
 	for _, k := range []int{1, 2} {
 		for w := range 32 {
+			if testing.Short() && w%(4*k) != 0 {
+				continue // under -short every 45° at 1x and every 90° at 2x (the 1x layer scaled: TestHUDScalesPixelForPixel)
+			}
 			for _, d := range []float64{450, 900, 1600} {
 				f := view.SampleAround(2*math.Pi*float64(w)/32, d)
 				if len(f.HUD.Arrows) == 0 {
@@ -99,6 +102,9 @@ func TestArrowsKeepOffTheBars(t *testing.T) {
 					t.Errorf("k%d way %d: only %d pixels of arrows", k, w, drawn)
 				}
 				dst.Deallocate()
+				if h.layer != nil {
+					h.layer.Deallocate() // freed now, not at the end of the one frame every test runs in (plains)
+				}
 			}
 		}
 	}
@@ -109,8 +115,9 @@ func painted(img *image.RGBA, r image.Rectangle, k int) int {
 	r = image.Rect(r.Min.X*k, r.Min.Y*k, r.Max.X*k, r.Max.Y*k).Intersect(img.Bounds())
 	n := 0
 	for y := r.Min.Y; y < r.Max.Y; y++ {
-		for x := r.Min.X; x < r.Max.X; x++ {
-			if img.RGBAAt(x, y).A != 0 {
+		row := img.Pix[img.PixOffset(r.Min.X, y):img.PixOffset(r.Max.X, y)] // the bytes straight: RGBAAt was most of the time
+		for o := 3; o < len(row); o += 4 {
+			if row[o] != 0 {
 				n++
 			}
 		}

@@ -48,6 +48,7 @@ func (a *app) Update() error {
 			a.err = fmt.Errorf("seat %d: %w", d.seat, err)
 		}
 	}
+	a.dropStep()
 	a.check()
 	return nil
 }
@@ -147,6 +148,10 @@ func (a *app) check() {
 		a.stop(0, msg)
 	}
 	if a.bench != nil {
+		if v := a.view(); v != nil && a.o.detail > 0 && v.Detail() != a.o.detail {
+			v.SetDetail(a.o.detail) // the screen's automatic fall to k = 1: -bench measures the size asked for
+			a.bench.fell++
+		}
 		if v := a.view(); v != nil && v.Ready() {
 			if done := a.bench.step(v); done {
 				a.exit = a.bench.report()
@@ -183,17 +188,31 @@ func (a *app) ticks() int {
 }
 
 // Draw draws the window's Scene into a canvas (so it can be saved), puts
-// it on the screen and takes the screenshots that are due.
+// it on the screen and takes the screenshots that are due. Without -shots
+// nothing is saved, so the Scene draws straight on the screen, as in the
+// app: the canvas cost two more full-screen passes a frame, which -bench
+// counted against the game.
 func (a *app) Draw(dst *ebiten.Image) {
 	b := dst.Bounds()
-	if a.canvas == nil || a.canvas.Bounds() != b {
+	switch {
+	case a.o.shots == "":
+		a.canvas = dst // the screen is cleared every frame by Ebitengine
+	case a.canvas == nil || a.canvas.Bounds() != b:
 		a.canvas = ebiten.NewImage(b.Dx(), b.Dy())
 	}
-	a.canvas.Clear()
-	if a.scene != nil {
-		a.scene.Draw(a.canvas)
+	if a.canvas != dst {
+		a.canvas.Clear()
 	}
-	dst.DrawImage(a.canvas, nil)
+	if a.scene != nil {
+		t0 := time.Now()
+		a.scene.Draw(a.canvas)
+		if a.bench != nil {
+			a.bench.drawn(time.Since(t0))
+		}
+	}
+	if a.canvas != dst {
+		dst.DrawImage(a.canvas, nil)
+	}
 	if a.bench != nil {
 		a.bench.frame()
 	}

@@ -113,7 +113,8 @@ type Hero struct {
 	Regen   int32
 	Away    bool
 	Meeting bool
-	AwayFor int32
+	AwayFor int32    // ticks away (fight, countdown, ending), for the forfeit and the short-handed bonus
+	Short   int8     // teammates counted missing (ShortAfter): the bonus now in MaxHP and in every hit it deals
 	Touched [6]int32 // by seat: the clock until which that seat's damage makes an assist on this 社畜
 	Helped  [6]int32 // by seat: the clock until which that seat's healing of this 社畜 makes an assist
 	Hurt    int32    // the clock until which 趕打卡 is off (it was hurt)
@@ -414,6 +415,7 @@ type State struct {
 	noWaves   bool              // tests only: no wave leaves (scripted scenes place their own minions)
 	noCamps   bool              // tests only: no camp appears (scripted scenes far from them, whose numbers a creature would change)
 	noRegen   bool              // tests only: no 社畜 regenerates (scenes that count one rule's health exactly)
+	noShort   bool              // tests only (the balance bench): no short-handed bonus, to compare with it
 }
 
 // death is a unit that reached 0 HP this tick and the unit that did it.

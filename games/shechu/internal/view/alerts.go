@@ -3,6 +3,7 @@ package view
 import (
 	"fmt"
 
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/rules"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
 )
@@ -43,6 +44,10 @@ const (
 	StrAlertHitFmt     = "%s %s 遭攻擊"
 	StrAlertHQHitFmt   = "%s 遭攻擊"
 	StrAlertLevelFmt   = "升到 %d 級"
+	StrAlertMeetFmt    = "%s 斷線，去開會了"
+	StrAlertBackFmt    = "%s 開完會回來了"
+	StrAlertShortOn    = "隊友缺席：你的血量與傷害提高了"
+	StrAlertShortOff   = "隊友回來了：血量與傷害回到平常"
 )
 
 // laneNames and tierNames name a building for its alert (map.md section 3).
@@ -84,7 +89,50 @@ func (m *Model) announce(e rules.Event, t float64) {
 		if uint16(e.A) == heroID(int(m.me)) {
 			m.sayAs(fmt.Sprintf(StrAlertLevelFmt, e.N), AlertLevel, -1, t)
 		}
+	case rules.EvMeeting, rules.EvBack:
+		m.awayAlert(e, t)
 	}
+}
+
+// awayAlert says that another player dropped (their 社畜 is hidden in its
+// meeting, so without the line nobody would know why it vanished) or came
+// back; your own drop is not said, as you are not watching then.
+func (m *Model) awayAlert(e rules.Event, t float64) {
+	seat := int(e.A) - int(heroID(0))
+	if seat < 0 || seat == int(m.me) || seat >= len(m.names) || m.names[seat] == "" {
+		return
+	}
+	f := StrAlertMeetFmt
+	if e.K == rules.EvBack {
+		f = StrAlertBackFmt
+	}
+	m.sayAs(fmt.Sprintf(f, m.names[seat]), AlertLine, -1, t)
+}
+
+// shortAlert says when your 社畜 gets the short-handed bonus (a teammate
+// away over 10 s: more health and damage) and when it ends; without the
+// line a player sees the health bar jump and takes it for a bug. The
+// picture has no bonus field: the most health above the level's own
+// (ShortSeen over it) is the bonus.
+func (m *Model) shortAlert(p *rules.Picture, t float64) {
+	me := int(m.me)
+	if me < 0 || me >= len(p.Heroes) || p.Phase != rules.PhaseFight {
+		return
+	}
+	h := p.Heroes[me]
+	if h.Char < 0 || int(h.Char) >= kit.NChars {
+		return
+	}
+	short := float64(h.MaxHP) > kit.Get(kit.CharID(h.Char)).HPAt(int(h.Lvl))*ShortSeen
+	if short == m.short {
+		return
+	}
+	m.short = short
+	s := StrAlertShortOff
+	if short {
+		s = StrAlertShortOn
+	}
+	m.sayAs(s, AlertLine, -1, t)
 }
 
 // sayAs adds an alert line at render clock t and remembers what it is

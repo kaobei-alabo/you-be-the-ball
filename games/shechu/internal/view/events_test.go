@@ -308,3 +308,65 @@ func TestTheChairmanShoutsOnce(t *testing.T) {
 		t.Fatalf("%d shouts, want 1", n)
 	}
 }
+
+// TestADropIsSaid: another player's 社畜 going 去開會 (hidden, so it would
+// just vanish) and coming back each say a line with the player's name;
+// your own does not.
+func TestADropIsSaid(t *testing.T) {
+	cases := []struct {
+		name string
+		e    rules.Event
+		want string
+	}{
+		{"a teammate drops", rules.Event{K: rules.EvMeeting, A: 2}, "小美 斷線，去開會了"},
+		{"it comes back", rules.Event{K: rules.EvBack, A: 2}, "小美 開完會回來了"},
+		{"you drop", rules.Event{K: rules.EvMeeting, A: 1}, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			m := testModel()
+			m.SetSeats([]string{"我", "小美"})
+			m.announce(c.e, 10)
+			got := ""
+			if len(m.notices) > 0 {
+				got = m.notices[len(m.notices)-1].text
+			}
+			if got != c.want {
+				t.Errorf("line %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+// TestTheBonusIsSaid: when your 社畜's most health rises over its level's
+// own (a teammate away: the short-handed bonus), one line says why, and
+// one more when it goes; a level-up's growth says nothing.
+func TestTheBonusIsSaid(t *testing.T) {
+	m := testModel()
+	base := kit.Get(kit.CharSales).HPAt(1)
+	pics := []struct {
+		maxHP float64
+		lvl   uint8
+		want  string
+	}{
+		{base, 1, ""},
+		{base * 1.15, 1, StrAlertShortOn},
+		{base * 1.15, 1, ""},
+		{kit.Get(kit.CharSales).HPAt(2) * 1.15, 2, ""},
+		{kit.Get(kit.CharSales).HPAt(2), 2, StrAlertShortOff},
+		{kit.Get(kit.CharSales).HPAt(3), 3, ""},
+	}
+	for i, c := range pics {
+		n := len(m.notices)
+		p := rules.Picture{Tick: uint32(i + 1), Phase: rules.PhaseFight, Heroes: []rules.HeroPic{
+			{Char: int8(kit.CharSales), HP: int16(c.maxHP), MaxHP: int16(c.maxHP), Lvl: c.lvl}, {Char: int8(kit.CharService)}}}
+		m.pushMatch(&p)
+		got := ""
+		if len(m.notices) > n {
+			got = m.notices[len(m.notices)-1].text
+		}
+		if got != c.want {
+			t.Errorf("picture %d: line %q, want %q", i, got, c.want)
+		}
+	}
+}

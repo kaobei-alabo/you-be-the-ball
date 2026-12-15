@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -61,22 +62,48 @@ func teamfight() func(m game.RealtimeMatch[rules.Picture, rules.Input, rules.Eve
 // the host keeps a squad of blue 派遣人員 at red's 中路 營業所 (spawned
 // through phys, on the lane, a little west of it), so it is hit all the
 // time, fires back, and its locked 分公司 stands just behind it.
-func siege(x, y float64) func(m game.RealtimeMatch[rules.Picture, rules.Input, rules.Event], p *rules.Picture) {
+//
+// With drain (-scene hq) red's 總公司, once open, also loses hqDrain of its
+// health every 3 s down to 1, so the squad finishes it within a couple of
+// minutes and the match ends by its fall: the squad alone dies to its fire
+// before then. Only the health is touched, never a position.
+func siege(x, y float64, drain bool) func(m game.RealtimeMatch[rules.Picture, rules.Input, rules.Event], p *rules.Picture) {
 	n := 0
 	var squad []uint16 // the ids the scene added
 	return func(m game.RealtimeMatch[rules.Picture, rules.Input, rules.Event], p *rules.Picture) {
 		s := rules.StateOf(m)
-		if s == nil || p.Phase != rules.PhaseFight || p.Tick%180 != 0 {
+		every, size, kind := 180, siegeSquad, world.KindDispatch
+		if drain {
+			// the 總公司 fires on it: kept fuller, and 工讀生, whose reach
+			// gets at its box from the plaza
+			every, size, kind = 60, hqSquad, world.KindTemp
+		}
+		if s == nil || p.Phase != rules.PhaseFight || p.Tick%uint32(every) != 0 {
 			return
 		}
+		if drain {
+			hq := world.HQ(world.TeamRed)
+			if b := &s.Bldg[hq]; !b.Locked && !b.Fallen {
+				b.HP = max(1, b.HP-b.MaxHP*hqDrain*float64(every)/180)
+				for j := range s.Minions { // squad minions added off the lane stand idle: strike for them
+					if m := &s.Minions[j]; slices.Contains(squad, uint16(m.ID)) {
+						s.MinionStrike(j, bldgUnit(m.ID, hq))
+					}
+				}
+			}
+		}
 		squad = living(p, squad)
-		for len(squad) < siegeSquad {
+		for len(squad) < size {
 			n++
-			id := s.AddMinion(world.TeamBlue, world.LaneMid, world.KindDispatch, world.PX(x-float64(n%3)*20, y+float64(n%4)*14))
+			id := s.AddMinion(world.TeamBlue, world.LaneMid, kind, world.PX(x-float64(n%3)*20, y+float64(n%4)*14))
 			squad = append(squad, uint16(id))
 		}
 	}
 }
+
+// bldgUnit is building i's unit id (sim's 16 + i, architecture 2.6) in
+// like's type, which devplay may not name (it does not import sim).
+func bldgUnit[T ~uint16](like T, i int) T { return T(16 + i) }
 
 // living is the ids of ids still pictured.
 func living(p *rules.Picture, ids []uint16) []uint16 {
@@ -99,6 +126,8 @@ const (
 	siegeX, siegeY = 1560.0, 580.0
 	hqX, hqY       = 2290.0, 280.0
 	siegeSquad     = 6
+	hqDrain        = 0.05 // of its health every 3 s
+	hqSquad        = 10
 )
 
 // sceneDefaults are the flags a scene implies: teamfight, every seat
@@ -152,7 +181,7 @@ func sceneDefaults(o *opts) {
 			o.start = time.Minute
 		}
 	case "siege", "hq":
-		o.skipPick = true
+		o.skipPick = o.pickWait == 0 // with -pick-wait the picks are made on the pick screen
 		o.drive = "push"
 		if o.self == "keys" {
 			o.self = "push"

@@ -114,6 +114,7 @@ func (e *hashEnc) hero(h *Hero) {
 	e.bool(h.Away)
 	e.bool(h.Meeting)
 	e.i32(h.AwayFor)
+	e.u8(uint8(h.Short))
 }
 
 // core writes what every unit has.

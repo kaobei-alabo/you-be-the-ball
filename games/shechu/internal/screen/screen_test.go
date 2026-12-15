@@ -167,6 +167,70 @@ func TestInputKeys(t *testing.T) {
 	}
 }
 
+// TestPortraitsDropIn: on the pick screen the portraits are baked a slice
+// a Draw once the world is uploaded, at most scene3d.StudioJobs a Draw on
+// every machine (this test runs before any other bakes them: the
+// studio is the run's), and then reach the HUD and the pick model; the hovered
+// 社畜 turns in the studio. With SHECHU_BUDGET=1 a Draw that baked stays
+// within the uploading Draw's budget and the portraits are there within
+// the load budget (1.5 s, architecture 6.6) of the world being ready.
+func TestPortraitsDropIn(t *testing.T) {
+	v, _ := New(twoSeats(), NewResources())
+	defer v.Close()
+	r := gametest.NewRealtime[rules.Picture, rules.Input, rules.Event](t, rules.New(), twoSeats().Setup)
+	r.Step(nil)
+	v.Update(r.State, nil)
+	dst := ebiten.NewImage(ui.ScreenW, ui.ScreenH)
+	var readyAt time.Time
+	slowest, draws := time.Duration(0), 0
+	for end := time.Now().Add(2 * time.Minute); !v.portraits; {
+		if time.Now().After(end) {
+			t.Fatal("no portraits in 2 minutes")
+		}
+		if r.State.Phase != rules.PhasePick {
+			t.Fatalf("the pick ended before the portraits came (phase %d)", r.State.Phase)
+		}
+		before := scene3d.TheStudio().Work().Jobs
+		t0 := time.Now()
+		v.Draw(dst)
+		if d := time.Since(t0); scene3d.TheStudio().Work().Jobs > before {
+			slowest, draws = max(slowest, d), draws+1
+		}
+		if v.ready && readyAt.IsZero() {
+			readyAt = time.Now()
+		}
+		if !v.ready {
+			time.Sleep(2 * time.Millisecond)
+		}
+	}
+	took := time.Since(readyAt)
+	w := scene3d.TheStudio().Work()
+	t.Logf("portraits %v after the world was ready, over %d Draws that did studio work (slowest %v); studio %+v", took, draws, slowest, w)
+	if w.Most > scene3d.StudioJobs {
+		t.Errorf("a Draw did %d studio jobs", w.Most)
+	}
+	if f := v.frame(v.now()); f.Pick == nil || !f.Pick.Portrait {
+		t.Error("the pick model does not know the portraits are ready")
+	}
+	for range 3 { // hover a 社畜: the studio turns it
+		r.Step(map[game.SeatID]rules.Input{0: {Right: true}})
+		v.Update(r.State, nil)
+	}
+	f := v.frame(v.now())
+	if st, sr := hud.StageOf(f); st != hud.StagePick || v.studioShot(st, sr, f, 1, v.now()) == nil {
+		t.Error("the pick screen has no turntable once the models are loaded")
+	}
+	if !budgets() || raceOn {
+		return
+	}
+	if slowest > 2*scene3d.UploadBudget+6*time.Millisecond {
+		t.Errorf("a Draw with studio work took %v", slowest)
+	}
+	if took > 1500*time.Millisecond {
+		t.Errorf("the portraits took %v after the world, over the 1.5 s load budget", took)
+	}
+}
+
 // TestDrawPhases (M2's part of TestDrawEveryPhase): a real match is drawn
 // at both sizes through every phase: the pick screen while the seats pick
 // (before and after the 3D world is ready), the line-up, the 3-2-1, the
@@ -182,6 +246,7 @@ func TestDrawPhases(t *testing.T) {
 		ds := map[game.SeatID]devdrive.Driver{0: devdrive.Picker(kit.CharSales), 1: devdrive.Picker(kit.CharEngineer)}
 		dst := ebiten.NewImage(ui.ScreenW*k, ui.ScreenH*k)
 		seen := map[string]bool{}
+		cardTicks := 0
 		var p *rules.Picture
 		end := time.Now().Add(3 * time.Minute)
 		for tick := 0; tick < 60*30; tick++ {
@@ -191,15 +256,24 @@ func TestDrawPhases(t *testing.T) {
 			if time.Now().After(end) {
 				t.Fatalf("k=%d: the match was not drawn to its end in 3 minutes (tick %d)", k, tick)
 			}
-			evs := r.Step(devdrive.Inputs(ds, p))
+			in := devdrive.Inputs(ds, p)
+			if p != nil && p.Phase == rules.PhaseEnding { // everyone mashing Space: the card still holds
+				in = map[game.SeatID]rules.Input{0: {Attack: true}, 1: {Attack: true}}
+			}
+			evs := r.Step(in)
 			pic := r.State
 			p = &pic
 			v.Update(pic, evs)
 			if pic.Phase >= rules.PhaseLineup {
 				waitReady(t, v, dst, end) // from the line-up on, the 3D world must be there
 			}
-			v.Draw(dst)
 			name := phaseShot(&pic)
+			if drawTick(tick) || (name != "" && !seen[name]) {
+				v.Draw(dst)
+			}
+			if f := v.frame(v.now()); f.End != nil && f.End.T >= 4 && f.End.Card != nil {
+				cardTicks++
+			}
 			if seen[name] || name == "" {
 				continue
 			}
@@ -212,7 +286,10 @@ func TestDrawPhases(t *testing.T) {
 				t.Skip("Tetra3D draws nothing on this display (CI): the picture tests are a local check")
 			}
 		}
-		t.Logf("k=%d: %d Draws while waiting for the 3D world", k, waitDraws)
+		t.Logf("k=%d: %d Draws while waiting for the 3D world; the card showed %d ticks", k, waitDraws, cardTicks)
+		if cardTicks < 5*60 {
+			t.Errorf("k=%d: the result card showed only %d ticks with Space held: it must hold its 6 s", k, cardTicks)
+		}
 		for _, name := range []string{"pick", "lineup", "countdown", "fight", "ending-glide", "ending-card"} {
 			if !seen[name] {
 				t.Errorf("k=%d: %s never drawn", k, name)
@@ -221,6 +298,15 @@ func TestDrawPhases(t *testing.T) {
 		v.Close()
 	}
 }
+
+// drawTick is whether TestDrawPhases draws at tick: every tick, but under
+// -short only every shortDrawEvery-th (and wherever a phase is first
+// checked). Each Draw of the 3D world costs CI's software OpenGL about
+// 0.1 s at 1536x864, and the match runs about 1,500 ticks a size; the
+// pictures between two checked moments are the same kind of picture.
+func drawTick(tick int) bool { return !testing.Short() || tick%shortDrawEvery == 0 }
+
+const shortDrawEvery = 15
 
 // phaseShot names the moments of a match TestDrawPhases checks once each.
 func phaseShot(p *rules.Picture) string {

@@ -53,8 +53,11 @@ const (
 	StrColPlayer     = "玩家"
 	StrColChar       = "社畜"
 	StrColKills      = "擊殺"
+	StrColAssists    = "助攻"
 	StrColDeaths     = "陣亡"
 	StrColLevel      = "等級"
+	StrNoMVP         = "本月從缺"
+	StrMVPLineFmt    = "擊殺 %d．助攻 %d"
 
 	// The pick screen.
 	StrPickTitle   = "選一位社畜"
@@ -66,7 +69,15 @@ const (
 	StrHoverFmt    = "看 %s"
 	StrHintMove    = "移動"
 	StrHintLock    = "確定"
-	StrPickInfoFmt = "%s．%s．%s　血量 %d　攻擊 %d　射程 %d　移速 %d"
+	StrPickedMine  = "已選"
+	StrPickInfoFmt = "血量 %d　攻擊 %d　射程 %d　移速 %d"
+	StrSideCDFmt   = "%d 秒"
+	StrPickHover   = "用方向鍵看看每位社畜"
+	StrLineupTitle = "今日出勤"
+	StrVersus      = "VS"
+	StrLineupHint  = "人都到齊了，準備開工"
+	StrCountHint   = "看清楚你在地圖的哪裡"
+	StrCountKeys   = "方向鍵移動　空白鍵普攻　J K L 放技能"
 )
 
 // The ability slots, the status row and the kit card (M3).
@@ -102,21 +113,19 @@ var slotShort = map[string]string{
 
 // The orientation cues and the big map (M5, map.md section 10).
 const (
-	StrDistFmt    = "%dm"  // an enemy arrow's distance (1 unit, 32 px, is a metre)
-	StrFlag       = "查"    // 稽核's 列管 on an arrow
-	StrMapTitle   = "爆肝特區" // the big map's title
-	StrLegendLamp = "路燈"
-	StrCampUp     = "野怪"
-	StrCampFight  = "交戰中"
-	StrCampGone   = "清空"
-	StrLaneTop    = "上路 責任制路"
-	StrLaneMid    = "中路 爆肝大道"
-	StrLaneBot    = "下路 共體時艱路"
-	StrMarket     = "宵夜街"
+	StrDistFmt     = "%dm"  // an enemy arrow's distance (1 unit, 32 px, is a metre)
+	StrFlag        = "查"    // 稽核's 列管 on an arrow
+	StrMapTitle    = "爆肝特區" // the big map's title
+	StrLegendAlly  = "隊友"
+	StrLegendEnemy = "對手"
+	StrCampUp      = "野怪"
+	StrCampFight   = "交戰中"
+	StrCampGone    = "清空"
+	StrLaneTop     = "上路 責任制路"
+	StrLaneMid     = "中路 爆肝大道"
+	StrLaneBot     = "下路 共體時艱路"
+	StrMarket      = "宵夜街"
 )
-
-// StrLanes is the three lanes by world lane index, for the lamp legend.
-var StrLanes = [...]string{"上路", "中路", "下路"}
 
 // StrCampShort are the camps' short names on the big map (world.CampKind
 // order).

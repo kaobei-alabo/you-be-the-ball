@@ -154,8 +154,8 @@ func TestSnapRules(t *testing.T) {
 		{"warp", hp(100, 100, 0), hp(110, 100, 1), 1, false},
 		{"jump", hp(100, 100, 0), hp(165, 100, 0), 1, false},
 		{"just under the jump", hp(100, 100, 0), hp(164, 100, 0), 1, true},
-		{"gap of 3 ticks lerps", hp(100, 100, 0), hp(106, 100, 0), 3, true},
-		{"gap of 4 ticks snaps", hp(100, 100, 0), hp(108, 100, 0), 4, false},
+		{"gap of 9 ticks lerps", hp(100, 100, 0), hp(118, 100, 0), 9, true},
+		{"gap of 10 ticks snaps", hp(100, 100, 0), hp(120, 100, 0), 10, false},
 	}
 	for _, c := range tests {
 		t.Run(c.name, func(t *testing.T) {

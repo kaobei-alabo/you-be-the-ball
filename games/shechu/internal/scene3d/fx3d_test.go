@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -20,12 +21,54 @@ import (
 )
 
 // renderFx is one 3D pass of f with every effect piece placed, decals
-// included, whether or not render places them itself.
-func renderFx(r *Renderer, f *view.Frame) {
-	r.render(f)
-	r.shots.placeFrame(f, r.mask == MaskIDs)
-	r.cam.ClearWithColor(r.clear())
-	r.cam.RenderScene(r.g.scene)
+// included. render places them all itself (placeFrame) since M3; this
+// drew the scene a second time, an identical picture that cost CI's
+// software OpenGL half of every effect test.
+func renderFx(r *Renderer, f *view.Frame) { r.render(f) }
+
+// fxSizes is the picture sizes the effect pictures of case i are drawn
+// at: both, but under -short one, in turn (every case is drawn, and each
+// size over half of them).
+func fxSizes(i int) []int {
+	if testing.Short() {
+		return []int{1 + i%2}
+	}
+	return []int{1, 2}
+}
+
+// plainCache keeps the effect tests' pictures without the effects, by the
+// frame they drew and the size: an ability's stages often stand the same
+// units in the same place, and a picture drawn once need not be drawn again.
+type plainCache map[string]*image.RGBA
+
+// frameKey is everything frame f holds, as text, at size k: what its
+// pointers point at rather than where, so two frames alike share a key.
+func frameKey(k int, f view.Frame) string {
+	deref := func(p any) string {
+		if v := reflect.ValueOf(p); !v.IsNil() {
+			return fmt.Sprintf("%+v", v.Elem().Interface())
+		}
+		return "nil"
+	}
+	plate, pick, end := deref(f.Plate), deref(f.Pick), deref(f.End)
+	f.Plate, f.Pick, f.End = nil, nil, nil
+	return fmt.Sprintf("%d %+v %s %s %s", k, f, plate, pick, end)
+}
+
+// before is f drawn without its effects at size k, from the cache when the
+// same picture was drawn already.
+func (c plainCache) before(r *Renderer, f *view.Frame, k int) *image.RGBA {
+	r.SetDetail(k)
+	plain := *f
+	plain.Zones, plain.Shots = nil, nil
+	key := frameKey(k, plain)
+	if img := c[key]; img != nil {
+		return img
+	}
+	renderFx(r, &plain)
+	img := fxGrab(r.cam.ColorTexture())
+	c[key] = img
+	return img
 }
 
 // TestFxPoseIsApply: a piece drawn in a pose lands where view's Apply
@@ -127,21 +170,19 @@ func TestEveryFxDraws(t *testing.T) {
 	defer r.SetDetail(1)
 	dir := os.Getenv("SHECHU_FX_DIR")
 	h := hud.New(nil)
+	plains, n := plainCache{}, 0
 	for c := range kit.CharID(kit.NChars) {
 		for slot := range 3 {
 			stages, at := view.SampleStages(c, slot)
 			for i, st := range stages {
-				for _, k := range []int{1, 2} {
+				n++
+				for _, k := range fxSizes(n) {
 					name := fmt.Sprintf("%02d-%s-%d-k%d", view.AbilityID(c, slot), kit.Get(c).Key, slot+1, k)
 					if st != view.CastGo {
 						name += fmt.Sprintf("-stage%d", st)
 					}
 					f := view.SampleCast(c, slot, st, at[i])
-					r.SetDetail(k)
-					plain := *f
-					plain.Zones, plain.Shots = nil, nil
-					renderFx(r, &plain)
-					before := fxGrab(r.cam.ColorTexture())
+					before := plains.before(r, f, k)
 					renderFx(r, f)
 					after := fxGrab(r.cam.ColorTexture())
 					if n := differ(before, after); n < 40*k*k {

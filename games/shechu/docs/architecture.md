@@ -157,6 +157,7 @@ package's direct imports must be a subset of its allowed list. Anything not list
 | worldgen | world (+ golang.org/x/image for sign text) |
 | models | world, kit (+ qmuntal/gltf) |
 | devdrive | framework/game, rules, world, kit |
+| bot | framework/game, rules, sim, world, kit (computer players, after v1; pure, imported by nothing yet) |
 | proof | framework/game, framework/gametest, framework/realtime, rules, sim, phys, world, kit, devdrive |
 | scene3d | worldgen, models, view, world, kit, shell/ui (+ tetra3d, ebiten) |
 | hud | view, rules, kit, world, shell/ui (+ ebiten) |
@@ -517,6 +518,10 @@ type Alert int16    // AlertTrainSoon (14:00), AlertLastTrain (15:00), AlertLigh
 type SK uint8       // status kinds SKStun … SKMeeting (4.6); M2 runs SKSlow and SKDoT
 ```
 
+Since M6 (away.go, endrules.go): 去開會 ends the seat's decoy and zones as well as what a death
+ends, the short-handed bonus (`ShortBonus`, `ShortAfter`, `Hero.Short`) and the forfeit
+(`ForfeitAfter`) are in; all of it is in 4.13. Version 1 (`rules.Info.Version` "1").
+
 Since M5 (the camps; camp.go, creature.go): the 16 creatures live in `State.Creatures` (ids 32-47:
 the copiers 32-33 and the clocks 34-35 first, so a screen with room for only `phys.MaxDynamic`
 solid boxes takes the host's, then the mugs 36-41 and the meetings 42-47, whiteboard first;
@@ -657,7 +662,7 @@ Files: info.go, options.go, teams.go, input.go, picture.go, pack.go, event.go, m
 result.go (+ net_test.go, size_test.go).
 
 ```go
-var Info = game.Info{ID: "shechu", Name: "社畜亂打", Version: "0.6", MinPlayers: 2, MaxPlayers: 6,
+var Info = game.Info{ID: "shechu", Name: "社畜亂打", Version: "1", MinPlayers: 2, MaxPlayers: 6,
 	PlayerStep: 2, Bots: false, Mode: game.Realtime, Options: options()} // 分隊, 選角時間, 節奏
 
 type Input struct{ Up, Down, Left, Right, Attack, Ab1, Ab2, Ab3 bool } // held only; comparable
@@ -767,6 +772,11 @@ func NewPredictor(w *world.World) *Predictor                    // its own phys.
 func (p *Predictor) Push(h rules.HeroPic, tick uint32, dyn []world.Box, now time.Duration)
 func (p *Predictor) At(held Dir8, now time.Duration) (x, y float64)
 func (p *Predictor) Ready() bool                                // a picture has been pushed
+func (p *Predictor) Lag() float64                               // M6: the measured key-to-picture delay, ticks
+type Quality struct{ /* … */ }                                  // M6: the k = 2 → 1 fall (6.2)
+func (q *Quality) Draw(now time.Duration, detail int) bool      // true once a run: fall now, say StrQualityFell
+func (q *Quality) Fell() bool
+func (q *Quality) NewClock()                                    // a new match's screen: its times start at 0
 type RenderClock struct{ /* … */ }
 func (c *RenderClock) Observe(tick uint32, now time.Duration)
 func (c *RenderClock) Advance(dt float64) float64              // dt = time since the last Advance
@@ -787,7 +797,7 @@ type HUDModel struct {
 	Arrows []Arrow; Map bool /*M5: the edge arrows; X held: the big map*/
 }
 type BldShow struct{ State uint8 /*BldIntact BldHurt BldLow BldRuin*/; HP float32; Locked, Dark, Hit bool; Top float64 /*units, 0 = tier default*/; Fall float32 /*M3: s into a fallen 總公司's collapse, 0 none*/ }
-type PickModel struct{ Seats []PickSeat; Me int; Left float64; Solo, Portrait bool }
+type PickModel struct{ Seats []PickSeat; Me int; Left float64; Solo, Portrait, Lineup bool /*M7: the Lineup screen*/ }
 type PickSeat struct{ Name string; Team world.Team; Cursor int8; Locked bool; Char int8 }
 type EndModel struct{ T float64; Reason, Loser uint8; Card *ResultCard } // card from EndGlideSecs (4 s)
 type ResultCard struct{ Winner world.Team; Reason uint8; Seconds int; Rows []ResultRow; MVP, Me int }
@@ -1184,8 +1194,16 @@ func (r *Renderer) SetDetail(k int)
 func (r *Renderer) Render(f *view.Frame, now time.Duration) // the 3D pass, at most 60 a second (MinRenderGap)
 func (r *Renderer) Image() *ebiten.Image
 func (r *Renderer) Project(x, y, hUnits float64) (sx, sy float64, ok bool) // on Image(), in pixels
-func (r *Renderer) Studio() *Studio     // pick, line-up, MVP close-ups
-func (r *Renderer) Portraits() map[kit.CharID]*ebiten.Image
+func (r *Renderer) Studio() *Studio     // pick, line-up, MVP close-ups: TheStudio()
+func (r *Renderer) Portraits() map[kit.CharID]*ebiten.Image // TheStudio().Portraits()
+// M7 (studio.go, studioshots.go, studioconfig.go): the studio is the run's, made before any Renderer
+func TheStudio() *Studio
+func (s *Studio) Prepare(p *Pending) (done bool) // once p is Ready: one goroutine builds the 42 LODClose models; each call loads one or bakes one portrait (StudioJobs 1)
+func (s *Studio) Done() bool; func (s *Studio) Err() error; func (s *Studio) Work() StudioWork
+func (s *Studio) Portraits() map[kit.CharID]*ebiten.Image // PortraitPx 56, nil until all 14 are baked
+func (s *Studio) Pick(p *view.PickModel, t float64, w, h int) *ebiten.Image   // the hovered 社畜 turning
+func (s *Studio) Lineup(p *view.PickModel, t float64, w, h int) *ebiten.Image // both teams, seat order left to right
+func (s *Studio) MVP(c *view.ResultCard, t float64, w, h int) *ebiten.Image   // 本月最佳員工, waist up, win clip
 func (r *Renderer) SetMask(m MaskMode)  // MaskOff, MaskIDs: ID colours, for picture tests and cmd/shechu3d
 func (r *Renderer) SetTopDown(on bool, x, y float64) // the picture test's orthographic camera over (x, y) px, MaskTilePx square
 func (r *Renderer) ModelNames() []string
@@ -1299,12 +1317,21 @@ func (h *HUD) DrawResult(dst *ebiten.Image, r rules.Result, k int)            //
 func (h *HUD) DrawLoading(dst *ebiten.Image, stage int, done float64, k int)  // the 載入中 card: 0 generating, 1 uploading
 func (h *HUD) DrawLoadFailed(dst *ebiten.Image, k int)
 func (h *HUD) DrawNoResult(dst *ebiten.Image, k int)
+func StageOf(f *view.Frame) (Stage, image.Rectangle)          // M7: StagePick, StageLineup, StageMVP or StageNone, 1x rect
+func (h *HUD) SetStudio(img *ebiten.Image)                      // that stage's studio picture at k, drawn straight on dst
+func (h *HUD) DrawNotice(dst *ebiten.Image, s string, alpha float64, k int) // the fall's 「畫面太吃力…」
 func (h *HUD) DrawWalls(dst *ebiten.Image, cam view.CameraPose, p Projector, k int) // SHECHU_DEBUG=walls: Walk-mask edges in red
 func (h *HUD) DrawFeet(dst *ebiten.Image, f *view.Frame, p Projector, k int)        // SHECHU_DEBUG=feet
 
 // audio
-func New(ctx *audio.Context) *Player
-func (p *Player) Play(c view.Cue, gain float64)
+func New(ctx *audio.Context) *Player            // returns at once; the sounds render once per run in the background (nil ctx: silent)
+func (p *Player) Play(c view.Cue, gain float64) // dropped: unknown, repeat < RepeatGap, or weaker than all MaxVoices playing
+func (p *Player) Stop()                         // every voice now (Ending, Close); the player stays usable
+func Gain(c view.Cue, fx, fy float64) float64   // 6.8's fall-off from the focus (your 社畜)
+func Ready() bool; func Names() []string; func Known(name string) bool
+// cue names are audio's constants (HitMelee … CreatureDie): one per ability family plus signatures.
+// screen/sound.go picks the cues from rules events and pictures (never from smoothing, so every
+// seat hears the same match): Update calls v.playSounds(&p, evs), Close calls v.stopSounds().
 
 // screen
 type Resources struct{ /* lazily: *scene3d.Pending, *audio.Player; sync.Once */ }
@@ -1385,6 +1412,37 @@ M5 element in TestDrawEveryElement, TestTextFits and TestHUDScalesPixelForPixel 
 TestArrowsKeepOffTheBars (32 ways, three distances, both sizes: not one pixel on a bar or the
 minimap); TestTheArrowsShowWhoTheyAre; TestCreatureBars; TestTheAlertLineIsOneLine.
 
+Since M7 (the screens; hud stage.go, pickside.go, countdown.go; scene3d studio*.go; screen studio.go):
+the portraits are baked from the close-up models (models.LODClose, without a team) in the
+studio, a second tetra3d.Scene with its own brighter light, rendered 4x and halved twice onto a
+blue-grey backdrop (frustum culling is off on studio actors: a skinned body's bounds sit round its
+feet, which culled a head close-up). The build goroutine starts only once the match's own
+generation is done, so at most MaxWorkers goroutines work; loading and baking run on the game
+goroutine, one job a Draw, and only on Draws that upload nothing (TestStudioBakesPortraits,
+TestPortraitsDropIn: about 0.3-0.8 s after the world is ready, 57 jobs in all). Until then every
+face is the name card. The pick screen: a 7 x 2 grid of 66 x 104 cards on the left, the side
+panel with the hovered 社畜 turning in the studio over its name, role, reach, attack and abilities
+with keys and cooldowns (「用方向鍵看看每位社畜」 before any hover), the numbers line under the grid
+(with 「需要隊友」 in a 1v1), both teams' panels and the keys. The Lineup has its own screen
+(「今日出勤」, both teams in the studio, seat order left to right as the panels list them). The
+3-2-1 shows the big map with 「你在這裡」 and, where the kit card sits, a panel with the count, your
+社畜 and the keys. The result card is 680 px wide with a 本月最佳員工 panel: in the Ending the
+studio's close-up (the win clip, swaying; the world keeps its last picture meanwhile, so one 3D
+scene renders a frame), in the still (DrawResult, 「按空白鍵繼續」) the portrait at 2x; every row
+has its 16 px face; 「本月從缺」 when there is none. The card holds its 6 s with Space held
+(TestDrawPhases). The screen keeps one `view.Quality` in Resources (once per run) and applies its
+fall with SetDetail(1) and `view.StrQualityFell` for 6 s (TestAutoFallback; a size someone chose
+turns it off: SHECHU_DETAIL, the menu item, or SetDetail as devplay -detail calls it). Another
+player's 社畜 going 去開會 is hidden (spec section 11), so view says it on the alert line,
+「%s 斷線，去開會了」, and its return, 「%s 開完會回來了」 (TestADropIsSaid). The real app is driven in
+screen's TestShechuInTheApp (whole_app_test.go): two `party.App` in one process on 127.0.0.1, by key
+presses through `App.Step` only (the invite goes to the shared clipboard from `Room().Invite()`, as
+複製邀請碼 would), open a room, choose 社畜亂打, start, pick with the arrows and Space, and play 3 s
+of the fight through the lobby, `shell.Scene` and View, then end it from the room. It runs only
+with SHECHU_APP=1 and never when CI is set: the room announces itself over mDNS (party.Config has
+no switch), and on CI's software OpenGL the two apps' Draws took over ten minutes. Every screen at both sizes is in TestDrawEveryElement, TestTextFits and
+TestHUDScalesPixelForPixel.
+
 ### 2.12 `internal/devdrive` and `internal/proof` (pure)
 
 ```go
@@ -1405,7 +1463,8 @@ func Inputs(ds map[game.SeatID]Driver, p *rules.Picture) map[game.SeatID]rules.I
 func Dir(d int) rules.Input           // the arrows of direction d (0..7 from east counter-clockwise)
 
 // proof: shared harnesses (imported by _test files only)
-type RunConfig struct{ Seats int; Seed uint64; Ticks int; Drivers func(game.SeatID) devdrive.Driver; Options game.Options; Start time.Duration; Picks []kit.CharID /*nil: the Pick phase runs*/ }
+type RunConfig struct{ Seats int; Seed uint64; Ticks int; Drivers func(game.SeatID) devdrive.Driver; Options game.Options; Start time.Duration; Picks []kit.CharID /*nil: the Pick phase runs*/
+	Drops func(frame int) (away, back []game.SeatID) /*M6: Away and Back before a frame; an away seat sends nothing*/ }
 type Report struct{ Hashes []uint64; Result []byte; MaxFrameBytes, MeanFrameBytes, MaxEvents, MaxMinions, Casts, Forced int }
 func Cast(n int) []kit.CharID              // n different 社畜 for RunConfig.Picks
 func MeleeCast(n int) []kit.CharID         // n of the six melee 社畜
@@ -1500,6 +1559,13 @@ events it passes 1.7 KB.
   creatures are within 320 px of it). The ghost check's picture level also takes each picture's
   copiers, whiteboards and clocks as solids: no other unit's foot, nor the box a guest lerps it
   across, may overlap one (TestTheGhostCheckSeesCreatures).
+  Since M7 (drop.go): `-drop seat@when/for` (e.g. `2@fight+5s/40s`) closes a driven guest's link at
+  a match or phase time and dials it again as the same peer after `for` of host time, so a player
+  dropping (去開會, the alert line) and coming back is seen on screen; a lone seat's drop in a 1v1
+  ends by forfeit. `-scene hq` keeps 10 blue 工讀生 at red's base plaza and, once red's 總公司 is
+  open, takes 5% of its health every 3 s down to 1 and strikes for the squad through
+  `State.MinionStrike` (minions added off their lane stand idle), so the match ends by its fall
+  with the collapse; with `-pick-wait` the scene keeps the pick screen instead of `-skip-pick`.
 
 ---
 
@@ -2102,8 +2168,26 @@ larger buff wins).
 - `Away(seat)`: the 社畜 is 去開會: Placed at its respawn point, hidden, untargetable, left out of
   every search, area, aura, global effect and XP share; flags and markers on or by it end.
   `Back(seat)` returns it and sets PrevOK = false, so keys already held never cast.
-- Short-handed bonus: +15% HP and damage per teammate away for more than 10 s.
-- Forfeit: every player of a team away for 15 s.
+  As built (M6, sim/away.go): the meeting starts on the next Step (`meetings`, step 2) with an
+  EvMeeting and a warp; `toMeeting` ends what dying ends (`leavePlay`: statuses, wind-up, which now
+  sends an EvCancel for death and meeting alike, forced move, marker, flags both ways, held-back
+  effects) and also what outlives a death: the seat's decoy and every zone it laid; its missiles and
+  areas waiting to land are called off as they arrive (`gone`). A seat away is no assist and is
+  never credited with a kill (`killXP`, `lastHurt`). Away while dead: the meeting begins on the
+  next Step all the same (EvMeeting, its decoy and zones go; there is no body to Place) and it
+  respawns straight into it; Back while dead ends it (EvBack) and it respawns as usual
+  (TestAwayWhileDeadEndsItsThings, TestAwayFromEveryCast, TestThreeMeetOnOneTick). A returning 社畜 comes out where
+  its meeting put it (a free point, no move), so Back moves nothing. Cooldowns run on.
+- `Hero.AwayFor` counts the ticks away in the Countdown, Fight and Ending (not in Gather, Pick or
+  Lineup: TestTheLineupIsNotAwayTime); Back and Away reset it.
+- Short-handed bonus (`sim.ShortBonus` 0.15, `ShortAfter` 10 s): per teammate away for more than
+  10 s, × (1 + 0.15 n) on most health (health keeps its share; level-ups grow by the bonus too) and
+  on every hit the 社畜 deals (`resolveHits`, before the pipeline); it goes when the teammate is
+  back. 甩鍋's pan is thrown from the hit as dealt, before the dealer's bonus, and carries only its
+  owner's (TestThePanCarriesOnlyItsOwnersBonus). The view says when the bonus starts and ends on the
+  alert line (`StrAlertShortOn`, `StrAlertShortOff`; TestTheBonusIsSaid). `Hero.Short` is the count in effect. What it does to a 2v3 is question 23.
+- Forfeit (`ForfeitAfter` 15 s): every player of a team away for 900 ticks → `EndForfeit` on that
+  tick (both teams at once: `EndDraw`), checked after the 總公司 falls and before 20:00.
 - A 總公司 falls → Ending (10 s: 4 s glide, 6 s result card; 4.2), that team loses.
 - 20:00 大樓熄燈: higher share of building HP wins, then more kills, else a draw.
 - The end reason and the loser travel in the Picture so every camera takes the same final shot.
@@ -2113,7 +2197,9 @@ larger buff wins).
 `Over()` returns JSON: `{"winner": "blue"|"red"|"", "reason": "hq"|"lights"|"forfeit"|"draw",
 "seconds": n, "teams": [...], "seats": [{seat, char, team, kills, deaths, assists, damage,
 building_damage, healing, xp, level}], "mvp": seat}`. 本月最佳員工 = the highest of a fixed weighted
-score (in config) on the winning side, or overall on a draw.
+score (in config) on the winning side, or overall on a draw; -1 (「本月從缺」) when nobody there
+scored above 0 (since M7: a draw with every score at zero named someone at random-looking). The
+card shows 擊殺, 助攻, 陣亡 and 等級, and the MVP panel 「擊殺 n．助攻 n」.
 
 ### 4.15 Determinism
 
@@ -2293,6 +2379,15 @@ is in seconds in data). What it costs against 30:
   ESC menu item for every player: 「畫質：精細」 / 「畫質：省電」.
 - Automatic fallback once per app run: at k = 2, if ≥ 10% of Draw intervals in a rolling 5 s exceed
   20 ms, switch to k = 1 and show 「畫面太吃力，已改為省電畫質（Esc 選單可改回）」.
+  The decision is pure, in view (M6, quality.go): `type Quality`, `func (q *Quality) Draw(now
+  time.Duration, detail int) bool` (true exactly once a run: fall now), `Fell() bool`,
+  `StrQualityFell` (the line above). It watches only at k = 2, decides nothing before a whole 5 s
+  window has been watched, skips intervals over `QualityGap` 250 ms (a hidden window, a pause, a
+  load), keeps the window in 50 buckets (no allocation). The screen keeps one Quality for the app
+  run, calls Draw every Draw, applies the fall with SetDetail(1) and shows the line once
+  (TestQualityFallsOnce, TestQualityForgetsTheOldWindow). Each new View calls NewClock (its clock
+  starts at 0; TestQualityNewClock), and after a fall every later match of the run starts at k = 1
+  unless someone chose the size (TestAutoFallback).
 
 ### 6.3 Camera (`view.Camera`)
 
@@ -2309,16 +2404,29 @@ cut; dead: hold 1.5 s, then pan with the keys at 480 px/s, Attack recentres; 去
 
 - **Smoother**: keep the last 3 pictures with distinct ticks, by unit id. Render clock R targets
   **42 ms** behind the newest picture (2.5 ticks at 60); runs ±10% when more than 8 ms off, jumps
-  when more than 50 ms off. Lerp per id. Snap on a warp change, a jump over 64 px, or pictures
-  more than 50 ms apart. New ids fade in over 0.2 s; a vanished id plays its death clip.
+  when more than 50 ms off. Lerp per id. Snap on a warp change, a jump over 64 px plus 600 px/s
+  (`MaxMovePxS`, the fastest dash) for every tick more between the two pictures, or pictures more
+  than 150 ms apart (M6: was 64 px and 50 ms flat, which snapped every dash and walk on a guest
+  that skipped pictures to catch up; the guard keeps every lerped point free either way). New ids
+  fade in over 0.2 s; a vanished id plays its death clip; a 社畜 gone 去開會 fades out standing
+  where it was last pictured over `AwayFadeSecs` 0.2 s (Down: no bar, no status looks), and a
+  corpse is kept until the render clock is past its end, so nothing pops.
 - **Guard**: if a lerped point is not `phys.Free` for its foot, use the newer endpoint, else the
   older. Both are legal (3.3). The guard counts; a pictured position that is itself not free is
   logged once and counted as a rules bug (a test asserts zero).
-- **Own 社畜**: drawn at the newest picture's position moved by `phys.SlideFrom` with the held Dir8
-  × the pictured speed × min(age + 1 tick, 2 ticks), against the masks and the live copier/clock
-  boxes from the picture. No nudge while stunned, rooted, taunted or dashing. When a new picture
-  differs by more than 4 px, ease over 0.1 s, every eased point through the guard. A warp change
-  snaps.
+- **Own 社畜**: drawn at the newest picture's position walked on by `phys.SlideFrom`, one walk step
+  a tick, for min(age + lag, `PredictMaxTks` 15 ticks), against the masks and the live
+  copier/clock boxes from the picture. Since M6 each tick ahead walks the direction held when the
+  host was given that tick's keys (a log of the held direction, `HeldLogLen` 64 changes), and the
+  lag is measured: from a change of direction to the first picture that faces and walks it,
+  blended 0.3 a sample, at least 1 tick (`Predictor.Lag()`); a picture's arrival is its tick's time
+  plus the least delay seen lately (creeping 0.2 ms a picture, reset by a delay 100 ms over), so
+  jitter does not shake the prediction. So a key moves the 社畜 within a tick on any link and a
+  release takes back nothing the host will still walk (the old rule, min(age + 1, 2) ticks, walked
+  at most 33 ms ahead and stalled on every press over Wi-Fi). No nudge while stunned, rooted,
+  taunted or dashing; going into and out of that is eased. When a new picture differs by more
+  than 4 px, ease over 0.1 s, every eased point through the guard; letting go eases from the
+  point drawn. A warp change snaps.
 - **Events** are queued with their tick and play when R reaches it, so shots start at the drawn
   shooter.
 
@@ -2640,17 +2748,52 @@ the sim is 5-10x slower; 7.6):
 - TestSameSeedSameMatch (every tick's Hash equal, twice); TestOtherSeedOtherMatch; TestStepDoesNotTouchItsInput;
   TestPictureDoesNotAlias (mutating State after Step leaves the Picture's bytes unchanged);
   inputs built in shuffled map order give equal results.
-- TestGoldenReplay2v2: inputs in `testdata/replay_2v2.json`; final Hash and result JSON in
-  `replay_2v2.arm64.golden` and `.amd64.golden`; refresh with `go test -run Golden -update` and
-  `GOARCH=amd64 go test -run Golden -update` (Rosetta).
+- TestGoldenReplay2v2 (in proof, drops_test.go): keys in `proof/testdata/replay_2v2.json` (18:40 to
+  大樓熄燈 and the Ending; seat 3 drops and returns, seat 1 leaves for good); final Hash and result
+  JSON in `replay_2v2.arm64.golden` and `.amd64.golden` (equal as built); refresh with
+  `go test -run Golden -update` and `GOARCH=amd64 go test -run Golden -update` (Rosetta); the keys
+  file is kept by -update (delete it to record new keys).
 - Size: `size_test.go` (always runs) — a replica framework frame through one persistent encoder;
   proof.Worst ≤ 1.7 KB, proof.Typical ≤ 1.25 KB; round trips of Picture, Input, Event and the packed
   records; logs Mbit/s for 5 guests.
-- Network: `rules/net_test.go` (skipped with -short): TestA2v2OverTheNetwork — `realtime.NewHost` on
-  127.0.0.1:0 plus 3 `realtime.Join` guests (`Wire(rules.Info)`), byte-counting conns, Lane and
-  Chaos drivers, `StartAt(19*time.Minute)` so 大樓熄燈 ends it after 60 s; every guest gets the same
-  result bytes, gob(host S) equals gob(guest S) per tick seen, CheckSolid every frame, wire size as
-  5.5; guest 2 dropped at tick 1200 shows 去開會 within 3.5 s, then Back. TestAWholeTeamAwayForfeits.
+- Network: `proof/net_test.go` (skipped with -short; in proof because rules may import only
+  framework/game): TestA2v2OverTheNetwork — `realtime.NewHost` on 127.0.0.1:0 plus 3
+  `realtime.Join` guests (`Wire(rules.Info)`), Lane and Chaos drivers, `StartAt(19*time.Minute)` so
+  大樓熄燈 ends it after 60 s; every guest gets the same result bytes, gob(host S) equals gob(guest S)
+  per tick seen, CheckSolid every frame; guest 2 dropped at frame 1200 shows 去開會 within 3.5 s,
+  rejoins 3 s later and shows in play within 3.5 s. TestAWholeTeamAwayForfeits: both red links
+  drop at 0:01, red forfeits 900-960 ticks later, host and the blue guest get the same forfeit
+  result and picture end. (Not built: the byte-counting conns; the wire budget is held by
+  size_test and TestFrameBudgets.)
+- Drops in the soaks: sim TestLongRandomPlayWithDrops (random drops of seats 1-5; CheckSolid every
+  tick, nothing hits, heals or moves a 社畜 in its meeting; -short 1 seed × 90 s, else 6 × 20 min),
+  TestDropsAreDeterministic, TestDropsKeepTheMirror (twins drop together); proof TestSoakWithDrops
+  (2v2 and 3v3 through `RunConfig.Drops`, the picture-level check included).
+- Whole matches as a guest sees them (M6; `rules/net*_test.go`, package rules_test, which may
+  import realtime, devdrive and view because it is a test package): a host and its guests over
+  `realtime` on 127.0.0.1, `Picks` given, every guest drawing through its own `view.Model`.
+  TestWholeMatchesOverTheNetwork, 2, 4 and 6 players, 10 s of fight before 大樓熄燈 under -short
+  (60 s otherwise): every picture a guest shows hashes (gob) as the host's of the same tick;
+  every guest ends on the host's final picture and result bytes; each guest's events are exactly
+  the host's last ones (none lost, none twice); the result JSON round-trips through
+  DecodeResult; CheckSolid on the host every frame; no guest draws a point inside a solid; the
+  6-player run logs the frame sizes. TestGuestsComeAndGo (3v3): a guest joining 5 s into the
+  fight is 去開會 until then, one dropping at 3 s is away within 3.5 s and back 2 s after
+  rejoining at 7 s on a new link that gets a run of the host's events, one leaving for good stays
+  away; no guest draws a 社畜 away longer than 30 ticks. TestA1v1GuestLeavingForfeits: 15 s after
+  the guest leaves, blue wins by forfeit. TestTheHostLeaving: every guest gets
+  `realtime.ErrHostLeft`, no result. TestAWholeMatchMeasured (`SHECHU_WHOLE=1`, about 25 s): a
+  whole 6-player match from 0:00, measured as built: 72,000 fight frames, frame (picture and
+  events through one encoder) mean 702 B, median 712, p99 811, worst 935; events a frame mean
+  0.2, median 0, p99 2, worst 9; a guest read 713 B a frame off its link (framing and heartbeats).
+- view under lag (M6; view/predictlag_test.go, netview_test.go): TestPredictionUnderLag (LAN,
+  60 ms Wi-Fi, bad Wi-Fi with skipped pictures, on a test field and the real map): a press moves
+  the drawn 社畜 within a tick, no frame moves it more than two frames' walk plus 4 px, it stays
+  within the jitter's walk plus 8 px of where the host will have it, the lag is measured within
+  1.5 ticks; TestAGuestSeesItSmoothly: a recorded 6-seat match drawn over three links (the
+  framework's pacing copied, 60 and 120 Draws a second, stalled frames): no point in a solid, the
+  render clock never steps back, no move over the snap distance without a warp, nothing pops in
+  or out at full strength; TestAMeetingFadesOut.
 
 ### 8.4 Drawing
 
@@ -2677,7 +2820,15 @@ the sim is 5-10x slower; 7.6):
   extreme spot beside every closed cell, pushed in with `SlideFrom` until blocked, posed at the
   widest attack frame facing the wall; (b) a recorded 3-minute 6-seat run through the real Smoother;
   (c) a guest replay with 0/1/2 pictures per Update. Failure names unit, tick, position and Source
-  and writes the PNG. Under -short one tile per kind of corner. Also TestGPUMatchesRaster (within 1%),
+  and writes the PNG. Under -short or -race (what CI runs) the proof is sampled, and the full run
+  (no -short, no -race) is the whole proof, to be run before every release and on any change to
+  scene3d, worldgen, models or phys: TestTopDownNoUnitUnderASolid walks the wall spots every 6
+  sub-units instead of 2 and records 45 s of the run instead of 180, and keeps a fixed-seed one in
+  three (`shortSample`, `shortKeep`) of the recorded run spots and camp spots, every standing
+  creature always kept; TestCreaturesDrawnFree walks every 12 instead of 4;
+  TestBuildingsDoNotSwallowUnits steps 24 instead of 8 and checks only the two extreme
+  look-aheads; TestLayersDrawLikeSingles checks one turn of six at k = 2 instead of three; the
+  effect tests draw each case at one size, the two sizes taken in turn. Also TestGPUMatchesRaster (within 1%),
   TestEveryModelLoads, TestSceneOnlyFromMeshes (every model name is from a worldgen/models Source).
 - screen/hud: TestDrawEveryPhase at 768x432 and 1536x864 (Gather, Pick with and without portraits,
   載入中, Lineup, 3-2-1, Fight with every status and zone, the 15:00 train strip, a padlocked
@@ -3238,3 +3389,15 @@ Intel Macs; a balance tool beyond `proof` (a `cmd/balance` comes after v1 if pla
     and a camp also waits for a dead 社畜's body on a spot.
     *Recommendation: (a) as built if you meant the whiteboard to stand; else give it back its
     50 px/s and drop its box (one row of `creatureStats`, one line of `FixedKind`).*
+23. **The short-handed bonus does not let two beat three (measured at M6, for you to set).**
+    As built: +15% most health and damage per teammate away more than 10 s (design.md's proposal,
+    `sim.ShortBonus`). The bench (`go test -tags balance -run TestBalanceShortHanded -v
+    ./games/shechu/internal/sim`) fights 3 against 2 at 宵夜圓環 with the naive duel driver: seven
+    fields covering all 14 社畜 three times, the short side red and then blue, at levels 1, 4 and 8
+    (42 fights). Without the bonus the three won 42 of 42; with +15% the three won 41 and one ran
+    90 s with nobody down (level 1: 實習生 會計 人資 against 工程師 設計師); the two never won. What
+    the bonus buys is time: the two last about 10-25% longer (for example 11.0 → 12.4 s, 5.3 → 8.0 s,
+    3.3 → 7.0 s). So at +15% a team one short still loses a straight fight; it mostly helps it
+    defend under its own towers and hold out to 20:00. *Recommendation: keep +15% for v1 (a player
+    who drops should not hand the match over, but a bonus that wins fights would invite leaving);
+    if playtests feel hopeless, try +25% (one number).*

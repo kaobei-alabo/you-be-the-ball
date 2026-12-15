@@ -35,6 +35,7 @@ func (m *Model) pushMatch(p *rules.Picture) {
 		m.endAt = float64(p.Tick)
 	}
 	m.trackSwing(p)
+	m.shortAlert(p, t)
 }
 
 // falls marks the fallen 總公司 of an Ending by its fall with how far its
@@ -142,7 +143,7 @@ func (m *Model) pickOf() *PickModel {
 		}
 		pm.Seats = append(pm.Seats, PickSeat{Name: m.nameOf(i), Team: team, Cursor: pp.Cursor, Locked: pp.Locked, Char: pp.Char})
 	}
-	pm.Me, pm.Solo, pm.Portrait = int(m.me), len(m.pick) == 2, m.portraits
+	pm.Me, pm.Solo, pm.Portrait, pm.Lineup = int(m.me), len(m.pick) == 2, m.portraits, ph == rules.PhaseLineup
 	pm.Left = 0
 	if ph == rules.PhasePick {
 		pm.Left = float64(m.pic.PhaseLeft) / tps

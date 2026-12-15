@@ -30,7 +30,7 @@ var (
 	miniR    = image.Rect(miniX, miniY, miniX+miniW, miniY+miniH)
 	worldR   = image.Rect(0, topBarH, ui.ScreenW, bottomY)
 	trainR   = image.Rect(0, trainY, ui.ScreenW, trainY+trainH)
-	gridR    = image.Rect(gridX, gridY, ui.ScreenW-gridX, gridY+2*cardH+cardGap)
+	gridR    = image.Rect(gridX, gridY, gridX+gridW, gridY+2*cardH+cardGap)
 	lineupR  = image.Rect(gridX, lineupY, ui.ScreenW-gridX, lineupY+lineupH)
 	centreR  = image.Rect(ui.ScreenW/2-100, 140, ui.ScreenW/2+100, 180)
 	headR    = image.Rect(ui.ScreenW/2-120, topBarH+60, ui.ScreenW/2+120, topBarH+200)
@@ -63,7 +63,7 @@ var (
 			f := view.SampleLights(long, 1.5)
 			f.HUD.LightOff, f.End.Reason, f.End.Loser = 0, rules.EndHQ, uint8(world.TeamRed)
 			h.DrawScreen(d, f, k)
-		}, []image.Rectangle{image.Rect(ui.ScreenW/2-150, 100, ui.ScreenW/2+150, 130)}},
+		}, []image.Rectangle{image.Rect(ui.ScreenW/2-150, endPanelY+16, ui.ScreenW/2+150, endPanelY+46)}},
 		{"pick", true, func(t *testing.T, h *HUD, d *ebiten.Image, k int, long bool) { h.DrawPick(d, view.SamplePick(long), k) },
 			[]image.Rectangle{gridR, lineupR}},
 		{"pick-solo", true, func(t *testing.T, h *HUD, d *ebiten.Image, k int, long bool) {
@@ -88,6 +88,38 @@ var (
 			f.Stamps = append(f.Stamps, view.SampleCast(kit.CharService, 2, view.CastGo, 1).Stamps...)
 			h.DrawWorld(worldView(d, k), f, testProj{f.Cam, k}, k)
 		}, []image.Rectangle{headR}},
+		{"pick-portraits", true, func(t *testing.T, h *HUD, d *ebiten.Image, k int, long bool) {
+			h.SetPortraits(fakePortraits())
+			h.SetStudio(fakeStudio(pickStageR, k))
+			h.DrawPick(d, view.SamplePick(long), k)
+		}, []image.Rectangle{gridR, lineupR, pickStageR}},
+		{"lineup", true, func(t *testing.T, h *HUD, d *ebiten.Image, k int, long bool) {
+			h.DrawPick(d, sampleLineup(long), k)
+		}, []image.Rectangle{lineupStageR, lineupR}},
+		{"lineup-studio", true, func(t *testing.T, h *HUD, d *ebiten.Image, k int, long bool) {
+			h.SetPortraits(fakePortraits())
+			h.SetStudio(fakeStudio(lineupStageR, k))
+			h.DrawPick(d, sampleLineup(long), k)
+		}, []image.Rectangle{lineupStageR, lineupR}},
+		{"countdown", true, func(t *testing.T, h *HUD, d *ebiten.Image, k int, long bool) {
+			h.DrawScreen(d, sampleCountdown(long), k)
+		}, []image.Rectangle{countPanel, bigMapR, topR, bottomR}},
+		{"ending-mvp", true, func(t *testing.T, h *HUD, d *ebiten.Image, k int, long bool) {
+			f := view.SampleLights(long, 7)
+			h.SetPortraits(fakePortraits())
+			if st, r := StageOf(f); st == StageMVP {
+				h.SetStudio(fakeStudio(r, k))
+			}
+			h.DrawScreen(d, f, k)
+		}, []image.Rectangle{cardR, mvpStageR}},
+		{"result-portraits", true, func(t *testing.T, h *HUD, d *ebiten.Image, k int, long bool) {
+			h.SetSeats(sampleNames(long), 0)
+			h.SetPortraits(fakePortraits())
+			h.DrawResult(d, sampleResult(t), k)
+		}, []image.Rectangle{cardR, mvpStageR}},
+		{"notice", true, func(t *testing.T, h *HUD, d *ebiten.Image, k int, long bool) {
+			h.DrawNotice(d, StrLowPower, 1, k)
+		}, []image.Rectangle{image.Rect(ui.ScreenW/2-100, noticeY, ui.ScreenW/2+100, noticeY+16)}},
 		{"loading", true, func(t *testing.T, h *HUD, d *ebiten.Image, k int, long bool) { h.DrawLoading(d, 1, 0.4, k) },
 			[]image.Rectangle{centreR}},
 	}
@@ -122,12 +154,18 @@ func sampleResult(t *testing.T) rules.Result {
 // no panic, and each part painted where it belongs. With SHECHU_PNG_DIR
 // set it writes every picture there.
 func TestDrawEveryElement(t *testing.T) {
-	for _, e := range allViews {
+	for i, e := range allViews {
 		for _, k := range []int{1, 2} {
+			if k == 2 && e.screen && testing.Short() && i%2 == 1 && e.name != "fight" {
+				continue // a 1x layer scaled (TestHUDScalesPixelForPixel): under -short half the screens at 2x; the fight's minimap is drawn at 2x
+			}
 			for _, long := range []bool{false, true} {
 				name := fmt.Sprintf("%s-k%d", e.name, k)
 				if long {
 					name += "-long"
+				}
+				if k == 2 && long && e.screen && testing.Short() {
+					continue // the 1x layer scaled (TestHUDScalesPixelForPixel); TextFits draws it
 				}
 				t.Run(name, func(t *testing.T) {
 					h := New(nil)

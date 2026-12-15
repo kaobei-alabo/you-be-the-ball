@@ -397,6 +397,7 @@ func TestMinionsWalkToTheHQ(t *testing.T) {
 	hq := BldgID(world.HQ(world.TeamRed))
 	hits := 0
 	for s.Clock < 90*TPS && hits < 10 && s.Phase == PhaseFight {
+		s.Heroes[1].AwayFor = 0 // the scene's meeting never runs long enough to forfeit
 		for i := range s.Minions {
 			if m := &s.Minions[i]; m.Team == world.TeamRed && m.Lane == world.LaneTop {
 				s.queueHit(Hit{Seat: -1, Team: world.TeamBlue, To: m.ID, Dmg: 1e9})

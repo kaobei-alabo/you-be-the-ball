@@ -210,8 +210,16 @@ func (in *inst) place(u *view.Unit, pm placeMode) {
 		in.plinth.SetVisible(!u.Down, false) // a fallen one's box is gone
 	}
 	in.blob.SetVisible(!mask, false)
-	in.ring.SetVisible(!mask && !u.Down, false)
+	in.ring.SetVisible(ringShown(u, mask), false)
 	in.node.SetVisible(!(solid && pm.noSolids), false)
+}
+
+// ringShown is whether a unit's ring is drawn: not in mask mode, not once
+// it is down, and not while its body is mostly faded (fading in or out):
+// the rings are one batch with no per-ring alpha, so a ring left whole
+// under a faded body reads as a ring with nobody in it.
+func ringShown(u *view.Unit, mask bool) bool {
+	return !mask && !u.Down && u.Alpha >= RingMinAlpha
 }
 
 // placeMode is how a pass draws its units: in mask colours or not, with

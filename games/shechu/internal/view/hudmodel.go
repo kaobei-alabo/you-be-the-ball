@@ -118,6 +118,7 @@ type PickModel struct {
 	Left     float64    // seconds left to pick
 	Solo     bool       // a 1v1: the 「需要隊友」 社畜 are marked
 	Portrait bool       // the baked portraits are ready (name cards until then)
+	Lineup   bool       // the Lineup after the picks: both teams side by side (M7)
 }
 
 // PickSeat is one seat on the pick screen.

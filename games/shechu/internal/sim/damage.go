@@ -56,10 +56,14 @@ func (s *State) resolveHits() {
 	s.updateProtection()
 	for i := range s.Hits {
 		h := &s.Hits[i]
+		raw := h.Dmg // 甩鍋 throws the hit as dealt, before the dealer's bonus
+		if h.Seat >= 0 && s.Heroes[h.Seat].Short > 0 {
+			h.Dmg *= shortMult(s.Heroes[h.Seat].Short) // a team playing short hits harder
+		}
 		if bi, ok := bldgIndex(h.To); ok {
 			s.hitBuilding(bi, h)
 		} else {
-			s.hitUnit(h)
+			s.hitUnit(h, raw)
 		}
 	}
 	clear(s.Hits)
@@ -72,7 +76,8 @@ func (s *State) resolveHits() {
 // record and 甩鍋's pan, both from the hit before reductions → the
 // target's damage-taken modifiers (multiplied) → shields → health; then
 // lifesteal, the assist and aggro records, the stats, the riders.
-func (s *State) hitUnit(h *Hit) {
+// raw is h.Dmg before the dealer's short-handed bonus, for the pan.
+func (s *State) hitUnit(h *Hit, raw float64) {
 	c := s.coreOf(h.To)
 	if c == nil || c.HP <= 0 || !s.live(h.To) {
 		return // died or left before the hit landed: it fizzles
@@ -83,7 +88,7 @@ func (s *State) hitUnit(h *Hit) {
 		d.DealtQ[s.Clock/Ticks(DealtBucket)%int32(len(d.DealtQ))] += float32(h.Dmg)
 	}
 	if h.Kind != HitDoT && h.Kind != HitPan {
-		s.throwPan(c, h)
+		s.throwPan(c, raw)
 	}
 	dmg := h.Dmg * c.St.factor(SKDmgTaken, SKMark)
 	cr := s.creatureOf(h.To)
@@ -120,7 +125,7 @@ func (s *State) hitUnit(h *Hit) {
 // nearest enemy within its radius — a 社畜 first, then a minion — and lands
 // next tick as his hit. Damage over time, zone ticks and pans are not
 // thrown (the caller leaves them out; zones deal no damage in M3).
-func (s *State) throwPan(c *Core, h *Hit) {
+func (s *State) throwPan(c *Core, dmg float64) {
 	i := c.St.find(SKReflect)
 	o := s.heroOf(c.ID)
 	if i < 0 || o == nil {
@@ -135,7 +140,7 @@ func (s *State) throwPan(c *Core, h *Hit) {
 	if !p.ok {
 		return
 	}
-	s.pans = append(s.pans, Hit{From: o.ID, Seat: o.Seat, Team: o.Team, To: p.id(), Dmg: h.Dmg * st.Mag, Kind: HitPan})
+	s.pans = append(s.pans, Hit{From: o.ID, Seat: o.Seat, Team: o.Team, To: p.id(), Dmg: dmg * st.Mag, Kind: HitPan})
 	x, y := pxOf(o.Body.Pos())
 	s.emit(Event{K: EvShot, A: o.ID, B: p.id(), X: x, Y: y, N: 1, T: uint8(ShotPan)})
 }

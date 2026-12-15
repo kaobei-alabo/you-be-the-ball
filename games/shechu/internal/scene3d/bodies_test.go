@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"math"
 	"os"
+	"sync"
 	"testing"
 
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
@@ -47,6 +48,12 @@ func shotDepth(r *Renderer, f *view.Frame, mode bodyMode, noSolids bool) (px, de
 func layeredVsSingle(r *Renderer, f *view.Frame, mode bodyMode, noSolids bool) (wrong, tied int) {
 	a, da := shotDepth(r, f, bodiesSingle, noSolids)
 	b, db := shotDepth(r, f, mode, noSolids)
+	return compareDepth(r, a, da, b, db)
+}
+
+// compareDepth is layeredVsSingle's count over pictures already drawn: a
+// and da with the bodies one by one, b and db the other way.
+func compareDepth(r *Renderer, a, da, b, db []byte) (wrong, tied int) {
 	if bytes.Equal(a, b) {
 		return 0, 0
 	}
@@ -113,14 +120,17 @@ var (
 func TestLayersDrawLikeSingles(t *testing.T) {
 	r := testRenderer(t)
 	defer func() { r.SetMask(MaskOff); r.SetDetail(1); r.SetTopDown(false, 0, 0) }()
-	for _, c := range []struct {
+	for ci, c := range []struct {
 		name string
 		mask MaskMode
 		k    int
 	}{{"lit k=1", MaskOff, 1}, {"lit k=2", MaskOff, 2}, {"ids k=2", MaskIDs, 2}} {
 		r.SetMask(c.mask)
 		r.SetDetail(c.k)
-		for _, turn := range []int{6, 12, 0} { // all 14 社畜 in the melee, six at a time
+		for i, turn := range []int{6, 12, 0} { // all 14 社畜 in the melee, six at a time
+			if testing.Short() && c.k == 2 && i != ci {
+				continue // under -short all 14 at 1x and one turn of six each 2x way (CI's software OpenGL is slow at 1536x672)
+			}
 			crowdTurn = turn
 			if wrong, tied := layeredVsSingle(r, crowd(), bodiesLayered, false); wrong+tied > 0 {
 				t.Errorf("teamfight %s, 社畜 from %d: %d pixels differ from the bodies drawn one by one (%d of them depth ties)",
@@ -138,13 +148,10 @@ func TestLayersDrawLikeSingles(t *testing.T) {
 		}
 		t.Logf("teamfight %s: %d bodies in %d layers", c.name, len(f.Units), r.bodies.used)
 	}
-	r.SetDetail(1)
-	r.SetMask(MaskIDs)
-	for _, tl := range wallTiles(4) {
-		f := tileFrame(tl)
-		r.SetTopDown(true, tl.cx, tl.cy)
-		for _, noSolids := range []bool{true, false} {
-			wrong, tied := layeredVsSingle(r, f, bodiesLayered, noSolids)
+	for _, v := range wallVerdicts(r) {
+		tl := v.tile
+		for i, noSolids := range []bool{true, false} {
+			wrong, tied := v.wrong[i], v.tied[i]
 			if wrong > 0 || tied > maxTiedPx {
 				t.Errorf("tile (%.0f, %.0f), %d units, solids hidden %v: %d pixels differ in depth, %d are ties between two bodies (at most %d)",
 					tl.cx, tl.cy, len(tl.spots), noSolids, wrong, tied, maxTiedPx)
@@ -167,17 +174,12 @@ func TestLayersDrawLikeSingles(t *testing.T) {
 // by depth at that pixel) shows, the nearer or not.
 func TestOneBatchFails(t *testing.T) {
 	r := testRenderer(t)
-	r.SetMask(MaskIDs)
-	defer func() { r.SetMask(MaskOff); r.SetTopDown(false, 0, 0); r.SetDetail(1) }()
 	lost, wrong := map[bodyMode]int{}, 0
-	for _, tl := range wallTiles(4) {
-		f := tileFrame(tl)
-		r.SetTopDown(true, tl.cx, tl.cy)
-		for _, m := range []bodyMode{bodiesSingle, bodiesLayered, bodiesOneBatchUncapped} {
-			lost[m] += underSolids(shot(r, f, m, true), shot(r, f, m, false))
+	for _, v := range wallVerdicts(r) {
+		for m, n := range v.lost {
+			lost[m] += n
 		}
-		w, _ := layeredVsSingle(r, f, bodiesOneBatch, false)
-		wrong += w
+		wrong += v.oneBatchWrong
 	}
 	t.Logf("unit pixels under a solid: single %d, layered %d, one uncapped batch %d", lost[bodiesSingle], lost[bodiesLayered], lost[bodiesOneBatchUncapped])
 	if lost[bodiesSingle] != 0 || lost[bodiesLayered] != 0 {
@@ -190,6 +192,59 @@ func TestOneBatchFails(t *testing.T) {
 	if wrong == 0 { // also shows that layeredVsSingle sees a farther body drawn over a nearer one
 		t.Error("one batch under the cap draws the tiles at the right depths: this test no longer shows why the bodies are layered")
 	}
+}
+
+// wallVerdict is what TestLayersDrawLikeSingles and TestOneBatchFails find
+// on one of wallTiles' tiles: the layers against the bodies drawn one by
+// one with the solids hidden and shown ([0] and [1]), the unit pixels each
+// way of drawing loses under a solid, and how many pixels one batch under
+// the cap draws at the wrong depth.
+type wallVerdict struct {
+	tile          tile
+	wrong, tied   [2]int
+	lost          map[bodyMode]int
+	oneBatchWrong int
+}
+
+var (
+	wallOnce sync.Once
+	wallSeen []wallVerdict
+)
+
+// wallVerdicts draws wallTiles(4) once for both tests: each picture the two
+// need (seven a tile) is drawn once and only the counts are kept, where
+// the tests had drawn twelve a tile between them (CI's software OpenGL
+// takes about 0.2 s a picture). It leaves the renderer as testRenderer
+// hands it out.
+func wallVerdicts(r *Renderer) []wallVerdict {
+	wallOnce.Do(func() {
+		r.SetDetail(1)
+		r.SetMask(MaskIDs)
+		defer func() { r.SetMask(MaskOff); r.SetTopDown(false, 0, 0) }()
+		for _, tl := range wallTiles(4) {
+			f := tileFrame(tl)
+			r.SetTopDown(true, tl.cx, tl.cy)
+			v := wallVerdict{tile: tl, lost: map[bodyMode]int{}}
+			type pic struct{ px, depth []byte }
+			shots := map[[2]int]pic{}
+			for _, m := range []bodyMode{bodiesSingle, bodiesLayered, bodiesOneBatchUncapped} {
+				for i, noSolids := range []bool{true, false} {
+					px, d := shotDepth(r, f, m, noSolids)
+					shots[[2]int{int(m), i}] = pic{px, d}
+				}
+				v.lost[m] = underSolids(shots[[2]int{int(m), 0}].px, shots[[2]int{int(m), 1}].px)
+			}
+			for i := range 2 {
+				a, b := shots[[2]int{int(bodiesSingle), i}], shots[[2]int{int(bodiesLayered), i}]
+				v.wrong[i], v.tied[i] = compareDepth(r, a.px, a.depth, b.px, b.depth)
+			}
+			px, d := shotDepth(r, f, bodiesOneBatch, false)
+			single := shots[[2]int{int(bodiesSingle), 1}]
+			v.oneBatchWrong, _ = compareDepth(r, single.px, single.depth, px, d)
+			wallSeen = append(wallSeen, v)
+		}
+	})
+	return wallSeen
 }
 
 // storedDepth decodes a pixel of Tetra3D's depth picture (its depth shader

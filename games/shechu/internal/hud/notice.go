@@ -44,7 +44,9 @@ func (h *HUD) notices(l *ebiten.Image, f *view.Frame, covered bool) {
 	if t := f.HUD.LightOff; t > 0 && (f.End == nil || f.End.T < view.EndGlideSecs) {
 		h.lightsOut(l, float64(t))
 	}
-	h.countdown(l, f)
+	if !inCountdown(f) { // the 3-2-1 has its own screen (countdown.go)
+		h.countdown(l, f)
+	}
 }
 
 // alertLine is the newest alert, one at a time, centred under the top
@@ -162,12 +164,17 @@ func (h *HUD) train(l *ebiten.Image, t float64) {
 
 var colTrain = color.RGBA{0x2c, 0x30, 0x3c, 0xff}
 
+// endPanelY is the top of the Ending's banner and the lights-out notice
+// (1x px): high, under the top bar, so the falling 總公司 and the 社畜
+// round the middle of the view stay in sight (the look review of M7).
+const endPanelY = worldY0 + 8
+
 // lightsOut is the 大樓熄燈 notice of 20:00, age t seconds: the screen
 // darkens as the lights go out, and the title says why the match ended.
 func (h *HUD) lightsOut(l *ebiten.Image, t float64) {
 	a := min(t/1.0, 1) * 0.55
 	rect(l, 0, worldY0, ui.ScreenW, bottomY-worldY0, color.RGBA{0, 0, 0, uint8(255 * a)})
-	r := image.Rect(ui.ScreenW/2-170, 120, ui.ScreenW/2+170, 196)
+	r := image.Rect(ui.ScreenW/2-170, endPanelY, ui.ScreenW/2+170, endPanelY+76)
 	ui.Panel(l, r)
 	h.text(l, StrLightsOut, ui.ScreenW/2, float64(r.Min.Y+10), float64(r.Dx()-16), ui.Style{Face: ui.Title(), Color: colNeutral, Align: ui.AlignCenter})
 	h.text(l, StrLightsSub, ui.ScreenW/2, float64(r.Min.Y+50), float64(r.Dx()-16), ui.Style{Color: ui.ColDim, Align: ui.AlignCenter})
@@ -187,6 +194,9 @@ func (h *HUD) ending(l *ebiten.Image, f *view.Frame, e *view.EndModel) {
 		card = &view.ResultCard{Winner: winnerOf(e), Reason: e.Reason, MVP: -1, Me: -1}
 	}
 	h.card(l, card, StrResultWait)
+	if h.studio == nil { // the close-up model is not loaded: the portrait
+		h.mvpFace(l, card)
+	}
 }
 
 // winnerOf is the Ending's winner, from the losing team.
@@ -212,7 +222,7 @@ func (h *HUD) endBanner(l *ebiten.Image, e *view.EndModel) {
 		}
 	}
 	a := min(e.T/0.4, 1)
-	y := 96 - 12*(1-a)
+	y := endPanelY + 12 - 12*(1-a)
 	r := image.Rect(ui.ScreenW/2-200, int(y), ui.ScreenW/2+200, int(y)+48)
 	ui.Panel(l, r)
 	h.text(l, line, ui.ScreenW/2, float64(r.Min.Y+8), float64(r.Dx()-16), ui.Style{Face: ui.Title(), Color: col, Align: ui.AlignCenter})

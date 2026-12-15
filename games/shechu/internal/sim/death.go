@@ -148,8 +148,8 @@ func (s *State) killXP(v *Hero, by UnitID) bool {
 	var in [MaxSeats]bool
 	for j := range s.NHeroes {
 		o := &s.Heroes[j]
-		if o.Team == v.Team {
-			continue
+		if o.Team == v.Team || o.Away {
+			continue // a player away has no part in it (design.md: out of every XP share)
 		}
 		in[j] = v.Touched[j] > s.Clock || killer != nil && killer.Helped[j] > s.Clock
 	}
@@ -182,12 +182,12 @@ func (s *State) killXP(v *Hero, by UnitID) bool {
 }
 
 // lastHurt is the enemy 社畜 that hurt v most recently within the assist
-// window, or nil. A tie goes to the lower seat, which keeps twin matches
+// window, or nil; a seat away is not credited. A tie goes to the lower seat, which keeps twin matches
 // mirrors (twins hold the same place in their teams).
 func (s *State) lastHurt(v *Hero) *Hero {
 	best := -1
 	for j := range s.NHeroes {
-		if s.Heroes[j].Team != v.Team && v.Touched[j] > s.Clock && (best < 0 || v.Touched[j] > v.Touched[best]) {
+		if s.Heroes[j].Team != v.Team && !s.Heroes[j].Away && v.Touched[j] > s.Clock && (best < 0 || v.Touched[j] > v.Touched[best]) {
 			best = j
 		}
 	}
@@ -225,8 +225,9 @@ func (s *State) giveXP(h *Hero, xp float64) {
 	c := kit.Get(h.Char)
 	for h.Level < min(lvl, MaxLevel) {
 		h.Level++
-		h.MaxHP += c.HPLvl
-		h.HP += c.HPLvl
+		grow := c.HPLvl * shortMult(h.Short)
+		h.MaxHP += grow
+		h.HP += grow
 		s.emit(Event{K: EvLevel, A: h.ID, N: int16(h.Level)})
 	}
 }
@@ -237,6 +238,9 @@ func (s *State) giveXP(h *Hero, xp float64) {
 // the flag ends when its target dies or is 去開會; the marker when she
 // dies or is 去開會). A zone that follows it ends on the next zone tick.
 func (s *State) leavePlay(v *Hero) {
+	if v.Cast.On { // the screens drop its wind-up's circle (EvCancel), as for a stun
+		s.emit(Event{K: EvCancel, A: v.ID, N: int16(abilityKind(v.Char, v.Cast.Slot))})
+	}
 	v.St.clear()
 	v.Cast, v.Forced = CastJob{}, Forced{}
 	v.Recast.Marker, v.Recast.Left = world.Pt{}, 0

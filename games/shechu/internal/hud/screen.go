@@ -21,12 +21,15 @@ func (h *HUD) DrawScreen(dst *ebiten.Image, f *view.Frame, k int) {
 	if f.Pick != nil {
 		h.pickScreen(l, f.Pick)
 		h.end(dst, l, k)
+		h.stageOn(dst, pickStage(f.Pick), k)
 		return
 	}
 	h.topBar(l, f)
 	h.bottomBar(l, f)
 	h.minimap(l, f)
-	covered := f.HUD.Map || (f.HUD.Card && f.HUD.Picked) // the card and the big map cover the plate and the line
+	count := inCountdown(f)
+	covered := count || f.HUD.Map || (f.HUD.Card && f.HUD.Picked)     // the card and the big map cover the plate and the line
+	covered = covered || f.End != nil && f.Phase == rules.PhaseEnding // the banner says it: no alert line repeating it
 	if !covered {
 		h.plate(l, f.Plate)
 	}
@@ -35,6 +38,8 @@ func (h *HUD) DrawScreen(dst *ebiten.Image, f *view.Frame, k int) {
 	switch e := f.End; {
 	case e != nil && f.Phase == rules.PhaseEnding:
 		h.ending(l, f, e)
+	case count:
+		h.countScreen(l, f)
 	case f.HUD.Map:
 		if f.HUD.Card && f.HUD.Picked {
 			h.kitCardIn(l, f.HUD.Char, kitSideR)
@@ -44,6 +49,9 @@ func (h *HUD) DrawScreen(dst *ebiten.Image, f *view.Frame, k int) {
 		h.kitCard(l, f.HUD.Char)
 	}
 	h.end(dst, l, k)
+	if st, r := StageOf(f); st == StageMVP {
+		h.stageOn(dst, r, k)
+	}
 }
 
 // DrawPick draws the pick screen alone, at k: the screen shows it while
@@ -52,6 +60,16 @@ func (h *HUD) DrawPick(dst *ebiten.Image, p *view.PickModel, k int) {
 	l := h.begin(dst, k)
 	h.pickScreen(l, p)
 	h.end(dst, l, k)
+	h.stageOn(dst, pickStage(p), k)
+}
+
+// pickStage is the pick screen's stage: the turntable, or in the Lineup
+// the line-up.
+func pickStage(p *view.PickModel) image.Rectangle {
+	if p.Lineup {
+		return lineupStageR
+	}
+	return pickStageR
 }
 
 // DrawLoading is the 「載入中」 card shown until the 3D world is ready:
@@ -94,3 +112,26 @@ func (h *HUD) DrawNoResult(dst *ebiten.Image, k int) {
 	h.text(l, StrNoResult, ui.ScreenW/2, ui.ScreenH/2, ui.ScreenW-32, ui.Style{Align: ui.AlignCenter})
 	h.end(dst, l, k)
 }
+
+// DrawNotice is a short notice from the screen over the top of the world
+// view, alpha 0..1 (the automatic fall to the smaller picture says
+// 「畫面太吃力…」 with it): a dark strip with the words in yellow.
+func (h *HUD) DrawNotice(dst *ebiten.Image, s string, alpha float64, k int) {
+	if s == "" || alpha <= 0 {
+		return
+	}
+	l := h.begin(dst, k)
+	a := float32(min(alpha, 1))
+	face := ui.Font()
+	w := min(ui.Width(face, s), noticeMaxW) + 24
+	x := float64(ui.ScreenW)/2 - w/2
+	rect(l, x, noticeY, w, ui.LineHeight(face)+10, fade(colFrame, 0.8*a))
+	h.text(l, s, ui.ScreenW/2, noticeY+5, w-24, ui.Style{Color: fade(colNeutral, a), Align: ui.AlignCenter, Shadow: true})
+	h.end(dst, l, k)
+}
+
+// The notice's place and widest words (1x px): under the alert line.
+const (
+	noticeY    = worldY0 + 30
+	noticeMaxW = 600
+)

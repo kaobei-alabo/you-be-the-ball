@@ -170,21 +170,25 @@ func (h *HUD) face(l *ebiten.Image, c kit.CharID, r image.Rectangle, frame color
 	}
 }
 
-// nameCard is the stand-in portrait: the role's colour, a head and
-// shoulders, and the job's first character on the chest.
+// nameCard is the stand-in portrait: a head and shoulders on the role's
+// colour with the job's first character on the chest. A large one (a pick
+// card, whose name is written under it) is drawn on the portraits' own
+// backdrop and without the letter, so the portrait arriving a moment
+// later reads as the same face sharpening, not a placeholder swapped out.
 func (h *HUD) nameCard(l *ebiten.Image, c kit.CharID, r image.Rectangle) {
 	ch := kit.Get(min(c, kit.NChars-1))
+	big := r.Dx() >= 48
 	ui.Fill(l, r, colRole[ch.Role])
 	cx := float64(r.Min.X + r.Dx()/2)
 	s := float64(r.Dx()) / 56
 	vector.FillCircle(l, float32(cx), float32(float64(r.Min.Y)+17*s), float32(10*s), colHair, true)
 	vector.FillCircle(l, float32(cx), float32(float64(r.Min.Y)+20*s), float32(9*s), colSkin, true)
 	rect(l, float64(r.Min.X)+8*s, float64(r.Min.Y)+31*s, float64(r.Dx())-16*s, float64(r.Max.Y)-float64(r.Min.Y)-31*s, colSuit)
+	if big {
+		return
+	}
 	first := string([]rune(ch.Name)[:1])
 	face := ui.Font()
-	if r.Dx() >= 48 {
-		face = h.facesAt(1).title
-	}
 	h.text(l, first, cx, float64(r.Max.Y)-ui.LineHeight(face)+2*s, float64(r.Dx()), ui.Style{Face: face, Color: ui.ColText, Align: ui.AlignCenter})
 }
 

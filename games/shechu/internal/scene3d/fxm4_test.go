@@ -2,7 +2,9 @@ package scene3d
 
 import (
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/hud"
@@ -30,6 +32,12 @@ func shotsFrame(t float32) *view.Frame {
 	return f
 }
 
+// sortedNames is the keys of fs in order, so the sizes fxSizes gives each
+// frame are the same every run.
+func sortedNames(fs map[string]*view.Frame) []string {
+	return slices.Sorted(maps.Keys(fs))
+}
+
 // TestStatusLooksDraw: each status look and icon, and the ranged shots,
 // draw at both picture sizes and change the picture. With SHECHU_FX_DIR
 // set each is written there.
@@ -42,13 +50,11 @@ func TestStatusLooksDraw(t *testing.T) {
 	for _, sf := range view.StatusFxs() {
 		frames[fmt.Sprintf("status-%08x", sf.Bit)] = view.SampleStatus(sf.Bit)
 	}
-	for name, f := range frames {
-		for _, k := range []int{1, 2} {
-			r.SetDetail(k)
-			plain := *f
-			plain.Zones, plain.Shots = nil, nil
-			renderFx(r, &plain)
-			before := fxGrab(r.cam.ColorTexture())
+	plains := plainCache{}
+	for i, name := range sortedNames(frames) {
+		f := frames[name]
+		for _, k := range fxSizes(i) {
+			before := plains.before(r, f, k)
 			renderFx(r, f)
 			after := fxGrab(r.cam.ColorTexture())
 			if n := differ(before, after); n < 40*k*k {

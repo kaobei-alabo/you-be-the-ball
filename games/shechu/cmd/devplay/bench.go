@@ -50,6 +50,16 @@ type bench struct {
 	nIn       int
 	updates   []time.Duration // CPU time of each Update (every seat's frame: the host's Step, the guests')
 	prof      *os.File        // -cpuprofile, while measuring
+	late      []lateFrame     // what each measured frame held (late.go)
+	cur       lateFrame       // … the frame going on
+	clock     *frameClock
+	lastGC    uint64
+	lastPass  int
+	gc0       uint64 // the counters when measuring began
+	alloc0    uint64
+	pause0    float64
+	tMeasure  time.Time
+	fell      int // times the screen fell to the smaller picture and was put back (-detail)
 }
 
 // startProfile starts -cpuprofile, if asked for.
@@ -75,7 +85,11 @@ func (b *bench) update(d time.Duration) {
 	if b.measuring {
 		b.updates = append(b.updates, d)
 	}
+	b.cur.update += d
 }
+
+// drawn records the CPU time of the window's Draw.
+func (b *bench) drawn(d time.Duration) { b.cur.draw += d }
 
 // gatherR is how near the map's centre a unit counts as in the scene: the
 // camera sees about 384 px either side and 224 north, 203 south.
@@ -152,6 +166,10 @@ func (b *bench) step(v *screen.View) bool {
 	if !b.measuring && el >= b.o.warmup {
 		b.perf.Reset()
 		b.frames, b.measuring, b.last = b.frames[:0], true, time.Time{}
+		b.late, b.lastPass, b.clock = b.late[:0], 0, newFrameClock()
+		var pause float64
+		b.gc0, b.alloc0, pause = b.counters()
+		b.lastGC, b.pause0, b.tMeasure = b.gc0, pause, time.Now()
 		b.startProfile()
 		b.updates = b.updates[:0]
 	}
@@ -163,7 +181,12 @@ func (b *bench) frame() {
 	now := time.Now()
 	if b.measuring && !b.last.IsZero() {
 		b.frames = append(b.frames, now.Sub(b.last))
+		gcs, _, _ := b.clock.read()
+		b.cur.gcs, b.lastGC = gcs-b.lastGC, gcs
+		b.cur.passes, b.lastPass = len(b.perf.Render)-b.lastPass, len(b.perf.Render)
+		b.late = append(b.late, b.cur)
 	}
+	b.cur = lateFrame{}
 	b.last = now
 	if b.v != nil && b.v.Renderer() != nil {
 		b.size = [2]int{b.v.Detail() * 768, b.v.Detail() * 432}
@@ -201,6 +224,7 @@ type result struct {
 	Update          stats
 	Frame           stats
 	FramesOver16ms  int
+	Late            lateCauses
 	UploadMs        float64
 	UploadDraws     int
 	ModelsMs        float64
@@ -242,6 +266,8 @@ func (b *bench) report() int {
 			r.FramesOver16ms++
 		}
 	}
+	r.Late = b.lateCauses()
+	writeHeap()
 	misses := r.misses()
 	r.Fits = len(misses) == 0
 	fmt.Printf("devplay -bench %dx%d, %d seats (%s / %s), %d 3D passes over %.0f s after %.0f s warm-up\n",
@@ -258,6 +284,10 @@ func (b *bench) report() int {
 	fmt.Printf("  draw    median %.3f ms  p99 %.3f  (3D pass + HUD, CPU)\n", r.Draw.Median, r.Draw.P99)
 	fmt.Printf("  update  median %.3f ms  p99 %.3f  (every seat's frame in this one process: the host's Step and Picture, %d guests)\n", r.Update.Median, r.Update.P99, r.Seats-1)
 	fmt.Printf("  frame   median %.3f ms  p99 %.3f  over 16.7 ms: %d of %d (frame p99 budget %v, vsync %v)\n", r.Frame.Median, r.Frame.P99, r.FramesOver16ms, r.Frame.N, budgetFrameP99, b.o.vsync)
+	printLate(r.Late)
+	if b.fell > 0 {
+		fmt.Printf("  quality the screen fell to the smaller picture %d time(s); -detail %d put it back\n", b.fell, b.o.detail)
+	}
 	fmt.Printf("  load    models %.1f ms + world %.1f ms; upload %.1f ms over %d draws; first 3D frame %.0f ms after New\n", r.ModelsMs, r.WorldMs, r.UploadMs, r.UploadDraws, r.FirstFrameMs)
 	fmt.Printf("  memory  peak RSS %.0f MB (budget %d), Go heap in use %.0f MB\n", r.RSSMB, budgetRSSMB, r.HeapMB)
 	if b.o.out != "" {
@@ -319,4 +349,28 @@ func memMB() (rss, heap float64) {
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
 	return rss, float64(m.HeapInuse) / (1 << 20)
+}
+
+// counters is the collections, bytes allocated and GC pause seconds so far.
+func (b *bench) counters() (gcs, alloc uint64, pause float64) {
+	if b.clock == nil {
+		b.clock = newFrameClock()
+	}
+	gcs, alloc, h := b.clock.read()
+	return gcs, alloc, pauseSum(h)
+}
+
+// lateCauses is what the measured late frames held, and the collections
+// over the measured part.
+func (b *bench) lateCauses() lateCauses {
+	if !b.measuring {
+		return lateCauses{}
+	}
+	c := causes(b.frames, b.late)
+	gcs, alloc, pause := b.counters()
+	c.GCs, c.GCPauseMs = gcs-b.gc0, (pause-b.pause0)*1000
+	if s := time.Since(b.tMeasure).Seconds(); s > 0 {
+		c.AllocMBs = float64(alloc-b.alloc0) / (1 << 20) / s
+	}
+	return c
 }

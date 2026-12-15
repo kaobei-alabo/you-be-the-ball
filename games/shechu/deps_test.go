@@ -49,6 +49,7 @@ var rows = map[string]allowed{
 	"internal/worldgen": {mod: []string{"world"}, ext: []string{"golang.org/x/image"}},
 	"internal/models":   {mod: []string{"world", "kit"}, ext: []string{"github.com/qmuntal/gltf"}},
 	"internal/devdrive": {mod: []string{"framework/game", "rules", "world", "kit"}},
+	"internal/bot":      {mod: []string{"framework/game", "rules", "sim", "world", "kit"}},
 	"internal/proof": {mod: []string{"framework/game", "framework/gametest", "framework/realtime",
 		"rules", "sim", "phys", "world", "kit", "devdrive"}},
 	"internal/scene3d": {mod: []string{"worldgen", "models", "view", "world", "kit", "shell/ui"},
@@ -67,7 +68,7 @@ var rows = map[string]allowed{
 
 // pure are the rules-side packages: no Ebitengine, no Tetra3D anywhere in
 // their dependencies. Each must exist (CI's SHECHU_PURE list names them).
-var pure = []string{"world", "kit", "phys", "sim", "rules", "view", "worldgen", "models", "devdrive", "proof"}
+var pure = []string{"world", "kit", "phys", "sim", "rules", "view", "worldgen", "models", "devdrive", "proof", "bot"}
 
 // listed is the part of `go list -json` the test reads.
 type listed struct {

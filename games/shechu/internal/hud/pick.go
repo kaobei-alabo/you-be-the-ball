@@ -14,21 +14,25 @@ import (
 	"github.com/kaobei-alabo/you-be-the-ball/shell/ui"
 )
 
-// The pick screen (1x px): a title and the countdown, the 7 x 2 grid of
-// cards, a line about the hovered 社畜, both teams' line-ups, the keys.
+// The pick screen (1x px): the title and the countdown; the 7 x 2 grid of
+// cards on the left; beside it the hovered 社畜 turning in the studio over
+// its kit; under the grid a line about it; both teams' line-ups; the keys.
 const (
-	cardW, cardH = 92, 104
-	cardGap      = 6
-	gridY        = 50
+	cardW, cardH = 66, 104
+	cardGap      = 4
+	gridX        = 10
+	gridY        = 44
 	faceSz       = 56
-	infoY        = gridY + 2*cardH + cardGap + 6
-	lineupY      = infoY + 22
+	faceTop      = 4 // the face's top inside its card
+	gridW        = 7*cardW + 6*cardGap
+	sideX        = gridX + gridW + 8 // the side panel: stage and kit
+	sideW        = ui.ScreenW - gridX - sideX
+	sideStageH   = 160 // the turntable's height inside the panel
+	infoY        = gridY + 2*cardH + cardGap + 10
+	lineupY      = 306
 	lineupH      = 96
 	lineupRowH   = 22
 )
-
-// gridX is the grid's left edge, centred.
-const gridX = (ui.ScreenW - (view.PickCols*cardW + (view.PickCols-1)*cardGap)) / 2
 
 // cardRect is where card i is.
 func cardRect(i int) image.Rectangle {
@@ -37,29 +41,45 @@ func cardRect(i int) image.Rectangle {
 	return image.Rect(x, y, x+cardW, y+cardH)
 }
 
-// pickScreen draws the whole pick screen.
+// faceRect is the portrait's place on card r.
+func faceRect(r image.Rectangle) image.Rectangle {
+	x := r.Min.X + (cardW-faceSz)/2
+	return image.Rect(x, r.Min.Y+faceTop, x+faceSz, r.Min.Y+faceTop+faceSz)
+}
+
+// pickScreen draws the whole pick screen (or, in the Lineup, the
+// line-up).
 func (h *HUD) pickScreen(l *ebiten.Image, p *view.PickModel) {
 	ui.Fill(l, l.Bounds(), ui.ColBack)
-	h.text(l, StrPickTitle, float64(gridX), 12, 360, ui.Style{Face: ui.Title()})
-	left := int(math.Ceil(max(p.Left, 0)))
-	urgent := left <= 5
-	col := color.Color(colGold)
-	if urgent {
-		col = colAlarm
+	if p.Lineup {
+		h.lineupScreen(l, p)
+		return
 	}
-	rx := float64(ui.ScreenW - gridX)
-	h.text(l, fmt.Sprint(left), rx-20, 10, 60, ui.Style{Face: ui.Title(), Color: col, Align: ui.AlignRight})
-	h.text(l, StrSeconds, rx, 22, 20, ui.Style{Color: ui.ColDim, Align: ui.AlignRight})
+	h.text(l, StrPickTitle, float64(gridX), 10, 360, ui.Style{Face: ui.Title()})
+	h.timer(l, p.Left)
 	me := pickSeat(p, p.Me)
 	for i := range kit.NChars {
 		h.pickCard(l, p, i, me)
 	}
+	h.pickSide(l, p, me)
 	h.pickInfo(l, p, me)
 	for t := world.TeamBlue; t <= world.TeamRed; t++ {
 		h.lineup(l, p, t, me)
 	}
 	h.text(l, ui.Hints(ui.Hint{Key: ui.KeyMove, Does: StrHintMove}, ui.Hint{Key: ui.KeyConfirm, Does: StrHintLock}),
 		ui.ScreenW/2, ui.ScreenH-20, ui.ScreenW-32, ui.Style{Color: ui.ColDim, Align: ui.AlignCenter})
+}
+
+// timer is the seconds left to pick, red over the last five.
+func (h *HUD) timer(l *ebiten.Image, left float64) {
+	n := int(math.Ceil(max(left, 0)))
+	col := color.Color(colGold)
+	if n <= 5 {
+		col = colAlarm
+	}
+	rx := float64(ui.ScreenW - gridX)
+	h.text(l, fmt.Sprint(n), rx-20, 8, 60, ui.Style{Face: ui.Title(), Color: col, Align: ui.AlignRight})
+	h.text(l, StrSeconds, rx, 20, 20, ui.Style{Color: ui.ColDim, Align: ui.AlignRight})
 }
 
 // pickSeat is seat i, or a zero seat that hovers nothing.
@@ -81,28 +101,33 @@ func takenBy(p *view.PickModel, c int) int {
 }
 
 // pickCard is card i: the face, the job name, the role and 近戰/遠程
-// badges; greyed with the picker's name once taken; your cursor in gold
+// tags; greyed with the picker's name once taken; your cursor in gold
 // and your teammates' in their team colour (enemies' are not shown).
 func (h *HUD) pickCard(l *ebiten.Image, p *view.PickModel, i int, me view.PickSeat) {
 	r := cardRect(i)
 	ch := kit.Get(kit.CharID(i))
 	ui.Panel(l, r)
-	fr := image.Rect(r.Min.X+(cardW-faceSz)/2, r.Min.Y+6, r.Min.X+(cardW+faceSz)/2, r.Min.Y+6+faceSz)
 	by := takenBy(p, i)
-	h.face(l, ch.ID, fr, ui.ColBevelLo, by >= 0)
+	mine := by >= 0 && by == p.Me // yours stays bright: only others' picks are greyed
+	h.face(l, ch.ID, faceRect(r), ui.ColBevelLo, by >= 0 && !mine)
 	cx := float64(r.Min.X + cardW/2)
 	nameCol := color.Color(ui.ColText)
-	if by >= 0 {
+	if by >= 0 && !mine {
 		nameCol = ui.ColDisabled
 	}
-	h.text(l, ch.Name, cx, float64(r.Min.Y+64), cardW-8, ui.Style{Color: nameCol, Align: ui.AlignCenter})
-	if by >= 0 { // the picker's name where the badges were
+	h.text(l, ch.Name, cx, float64(r.Min.Y+faceTop+faceSz+3), cardW-6, ui.Style{Color: nameCol, Align: ui.AlignCenter})
+	tagY := r.Max.Y - tagH - 5
+	if by >= 0 { // the picker's name where the tags were
 		s := p.Seats[by]
-		band := image.Rect(r.Min.X+4, r.Min.Y+83, r.Max.X-4, r.Min.Y+83+tagH)
+		band := image.Rect(r.Min.X+3, tagY, r.Max.X-3, tagY+tagH)
 		ui.Fill(l, band, colFrame)
-		h.text(l, s.Name, cx, float64(band.Min.Y+1), float64(band.Dx()-4), ui.Style{Color: colTeam[teamOf(s.Team)], Align: ui.AlignCenter})
+		name, col := s.Name, color.Color(colTeam[teamOf(s.Team)])
+		if mine {
+			name, col = StrPickedMine, colGold
+		}
+		h.text(l, name, cx, float64(band.Min.Y+1), float64(band.Dx()-4), ui.Style{Color: col, Align: ui.AlignCenter})
 	} else {
-		h.badges(l, ch, r, false)
+		h.badges(l, ch, r, tagY)
 	}
 	if p.Solo && ch.NeedsTeammate {
 		mateBadge(l, r.Max.X-3-mateW, r.Min.Y+3)
@@ -113,29 +138,40 @@ func (h *HUD) pickCard(l *ebiten.Image, p *view.PickModel, i int, me view.PickSe
 		}
 		outline(l, r.Inset(2), 1, colTeam[teamOf(s.Team)])
 	}
-	if int(me.Cursor) == i && !me.Locked {
+	if (int(me.Cursor) == i && !me.Locked) || (me.Locked && int(me.Char) == i) {
 		outline(l, r.Inset(-2), 2, colGold)
-	}
-	if me.Locked && int(me.Char) == i {
-		outline(l, r.Inset(-2), 2, colGold)
+	} else if me.Cursor < 0 && !me.Locked && me.Team != world.TeamNeutral && i == firstFree(p) {
+		outline(l, r.Inset(-2), 1, fade(colGold, 0.6)) // where your first press puts the cursor
 	}
 }
 
-// badges is the role and 近戰/遠程 tags at a card's foot.
-func (h *HUD) badges(l *ebiten.Image, ch *kit.Char, r image.Rectangle, dim bool) {
-	reach := StrRanged
-	reachCol := color.RGBA{0x9a, 0xd0, 0xff, 0xff}
-	if ch.Melee {
-		reach, reachCol = StrMelee, color.RGBA{0xff, 0xb0, 0x70, 0xff}
+// firstFree is the first card nobody has locked, where the sim puts a
+// seat's cursor on its first press (sim pickPress), or -1.
+func firstFree(p *view.PickModel) int {
+	for c := range kit.NChars {
+		if takenBy(p, c) < 0 {
+			return c
+		}
 	}
-	role, rc := roleName[ch.Role], color.Color(ui.ColDim)
-	if dim {
-		reachCol, rc = ui.ColDisabled, ui.ColDisabled
-	}
-	cx, y := r.Min.X+cardW/2, r.Min.Y+83
-	h.tag(l, role, cx-3, y, rc, true)
-	h.tag(l, reach, cx+3, y, reachCol, false)
+	return -1
 }
+
+// badges is the role and 近戰/遠程 tags at a card's foot, side by side.
+func (h *HUD) badges(l *ebiten.Image, ch *kit.Char, r image.Rectangle, y int) {
+	reach, reachCol := StrRanged, color.Color(colRanged)
+	if ch.Melee {
+		reach, reachCol = StrMelee, colMelee
+	}
+	cx := r.Min.X + cardW/2
+	h.tag(l, roleName[ch.Role], cx-1, y, ui.ColDim, true)
+	h.tag(l, reach, cx+1, y, reachCol, false)
+}
+
+// The 近戰 and 遠程 tags' colours.
+var (
+	colMelee  = color.RGBA{0xff, 0xb0, 0x70, 0xff}
+	colRanged = color.RGBA{0x9a, 0xd0, 0xff, 0xff}
+)
 
 // tag is a small framed word in c; right puts its right edge on x, else
 // its left edge.
@@ -160,7 +196,8 @@ func outline(l *ebiten.Image, r image.Rectangle, t int, c color.Color) {
 }
 
 // mateW, mateH are the 「需要隊友」 badge's size, 1x px: two heads on a
-// small tag in a card's top-right corner, clear of the face.
+// small tag in a card's top-right corner, over the portrait's backdrop
+// and clear of the face.
 const mateW, mateH = 15, 11
 
 // mateBadge is the small mark on the card of a 社畜 that needs teammates
@@ -180,67 +217,39 @@ func mateBadge(l *ebiten.Image, x, y int) {
 	}
 }
 
-// pickInfo is one line about the 社畜 you hover: its numbers at level 1,
-// and in a 1v1 that it needs teammates (the badge's words).
-func (h *HUD) pickInfo(l *ebiten.Image, p *view.PickModel, me view.PickSeat) {
+// hovered is the 社畜 your seat shows: the locked one, else the cursor's,
+// else -1.
+func hovered(me view.PickSeat) int {
 	c := int(me.Cursor)
 	if me.Locked {
 		c = int(me.Char)
 	}
 	if c < 0 || c >= kit.NChars {
+		return -1
+	}
+	return c
+}
+
+// pickInfo is one line under the grid about the 社畜 you hover: its
+// numbers at level 1, and in a 1v1 that it needs teammates (the badge's
+// words).
+func (h *HUD) pickInfo(l *ebiten.Image, p *view.PickModel, me view.PickSeat) {
+	c := hovered(me)
+	if c < 0 {
 		return
 	}
 	ch := kit.Get(kit.CharID(c))
-	reach := StrRanged
-	if ch.Melee {
-		reach = StrMelee
-	}
-	s := fmt.Sprintf(StrPickInfoFmt, ch.Name, roleName[ch.Role], reach, int(ch.HP), int(ch.Atk.Dmg), int(ch.Atk.Reach), int(ch.Speed))
-	room := float64(ui.ScreenW - 2*gridX)
+	s := fmt.Sprintf(StrPickInfoFmt, int(ch.HP), int(ch.Atk.Dmg), int(ch.Atk.Reach), int(ch.Speed))
+	cx, room := float64(gridX+gridW/2), float64(gridW)
 	if !p.Solo || !ch.NeedsTeammate {
-		h.text(l, s, ui.ScreenW/2, infoY, room, ui.Style{Color: ui.ColDim, Align: ui.AlignCenter})
+		h.text(l, s, cx, infoY, room, ui.Style{Color: ui.ColDim, Align: ui.AlignCenter})
 		return
 	}
 	mate := "　" + StrNeedMate
 	w, mw := ui.Width(ui.Font(), s), ui.Width(ui.Font(), mate)
-	x := math.Round(ui.ScreenW/2 - (w+mw)/2)
+	x := math.Round(cx - (w+mw)/2)
 	h.text(l, s, x, infoY, w, ui.Style{Color: ui.ColDim})
 	h.text(l, mate, x+w, infoY, mw, ui.Style{Color: colNeutral})
-}
-
-// lineup is one team's panel: each of its players and their 社畜 once
-// locked (your teammates' hovers shown dim), else 「選擇中」.
-func (h *HUD) lineup(l *ebiten.Image, p *view.PickModel, t world.Team, me view.PickSeat) {
-	half := (ui.ScreenW - 2*gridX - cardGap) / 2
-	x0 := gridX + int(t)*(half+cardGap)
-	r := image.Rect(x0, lineupY, x0+half, lineupY+lineupH)
-	ui.Panel(l, r)
-	h.text(l, teamName(t), float64(r.Min.X+10), float64(r.Min.Y+4), float64(half-20), ui.Style{Color: colTeam[t]})
-	y := r.Min.Y + 22
-	for j, s := range p.Seats {
-		if s.Team != t {
-			continue
-		}
-		fr := image.Rect(r.Min.X+10, y+1, r.Min.X+26, y+17)
-		nameCol := color.Color(ui.ColText)
-		if j == p.Me {
-			nameCol = colGold
-		}
-		h.text(l, s.Name, float64(r.Min.X+32), float64(y+1), float64(half)*0.55-32, ui.Style{Color: nameCol})
-		cx := float64(r.Min.X) + float64(half)*0.58
-		switch {
-		case s.Locked && s.Char >= 0:
-			h.face(l, kit.CharID(s.Char), fr, colTeam[t], false)
-			h.text(l, kit.Get(kit.CharID(s.Char)).Name, cx, float64(y+1), float64(r.Max.X)-cx-10, ui.Style{Color: ui.ColText})
-		case s.Team == me.Team && s.Cursor >= 0 && int(s.Cursor) < kit.NChars:
-			ui.Fill(l, fr, colTeamDim[t])
-			h.text(l, fmt.Sprintf(StrHoverFmt, kit.Get(kit.CharID(s.Cursor)).Name), cx, float64(y+1), float64(r.Max.X)-cx-10, ui.Style{Color: ui.ColDisabled})
-		default:
-			ui.Fill(l, fr, colTeamDim[t])
-			h.text(l, StrPicking, cx, float64(y+1), float64(r.Max.X)-cx-10, ui.Style{Color: ui.ColDisabled})
-		}
-		y += lineupRowH
-	}
 }
 
 // roleName is what a role is called on the pick screen: the kit card's

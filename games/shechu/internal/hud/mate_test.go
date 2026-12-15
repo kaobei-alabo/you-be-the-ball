@@ -42,9 +42,10 @@ func TestNeedsTeammateMark(t *testing.T) {
 				if want := solo && kit.Get(c).NeedsTeammate; hasBadge != want {
 					t.Errorf("solo %v k%d %s: badge %v, want %v", solo, k, kit.Get(c).Name, hasBadge, want)
 				}
-				face := image.Rect(cr.Min.X+(cardW-faceSz)/2, cr.Min.Y+6, cr.Min.X+(cardW+faceSz)/2, cr.Min.Y+6+faceSz)
-				if overlap := badge.Intersect(face); overlap.Dx()*overlap.Dy() > mateW*mateH/2 {
-					t.Errorf("the badge covers %v of the face", overlap)
+				// The badge sits on the portrait's backdrop corner, never
+				// over the face in its middle.
+				if face := faceRect(cr).Inset(faceSz / 5); badge.Overlaps(face) {
+					t.Errorf("the badge %v covers the face %v", badge, face)
 				}
 			}
 		}

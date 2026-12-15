@@ -3,8 +3,11 @@ package hud
 import (
 	"fmt"
 	"image"
+	"os"
 	"strings"
 	"testing"
+
+	"github.com/hajimehoshi/ebiten/v2"
 
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/view"
@@ -17,6 +20,9 @@ import (
 func TestKitCardFits(t *testing.T) {
 	for c := range kit.CharID(kit.NChars) {
 		for _, k := range []int{1, 2} {
+			if k == 2 && testing.Short() {
+				continue // the card is drawn on the 1x layer: at 2x the same text in the same places
+			}
 			var log []textRec
 			h := New(nil)
 			h.log = &log
@@ -103,16 +109,23 @@ func TestEveryAbilityHasAnIcon(t *testing.T) {
 	defer dump(t, "icons-k2", sheet)
 	for c := range kit.CharID(kit.NChars) {
 		for slot := range 3 {
-			h.abilityIcon(sheet, c, slot, float64(40+slot*72), float64(28+int(c)*58), 2)
+			if !testing.Short() || os.Getenv("SHECHU_PNG_DIR") != "" { // the sheet is for the PNGs: half the test's time on CI
+				h.abilityIcon(sheet, c, slot, float64(40+slot*72), float64(28+int(c)*58), 2)
+			}
 			if iconArt[[2]int{int(c), slot}] == nil {
 				t.Errorf("%s: no icon", kit.Get(c).Ab[slot].Name)
 				continue
 			}
-			img := plain(1)
+			if testing.Short() && (int(c)*3+slot)%2 == 1 {
+				continue // under -short half the icons are painted (CI's software OpenGL takes 0.1-0.3 s an icon); all are checked above
+			}
+			img := ebiten.NewImage(64, 64) // the icon's box and round it, freed at once (plains)
+			img.Fill(colPlain)
 			h.abilityIcon(img, c, slot, 32, 32, 1)
 			if got := changed(pixels(img), image.Rect(16, 16, 48, 48), 1); got < 0.15 {
 				t.Errorf("%s: the icon paints %.0f%% of its box", kit.Get(c).Ab[slot].Name, 100*got)
 			}
+			img.Deallocate()
 		}
 	}
 }

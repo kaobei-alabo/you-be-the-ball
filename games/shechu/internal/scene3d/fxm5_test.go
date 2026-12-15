@@ -37,13 +37,11 @@ func TestCampLooksDraw(t *testing.T) {
 	defer r.SetDetail(1)
 	dir := os.Getenv("SHECHU_FX_DIR")
 	h := hud.New(nil)
-	for name, f := range m5Frames() {
-		for _, k := range []int{1, 2} {
-			r.SetDetail(k)
-			plain := *f
-			plain.Zones, plain.Shots = nil, nil
-			renderFx(r, &plain)
-			before := fxGrab(r.cam.ColorTexture())
+	frames, plains := m5Frames(), plainCache{}
+	for i, name := range sortedNames(frames) {
+		f := frames[name]
+		for _, k := range fxSizes(i) {
+			before := plains.before(r, f, k)
 			renderFx(r, f)
 			after := fxGrab(r.cam.ColorTexture())
 			fighting := name == "outline" || len(f.Zones)+len(f.Shots) > 0

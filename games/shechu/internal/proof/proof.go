@@ -33,6 +33,11 @@ type RunConfig struct {
 	// through phys only, in a tick of their own (s.Tick++ first), as the
 	// sim tests do, so the hard rule is checked on what it does too.
 	Scene func(frame int, s *sim.State)
+	// Drops, if set, says before every frame which seats drop (Away)
+	// and which come back (Back), as the realtime host calls them when a
+	// guest's link goes and when it claims its seat again; an away seat
+	// sends no input.
+	Drops func(frame int) (away, back []game.SeatID)
 }
 
 // Report is what a run measured.
@@ -77,11 +82,19 @@ func Run(t testing.TB, c RunConfig) Report {
 	var meter frameMeter
 	var p *rules.Picture
 	g := newGuard(s.Space)
+	gone := map[game.SeatID]bool{}
 	for tick := range c.Ticks {
 		if c.Scene != nil {
 			c.Scene(tick, s)
 		}
-		evs := r.Step(devdrive.Inputs(ds, p))
+		in := devdrive.Inputs(ds, p)
+		if c.Drops != nil {
+			drop(r.Match, c.Drops, tick, gone)
+			for seat := range gone {
+				delete(in, seat)
+			}
+		}
+		evs := r.Step(in)
 		pic := checkFrame(t, c, tick, s, r.State, g, p)
 		p = &pic
 		rep.Hashes = append(rep.Hashes, s.Hash())
@@ -95,6 +108,20 @@ func Run(t testing.TB, c RunConfig) Report {
 	}
 	rep.MaxFrameBytes, rep.MeanFrameBytes = meter.max, meter.mean()
 	return rep
+}
+
+// drop tells m which seats dropped and came back before frame (Drops),
+// keeping gone, the seats away now.
+func drop(m game.RealtimeMatch[rules.Picture, rules.Input, rules.Event], f func(int) (away, back []game.SeatID), frame int, gone map[game.SeatID]bool) {
+	away, back := f(frame)
+	for _, seat := range away {
+		m.Away(seat)
+		gone[seat] = true
+	}
+	for _, seat := range back {
+		m.Back(seat)
+		delete(gone, seat)
+	}
 }
 
 // checkFrame is Run's two checks of the hard rule after a frame (with the

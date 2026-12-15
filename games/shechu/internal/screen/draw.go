@@ -6,6 +6,7 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/hud"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/rules"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/scene3d"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/view"
@@ -33,23 +34,31 @@ func (v *View) Input(in ui.Input) rules.Input {
 
 // Draw draws the match on dst, taking its scale from dst.Bounds(): the
 // pick screen during Pick and Lineup (the 3D world is generated and
-// uploaded behind it, a slice a frame, never blocking), else the 「載入中」
-// card until the 3D world is ready, then the 3D world view with the names
-// and bars over it and the HUD (the 3-2-1, the fight, the Ending with its
-// result card).
+// uploaded behind it, a slice a frame, never blocking, then the studio's
+// close-up models and portraits), else the 「載入中」 card until the 3D
+// world is ready, then the 3D world view with the names and bars over it
+// and the HUD (the 3-2-1, the fight, the Ending with its result card).
+// Only one 3D scene renders a frame: while the result card shows the
+// 本月最佳員工 close-up, the world keeps its last picture.
 func (v *View) Draw(dst *ebiten.Image) {
 	k := scaleOf(dst)
 	t0 := time.Now()
+	v.watchQuality(k)
 	if v.drawPick(dst, k) {
+		v.drawNotice(dst, k)
 		return
 	}
 	if !v.prepare(dst, k) {
 		return
 	}
+	v.prepareStudio()
 	now := v.now()
 	f := v.frame(now)
+	st, sr := hud.StageOf(f)
 	v.rend.SetDetail(k)
-	v.rend.Render(f, now)
+	if st != hud.StageMVP {
+		v.rend.Render(f, now)
+	}
 	dst.Fill(color.Black)
 	if img := v.rend.Image(); img != nil {
 		op := &ebiten.DrawImageOptions{}
@@ -65,12 +74,15 @@ func (v *View) Draw(dst *ebiten.Image) {
 		v.hud.DrawFeet(wv, f, p, k)
 	}
 	v.hud.DrawWorld(wv, f, p, k)
+	v.hud.SetStudio(v.studioShot(st, sr, f, k, now))
 	v.hud.DrawScreen(dst, f, k)
+	v.drawNotice(dst, k)
 	v.measure(t0)
 }
 
 // drawPick draws the pick screen while the picture says Pick or Lineup,
-// and keeps the upload going behind it; false in every other phase.
+// and keeps the upload going behind it (then the studio's work); false
+// in every other phase.
 func (v *View) drawPick(dst *ebiten.Image, k int) bool {
 	if v.model == nil || v.err != nil {
 		return false
@@ -78,15 +90,19 @@ func (v *View) drawPick(dst *ebiten.Image, k int) bool {
 	if ph := v.lastPhase; ph != rules.PhasePick && ph != rules.PhaseLineup {
 		return false
 	}
-	v.model.SetPortraits(false) // name cards until portraits are baked (M7)
-	f := v.frame(v.now())
+	now := v.now()
+	f := v.frame(now)
 	if f.Pick == nil {
 		return false
 	}
 	if !v.ready {
 		v.upload(k)
+	} else {
+		v.prepareStudio()
 	}
+	st, sr := hud.StageOf(f)
 	dst.Fill(color.Black)
+	v.hud.SetStudio(v.studioShot(st, sr, f, k, now))
 	v.hud.DrawPick(dst, f.Pick, k)
 	return true
 }

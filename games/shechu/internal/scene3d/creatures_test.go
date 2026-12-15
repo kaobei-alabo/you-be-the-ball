@@ -163,13 +163,9 @@ func TestNothingDrawnInsideAStandingCreature(t *testing.T) {
 			n += len(ps)
 			b, _ := checkTile(t, r, tile{cx: x, cy: y, spots: append(append([]spot{}, ps...), cr)})
 			bad += b
-			for _, p := range ps {
-				if o := overlapTile(r, cr, p); o > 0 {
-					shared += o
-					if shared == o {
-						t.Errorf("%s, against %s at (%.1f, %.1f): %d pixels drawn inside it", p.what, cr.what, p.x, p.y, o)
-					}
-				}
+			if o, first := overlapAll(r, cr, ps); o > 0 {
+				shared += o
+				t.Errorf("%s, against %s at (%.1f, %.1f): %d pixels drawn inside it", first.what, cr.what, first.x, first.y, o)
 			}
 		}
 	}
@@ -198,6 +194,37 @@ func overlapTile(r *Renderer, cr, u spot) int {
 		}
 	}
 	return n
+}
+
+// overlapAll is how many pixels of the top-down picture the standing
+// creature cr and any of the units us cover, the creature drawn alone and
+// the units drawn together, and the unit seen at the first such pixel. It
+// finds what overlapTile for each unit would: drawn together, the units
+// cover exactly the pixels they cover one by one (each is opaque, and the
+// body layers draw what single draws do: TestLayersDrawLikeSingles), so a
+// pixel one unit shares with the creature is a unit pixel of the joint
+// picture too. Two passes a creature instead of two for each of its 150
+// pushers: about 5 s instead of 300 s on CI's software OpenGL.
+func overlapAll(r *Renderer, cr spot, us []spot) (n int, first spot) {
+	r.asUnits = true
+	defer func() { r.asUnits = false }()
+	r.SetTopDown(true, cr.x, cr.y)
+	a := grab(r, &view.Frame{Own: -1, Units: []view.Unit{unitOf(cr, 0xfff)}})
+	f := &view.Frame{Own: -1}
+	for i, u := range us {
+		f.Units = append(f.Units, unitOf(u, uint16(i+1)))
+	}
+	b := grab(r, f)
+	for i := 0; i+3 < len(a.Pix); i += 4 {
+		cb := color.NRGBA{b.Pix[i], b.Pix[i+1], b.Pix[i+2], b.Pix[i+3]}
+		if !IsUnitColour(color.NRGBA{a.Pix[i], a.Pix[i+1], a.Pix[i+2], a.Pix[i+3]}) || !IsUnitColour(cb) {
+			continue
+		}
+		if n++; n == 1 {
+			first = us[max(0, min(int(cb.G)|int(cb.B)<<8-1, len(us)-1))]
+		}
+	}
+	return n, first
 }
 
 // unitOf is spot s as a frame's unit with id (a 社畜 or a minion in blue:
@@ -307,12 +334,21 @@ func TestAStandingCreatureCatchesAGhost(t *testing.T) {
 	in := float64(world.FootOf(world.KindCopier).HW)/world.Sub + 12 - 10 // a 24 px foot's centre, its foot 10 px into the box
 	cr := spot{x: x, y: y, yaw: view.SouthYaw, kind: world.KindCopier, clipName: models.ClipIdle}
 	ghost := spot{x: x + in, y: y, yaw: math.Pi, kind: world.KindHero, clipName: models.ClipWalk, clip: 0.3}
+	// overlapAll, which the test above uses, must catch it among the
+	// pushers that do not reach in, as overlapTile does alone.
+	pushers := pressSpots(c.Spots[0], world.KindCopier)
 	if o := overlapTile(r, cr, ghost); o == 0 {
 		t.Errorf("a 社畜 10 px inside the copier's box was not caught")
+	}
+	if o, first := overlapAll(r, cr, append(append([]spot{}, pushers...), ghost)); o == 0 || first != ghost {
+		t.Errorf("among %d pushers, a 社畜 10 px inside the copier's box was not caught (%d pixels)", len(pushers), o)
 	}
 	ghost.x += 10
 	if o := overlapTile(r, cr, ghost); o != 0 {
 		t.Errorf("a 社畜 touching the copier's box shares %d pixels with it", o)
+	}
+	if o, _ := overlapAll(r, cr, append(append([]spot{}, pushers...), ghost)); o != 0 {
+		t.Errorf("pushers and a 社畜 touching the copier's box share %d pixels with it", o)
 	}
 }
 

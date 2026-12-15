@@ -5,6 +5,7 @@ import (
 
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/rules"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/scene3d"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/view"
 	"github.com/kaobei-alabo/you-be-the-ball/shell"
 )
 
@@ -14,6 +15,9 @@ import (
 type Resources struct {
 	once    sync.Once
 	pending *scene3d.Pending
+	// quality decides the automatic fall to the smaller picture, once
+	// per app run (architecture 6.2), so it is kept across matches.
+	quality view.Quality
 }
 
 // NewResources allocates the struct only: no generation, no goroutine.

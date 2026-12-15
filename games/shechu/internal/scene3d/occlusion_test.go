@@ -37,9 +37,9 @@ func TestBuildingsDoNotSwallowUnits(t *testing.T) {
 	w := world.Get()
 	sp := phys.NewSpace(w)
 	f := world.FootOf(world.KindHero)
-	step := int32(8)
+	step, looks := int32(8), lookAheads
 	if testing.Short() {
-		step = 24
+		step, looks = 24, []float64{-view.LookFaceY, view.LookFaceY} // the two extremes: a third fewer pictures on CI
 	}
 	worst, n := 1.0, 0
 	for i, b := range w.Buildings {
@@ -50,7 +50,7 @@ func TestBuildingsDoNotSwallowUnits(t *testing.T) {
 				continue
 			}
 			seen := 1.0
-			for _, la := range lookAheads {
+			for _, la := range looks {
 				seen = min(seen, seenShare(r, p, la))
 			}
 			n++

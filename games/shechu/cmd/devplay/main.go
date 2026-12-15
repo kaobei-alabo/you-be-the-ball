@@ -59,6 +59,7 @@ type opts struct {
 	speed      int
 	untilOver  bool
 	scene      string
+	dropAt     string
 	cast       []kit.CharID // every seat's 社畜, from -pick
 	shotList   []shotAt
 }
@@ -98,6 +99,7 @@ func parse() opts {
 	flag.BoolVar(&o.walls, "walls", false, "draw the Walk mask's edges in red over the 3D world (SHECHU_DEBUG=walls)")
 	flag.BoolVar(&o.feet, "feet", false, "outline every foot (SHECHU_DEBUG=feet)")
 	flag.Uint64Var(&o.seed, "seed", 1, "the match seed, also the drivers' seed")
+	flag.StringVar(&o.dropAt, "drop", "", "pull a driven guest out and back in: seat@when/for, e.g. 1@fight+20s/12s (its link closes, it is 去開會, then it dials again)")
 	flag.BoolVar(&o.vsync, "vsync", true, "wait for the display (off with -bench to measure without it)")
 	flag.IntVar(&o.selftest, "ghost-selftest", 0, "pretend the ghost check failed at this host tick, to check that devplay reports it")
 	flag.Parse()

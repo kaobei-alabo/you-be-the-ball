@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"image/png"
 	"math"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"testing"
@@ -44,13 +45,14 @@ func TestTopDownNoUnitUnderASolid(t *testing.T) {
 	spots = append(spots, lane...)
 	spots = append(spots, castSpots(stride)...)                                     // a hand raised to cast (M4)
 	spots = append(spots, wallSpots(stride*2, world.LayerWalk, world.KindDecoy)...) // the 董事長立牌 (M4)
-	spots = append(spots, recordedSpots(t, secs)...)
+	spots = append(spots, shortSample(recordedSpots(t, secs))...)
 	camp := recordedCampSpots(t, secs) // M5: the camps, their creatures and the 社畜 at them
-	spots = append(spots, camp...)
 	var kinds [world.KindClock + 1]int
 	for _, s := range camp {
 		kinds[s.kind]++
 	}
+	camp = shortSample(camp)
+	spots = append(spots, camp...)
 	t.Logf("the camp run by kind: %v", kinds)
 	for k := world.KindCopier; k <= world.KindClock; k++ {
 		if kinds[k] == 0 {
@@ -82,6 +84,30 @@ func TestTopDownNoUnitUnderASolid(t *testing.T) {
 		t.Errorf("%d unit pixels are drawn under a solid", bad)
 	}
 }
+
+// shortSample is the recorded spots ss the picture test draws: all of
+// them, but under -short (or the race detector) a fixed draw of one in
+// shortKeep, every standing creature kept (planOverlap holds the units
+// against them). The recorded runs give about 23,000 spots a few px apart
+// along their paths; drawing them all is most of the test's two minutes
+// on CI's software OpenGL, while the wall spots, which stand each kind of
+// unit at the extreme spot beside every wall, are always drawn in full.
+func shortSample(ss []spot) []spot {
+	if !testing.Short() && !raceOn {
+		return ss
+	}
+	rng := rand.New(rand.NewPCG(31, 7)) // fixed: every -short run draws the same spots
+	out := ss[:0:0]
+	for _, s := range ss {
+		if s.stands != 0 || rng.IntN(shortKeep) == 0 {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// shortKeep is shortSample's one in so many.
+const shortKeep = 3
 
 // spot is one unit to draw.
 type spot struct {

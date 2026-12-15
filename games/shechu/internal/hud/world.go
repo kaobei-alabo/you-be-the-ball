@@ -2,6 +2,7 @@ package hud
 
 import (
 	"fmt"
+	"image"
 	"image/color"
 	"math"
 	"slices"
@@ -41,6 +42,7 @@ func (h *HUD) DrawWorld(dst *ebiten.Image, f *view.Frame, p Projector, k int) {
 		}
 	}
 	slices.SortFunc(h.order, func(a, b drawn) int { return int(a.sy - b.sy) })
+	mineFirst(h.order, f.Units)
 	fs := h.facesAt(k)
 	kk := float64(k)
 	h.campBars = h.campBars[:0]
@@ -216,6 +218,8 @@ func (h *HUD) heroBar(dst *ebiten.Image, u *view.Unit, shield int32, sx, sy floa
 		col = colGold
 	}
 	ny := y - kk - ui.LineHeight(fs.name)
+	tw := ui.Width(fs.name, name) // a dark pill, so the name reads over lit signs and other labels
+	ui.Fill(dst, image.Rect(int(sx-tw/2-2*kk), int(ny), int(sx+tw/2+2*kk), int(ny+ui.LineHeight(fs.name))), colTag)
 	h.text(dst, name, sx, ny, 60*kk, ui.Style{Face: fs.name, Color: col, Align: ui.AlignCenter, Shadow: true})
 	nw := max(w, ui.Width(fs.name, name)) + 12*kk // the level badge on the left
 	h.nameBoxes = append(h.nameBoxes, nameBox{sx - nw/2, ny, sx + nw/2, y + hh})
@@ -398,5 +402,19 @@ func (h *HUD) numbers(dst *ebiten.Image, f *view.Frame, p Projector, k int, fs *
 		// read as one long one (「10000」 for 100 and 00, the look review).
 		h.nameBoxes = append(h.nameBoxes, nameBox{sx - w/2 - float64(k), y, sx + w/2 + float64(k), y + lh})
 		h.text(dst, s, math.Round(sx), math.Round(y), 60*float64(k), ui.Style{Face: fs.name, Color: c, Align: ui.AlignCenter, Shadow: true})
+	}
+}
+
+// mineFirst moves your own 社畜 to the front of the draw order (the rest
+// keep theirs): its bar and name are placed first, so every other label,
+// number and shout is kept clear of them and yours is never buried in a
+// teamfight.
+func mineFirst(order []drawn, us []view.Unit) {
+	for i, d := range order {
+		if us[d.i].Mine && us[d.i].Kind == world.KindHero {
+			copy(order[1:i+1], order[:i])
+			order[0] = d
+			return
+		}
 	}
 }

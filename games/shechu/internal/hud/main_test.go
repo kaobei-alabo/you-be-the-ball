@@ -49,8 +49,23 @@ var colPlain = color.RGBA{0x58, 0x66, 0x5c, 0xff}
 func plain(k int) *ebiten.Image {
 	img := ebiten.NewImage(ui.ScreenW*k, ui.ScreenH*k)
 	img.Fill(colPlain)
+	plains = append(plains, img)
+	if len(plains) > keepPlains {
+		plains[0].Deallocate()
+		plains = plains[1:]
+	}
 	return img
 }
+
+// plains are the latest screens plain made. Every test runs inside one
+// Ebitengine frame, and an image dropped there is freed only at the end
+// of a frame, so the package's hundreds of screens piled up in the GPU
+// atlases, and on CI's software OpenGL every later draw got slower (the
+// scale test took 9 s after the text test instead of 3 s). So all but the
+// keepPlains newest are freed at once; no test holds more than a few.
+var plains []*ebiten.Image
+
+const keepPlains = 8
 
 // pixels reads img back.
 func pixels(img *ebiten.Image) *image.RGBA {
@@ -114,9 +129,10 @@ func changed(img *image.RGBA, r image.Rectangle, k int) float64 {
 	r = image.Rect(r.Min.X*k, r.Min.Y*k, r.Max.X*k, r.Max.Y*k).Intersect(img.Bounds())
 	n, all := 0, 0
 	for y := r.Min.Y; y < r.Max.Y; y++ {
-		for x := r.Min.X; x < r.Max.X; x++ {
+		row := img.Pix[img.PixOffset(r.Min.X, y):img.PixOffset(r.Max.X, y)] // the bytes straight: RGBAAt was most of the time
+		for o := 0; o < len(row); o += 4 {
 			all++
-			if img.RGBAAt(x, y) != colPlain {
+			if row[o] != colPlain.R || row[o+1] != colPlain.G || row[o+2] != colPlain.B || row[o+3] != colPlain.A {
 				n++
 			}
 		}

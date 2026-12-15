@@ -43,6 +43,23 @@ const (
 	seedSalt = 0x73686563
 )
 
+// Players who drop (design.md "Flow", architecture 4.13). Away time is
+// counted in fight, countdown and ending ticks (AwayFor), never in
+// Gather, Pick or Lineup.
+const (
+	// ForfeitAfter: a team whose every player has been away this long
+	// loses (EndForfeit). Both teams on one tick: a draw.
+	ForfeitAfter kit.Sec = 15
+	// ShortAfter: a teammate away longer than this counts as missing. The
+	// framework's room holds a dropped seat about 10 s, so by then the
+	// seat is usually gone for the match.
+	ShortAfter kit.Sec = 10
+	// ShortBonus is the short-handed bonus per missing teammate: × (1 +
+	// ShortBonus × n) on most health and on every hit the 社畜 deals
+	// (design.md's proposal, to be set by playtest).
+	ShortBonus = 0.15
+)
+
 // Damage (design.md "Aim rules", map.md section 4).
 const (
 	HeroToBldg           = 0.5   // every 社畜 hit deals 50% to buildings …

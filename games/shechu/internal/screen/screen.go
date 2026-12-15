@@ -34,9 +34,12 @@ type View struct {
 	start   time.Time // the view's own time line, for every now
 	debug   DebugFlags
 
-	detail   int  // 1 or 2 (architecture 6.2)
-	forced   bool // SHECHU_DETAIL or the menu chose it
-	resolved bool // the default was read from the monitor
+	detail   int           // 1 or 2 (architecture 6.2)
+	forced   bool          // SHECHU_DETAIL, the menu or SetDetail chose it: no automatic fall
+	resolved bool          // the default was read from the monitor
+	fellAt   time.Duration // when the automatic fall happened, for its notice; < 0 none
+
+	portraits bool // the baked portraits are with the HUD and the model
 
 	model *view.Model // made with the first picture
 	rend  *scene3d.Renderer
@@ -62,8 +65,9 @@ type View struct {
 // assets are ready, in Draw.
 func New(m shell.Match, r *Resources) (*View, error) {
 	v := &View{m: m, res: r, pending: r.Start(), start: time.Now(), detail: 1, held: view.DirNone,
-		hud: hud.New(nil), debug: Debug}
+		hud: hud.New(nil), debug: Debug, fellAt: -1}
 	v.readEnv()
+	r.quality.NewClock() // this View's times start at 0
 	v.hud.SetSeats(seatNames(m), int(m.Me))
 	return v, nil
 }
@@ -119,6 +123,8 @@ func (v *View) Update(p rules.Picture, evs []rules.Event) {
 	v.model.Held(v.held, v.card)
 	v.model.HeldAttack(v.atk)
 	v.model.Push(p, evs, v.now())
+	v.model.SetPortraits(v.portraits)
+	v.playSounds(&p, evs)
 	v.lastPhase = p.Phase
 	copyPicture(&v.pic, &p)
 }
@@ -140,13 +146,18 @@ func copyPicture(dst, p *rules.Picture) {
 
 // Detail implements shell.Detailed: 2 on a Retina screen unless forced or
 // chosen in the menu, else 1 (architecture 6.2). The monitor is asked on
-// the first call, which is on the game loop.
+// the first call, which is on the game loop. Once the automatic fall has
+// happened in this run, every later match keeps the smaller picture too,
+// unless someone chooses the size.
 func (v *View) Detail() int {
 	if !v.forced && !v.resolved {
 		v.resolved = true
 		if mon := ebiten.Monitor(); mon != nil && mon.DeviceScaleFactor() >= 2 {
 			v.detail = 2
 		}
+	}
+	if !v.forced && v.res != nil && v.res.quality.Fell() {
+		v.detail = 1
 	}
 	return v.detail
 }
@@ -178,6 +189,7 @@ func (v *View) DrawResult(dst *ebiten.Image, result []byte) {
 // Close frees the match's state; the generated and uploaded assets stay for
 // rematches.
 func (v *View) Close() {
+	v.stopSounds()
 	if v.rend != nil {
 		v.rend.Close()
 	}

@@ -17,6 +17,9 @@ import (
 func TestTextFits(t *testing.T) {
 	for _, e := range allViews {
 		for _, k := range []int{1, 2} {
+			if k == 2 && e.screen && testing.Short() {
+				continue // a screen is drawn on the 1x layer: at 2x the same text in the same places
+			}
 			t.Run(fmt.Sprintf("%s-k%d", e.name, k), func(t *testing.T) {
 				var log []textRec
 				h := New(nil)
@@ -124,8 +127,8 @@ func TestLayout(t *testing.T) {
 	if !cardR.In(image.Rect(0, topBarH, ui.ScreenW, bottomY)) {
 		t.Errorf("the result card %v leaves the world view", cardR)
 	}
-	if !(colName+colNameW <= colChar && colChar+colCharW <= colKills-40 && colKills <= colDeaths-40 &&
-		colDeaths <= colLevel-40 && colLevel <= colMVP && colMVP+colMVPW <= cardR.Dx()-8) {
+	if !(colName+colNameW <= colChar && colChar+colCharW <= colKills-40 && colKills <= colAssist-40 && colAssist <= colDeaths-40 &&
+		colDeaths <= colLevel-40 && colLevel <= colMVP && colMVP+colMVPW <= cardLeftW-6) {
 		t.Error("the result card's columns overlap")
 	}
 }
@@ -134,38 +137,53 @@ func TestLayout(t *testing.T) {
 // k = 2 is the 1x HUD with every pixel made a 2x2 block, so it is exactly
 // as crisp as the app's own screens.
 func TestHUDScalesPixelForPixel(t *testing.T) {
+	n := 0
 	for _, e := range allViews {
 		if !e.screen {
 			continue
+		}
+		if n++; testing.Short() && n%3 != 1 {
+			continue // every layer goes through the same begin and end: under -short a third of the elements, the same each run
 		}
 		t.Run(e.name, func(t *testing.T) {
 			one, two := plain(1), plain(2)
 			e.draw(t, New(nil), one, 1, false)
 			e.draw(t, New(nil), two, 2, false)
 			a, b := pixels(one), pixels(two)
-			bad := 0
-			for y := range ui.ScreenH {
-				for x := range ui.ScreenW {
-					p := a.RGBAAt(x, y)
-					for _, q := range [4][2]int{{0, 0}, {1, 0}, {0, 1}, {1, 1}} {
-						if !near(p, b.RGBAAt(2*x+q[0], 2*y+q[1])) {
-							bad++
-						}
-					}
-				}
-			}
-			if bad > 0 {
+			if bad := scaledBad(a, b); bad > 0 {
 				t.Errorf("%d pixels of the 2x HUD differ from the 1x one", bad)
 			}
 		})
 	}
 }
 
-// near is whether two colours differ by at most 3 in every channel (the
-// layer's premultiplied blend rounds differently from drawing straight).
-func near(a, b interface{ RGBA() (r, g, b, a uint32) }) bool {
-	ar, ag, ab, aa := a.RGBA()
-	br, bg, bb, ba := b.RGBA()
-	d := func(x, y uint32) bool { return x>>8 <= (y>>8)+3 && y>>8 <= (x>>8)+3 }
-	return d(ar, br) && d(ag, bg) && d(ab, bb) && d(aa, ba)
+// scaledBad is how many pixels of the 2x picture b are not near the 1x
+// pixel of a they come from (each 1x pixel a 2x2 block). It reads the
+// pixel bytes straight: through color.Color, the 1.3 million comparisons
+// a picture were most of the test's time.
+func scaledBad(a, b *image.RGBA) int {
+	bad := 0
+	for y := range ui.ScreenH {
+		for x := range ui.ScreenW {
+			p := a.Pix[a.PixOffset(x, y):][:4]
+			for _, q := range [4][2]int{{0, 0}, {1, 0}, {0, 1}, {1, 1}} {
+				if !near(p, b.Pix[b.PixOffset(2*x+q[0], 2*y+q[1]):][:4]) {
+					bad++
+				}
+			}
+		}
+	}
+	return bad
+}
+
+// near is whether two RGBA pixels differ by at most 3 in every channel
+// (the layer's premultiplied blend rounds differently from drawing
+// straight).
+func near(a, b []byte) bool {
+	for i := range 4 {
+		if int(a[i]) > int(b[i])+3 || int(b[i]) > int(a[i])+3 {
+			return false
+		}
+	}
+	return true
 }

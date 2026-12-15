@@ -52,6 +52,7 @@ type app struct {
 	err       error
 	stopped   bool
 	cardClock showClock // -scene abilities: when the window holds X
+	drop      dropPlan  // -drop: a guest pulled out and back in
 }
 
 // driven is one guest seat held by a driver.
@@ -79,9 +80,9 @@ func newApp(o opts, shotAt []shotAt) (*app, error) {
 	case "teamfight":
 		g.fill = teamfight()
 	case "siege":
-		g.fill = siege(siegeX, siegeY)
+		g.fill = siege(siegeX, siegeY, false)
 	case "hq":
-		g.fill = siege(hqX, hqY)
+		g.fill = siege(hqX, hqY, true)
 	case "abilities":
 		g.fill = showMarksFiller()
 	case "teamfight-worst":
@@ -94,6 +95,10 @@ func newApp(o opts, shotAt []shotAt) (*app, error) {
 	a := &app{o: o, tps: rules.New().TPS(), setup: setupFor(o.seats, o.seed), ghosts: g, cardClock: showClock{first: -1},
 		links: &links{ln: ln, lag: o.lag, jitter: o.jitter, seed: o.seed}, shotAt: shotAt, joinCh: make(chan *driven, 8)}
 	screen.Debug.Walls, screen.Debug.Feet = o.walls, o.feet
+	if a.drop, err = parseDrop(o.dropAt, o.seats); err != nil {
+		_ = ln.Close()
+		return nil, err
+	}
 	a.game = gameFor(o, a.ghosts, &a.views)
 	if o.self != "keys" {
 		if a.self, err = a.driver(o.self, a.shownSeat()); err != nil {

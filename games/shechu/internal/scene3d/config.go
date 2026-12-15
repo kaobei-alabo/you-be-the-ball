@@ -31,16 +31,17 @@ const (
 // shadow and a 32-triangle team ring, both flat just above the ground so they
 // never look like something standing on walkable ground.
 const (
-	BlobSegs  = 16
-	BlobY     = 0.03 // units
-	BlobAlpha = 0.55 // at the centre; the rim fades to 0
-	RingSegs  = 18   // 2 triangles each: 36 (an enemy's, with its gaps, 24)
-	RingY     = 0.04
-	RingInner = 0.56      // units, the ring's inner and outer diameters for a 24 px
-	RingOuter = 0.82      // foot (0.75 units across), scaled with the foot
-	footUnits = 24.0 / 32 // the foot the ring and blob radii are given for
-	RingAlpha = 217       // the ring's alpha, 0.85 of 255
-	RingGaps  = 6         // segments left out of an enemy's ring, evenly (RingSegs divides by it)
+	BlobSegs     = 16
+	BlobY        = 0.03 // units
+	BlobAlpha    = 0.55 // at the centre; the rim fades to 0
+	RingSegs     = 18   // 2 triangles each: 36 (an enemy's, with its gaps, 24)
+	RingY        = 0.04
+	RingInner    = 0.56      // units, the ring's inner and outer diameters for a 24 px
+	RingOuter    = 0.82      // foot (0.75 units across), scaled with the foot
+	footUnits    = 24.0 / 32 // the foot the ring and blob radii are given for
+	RingAlpha    = 217       // the ring's alpha, 0.85 of 255
+	RingMinAlpha = 0.5       // a unit faded below this shows no ring (ringShown)
+	RingGaps     = 6         // segments left out of an enemy's ring, evenly (RingSegs divides by it)
 	// HeroRing is how much wider a 社畜's ring is than a minion's of the
 	// same foot: in a teamfight the 社畜 must be found at a glance.
 	HeroRing = 1.35

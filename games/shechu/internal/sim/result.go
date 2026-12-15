@@ -75,7 +75,8 @@ func (s *State) result() Result {
 
 // MVP is the seat of 本月最佳員工 as things stand: the best mvpScore on the
 // winning side (overall on a draw or before the end; the lower seat on a
-// tie). The Picture names it during the Ending, so the result card drawn
+// tie), or -1 when nobody there scored above 0 (a draw with all at zero
+// names nobody: 本月從缺). The Picture names it during the Ending, so the result card drawn
 // inside the Ending agrees with the result that follows.
 func (s *State) MVP() int {
 	mvp, best := -1, 0.0
@@ -84,7 +85,7 @@ func (s *State) MVP() int {
 		if l := s.End.Loser; s.End.Reason != EndNone && l <= world.TeamRed && h.Team == l {
 			continue
 		}
-		if sc := mvpScore(&h.Stats); mvp < 0 || sc > best {
+		if sc := mvpScore(&h.Stats); sc > best { // nobody above 0: 本月從缺
 			mvp, best = i, sc
 		}
 	}
