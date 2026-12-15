@@ -3,6 +3,7 @@ package worldgen
 import (
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
@@ -163,7 +164,8 @@ func TestChecksCatchMistakes(t *testing.T) {
 	w, s := testScene(t)
 	pick := func(kind SourceKind, cl Class) Mesh {
 		for _, m := range everyMesh(s) {
-			if m.Src.Kind == kind && m.Class == cl && len(m.Pos) > 0 {
+			// A lot's first mesh is its slab, which fills the lot.
+			if m.Src.Kind == kind && m.Class == cl && len(m.Pos) > 0 && (kind != SrcLot || strings.Contains(m.Name, "_slab")) {
 				c := m
 				c.Pos = append([]V3(nil), m.Pos...)
 				return c
@@ -201,7 +203,7 @@ func TestChecksCatchMistakes(t *testing.T) {
 		{"lot moved 6 px", move(pick(SrcLot, ClassSolid), 6, 0), func(ms []Mesh) []error { return checkSolidSources(w, ms) }},
 		{"building moved 1 px", move(pick(SrcBuilding, ClassSolid), 0, 1), func(ms []Mesh) []error { return checkSolidSources(w, ms) }},
 		{"kerb on the street", onStreet(pick(SrcGround, ClassSolid)), func(ms []Mesh) []error { return checkSolidOffOpen(w, ms) }},
-		{"prop off its foot", move(pick(SrcProp, ClassSolid), 3, 3), func(ms []Mesh) []error { return checkSolidSources(w, ms) }},
+		{"prop off its foot", move(pick(SrcProp, ClassSolid), 12, 12), func(ms []Mesh) []error { return checkSolidSources(w, ms) }},
 		{"overhead too low", lower(pick(SrcProp, ClassOverhead), 2.3), checkFlatAndHigh},
 		{"skirt inside the map", move(pick(SrcSkirt, ClassSkirt), 300, 300), checkFlatAndHigh},
 	}

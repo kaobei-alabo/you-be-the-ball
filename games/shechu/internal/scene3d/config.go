@@ -41,6 +41,9 @@ const (
 	footUnits = 24.0 / 32 // the foot the ring and blob radii are given for
 	RingAlpha = 217       // the ring's alpha, 0.85 of 255
 	RingGaps  = 6         // segments left out of an enemy's ring, evenly (RingSegs divides by it)
+	// HeroRing is how much wider a 社畜's ring is than a minion's of the
+	// same foot: in a teamfight the 社畜 must be found at a glance.
+	HeroRing = 1.35
 )
 
 // Lighting: statics are shadeless (their light is baked into vertex colours

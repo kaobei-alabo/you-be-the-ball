@@ -9,6 +9,7 @@ import (
 	"github.com/solarlune/tetra3d"
 
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/models"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
 )
 
 // gpuWorld is everything uploaded once per app run: the Tetra3D scene with
@@ -16,14 +17,15 @@ import (
 // the package (game goroutine only), so a rematch uploads nothing; each
 // Renderer adds only its own camera and units.
 type gpuWorld struct {
-	assets  *Assets
-	scene   *tetra3d.Scene
-	mats    *materials
-	marks   *markers
-	byGroup [nGroups][]*tetra3d.Model
-	bldg    [14][4]*tetra3d.Model // every building in each damage state; one shows at a time (buildings.go)
-	tmpls   map[models.Spec]*template
-	names   []string // every static model's name
+	assets    *Assets
+	scene     *tetra3d.Scene
+	mats      *materials
+	marks     *markers
+	byGroup   [nGroups][]*tetra3d.Model
+	bldg      [14][4]*tetra3d.Model // every building in each damage state; one shows at a time (buildings.go)
+	fallState                       // the 總公司 collapse of an Ending (buildings.go)
+	tmpls     map[models.Spec]*template
+	names     []string // every static model's name
 
 	jobs    []job // the upload, a slice at a time
 	next    int
@@ -60,6 +62,7 @@ func gpuFor(a *Assets) *gpuWorld {
 	for i, img := range a.World.Ground {
 		g.add(fmt.Sprintf("ground%d", i), imageWork(img), func() error { return g.groundTile(i) })
 	}
+	g.add("atlas", imageWork(a.World.Atlas), g.atlas)
 	for _, b := range batchesOf(a.World) {
 		g.add(b.name, batchWork(b), func() error { return g.addBatch(b) })
 	}
@@ -67,6 +70,9 @@ func gpuFor(a *Assets) *gpuWorld {
 		w := 0
 		for st := range g.bldg[i] {
 			w += batchWork(buildingBatch(a.World, i, st))
+		}
+		if i == world.HQ(world.TeamBlue) || i == world.HQ(world.TeamRed) {
+			w += batchWork(buildingBatch(a.World, i, 0)) // the collapsing copy
 		}
 		g.add(fmt.Sprintf("building%02d", i), w, func() error { return g.addBuilding(i) })
 	}
@@ -178,6 +184,11 @@ func (g *gpuWorld) addBuilding(i int) error {
 		g.bldg[i][st] = m
 		g.names = append(g.names, m.Name())
 	}
+	for t := range g.fall {
+		if world.HQ(world.Team(t)) == i {
+			g.addFall(t, i)
+		}
+	}
 	return nil
 }
 
@@ -190,6 +201,22 @@ func (g *gpuWorld) addTemplate(s models.Spec) error {
 	return nil
 }
 
+// atlas uploads worldgen's atlas, the texture every static mesh but the
+// ground shows: white where a mesh is plain (its vertex colours are its
+// look), sign text elsewhere.
+func (g *gpuWorld) atlas() error {
+	img := g.assets.World.Atlas
+	if img == nil {
+		return nil
+	}
+	tex := ebiten.NewImageFromImage(img)
+	for _, m := range []*tetra3d.Material{g.mats.solid, g.mats.top, g.mats.decal} {
+		m.Texture, m.UseTexture = tex, true
+		m.TextureFilterMode = tetra3d.TextureFilterNearest
+	}
+	return nil
+}
+
 // dropCPU frees the CPU-side copies the GPU now holds (the meshes and the
 // ground images); the height grid, the minimap and the masks stay
 // (architecture 6.1).
@@ -197,6 +224,7 @@ func (g *gpuWorld) dropCPU() error {
 	s := g.assets.World
 	s.Meshes = nil
 	s.Ground = [4]*image.NRGBA{}
+	s.Atlas = nil
 	return nil
 }
 
@@ -222,7 +250,16 @@ func (g *gpuWorld) setMask(on, noSolids bool) {
 			m.Mesh().VertexActiveColorChannel = ch
 		}
 	}
+	for _, m := range g.fall {
+		if m != nil {
+			m.Mesh().VertexActiveColorChannel = ch
+		}
+	}
 	g.scene.World.LightingOn = !on
+	// The ID colours of mask mode are vertex colours alone.
+	for _, m := range []*tetra3d.Material{g.mats.solid, g.mats.top, g.mats.decal} {
+		m.UseTexture = !on && m.Texture != nil
+	}
 }
 
 // UploadMostWork is the most bytes one Upload call handed the GPU so far

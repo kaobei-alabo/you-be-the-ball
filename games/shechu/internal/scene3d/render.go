@@ -71,6 +71,10 @@ func (r *Renderer) Upload(budget time.Duration) (done bool, err error) {
 	r.cam = tetra3d.NewCamera("cam", ViewW*r.detail, ViewH*r.detail)
 	r.cam.DebugInfo.On = false
 	r.cam.RenderDepth = true
+	// Tetra3D maps textures affinely unless asked: across a ground quad the
+	// paint then drifts off the geometry (a kerb line or a building's
+	// under-paint beside it); corrected mapping costs nothing measurable.
+	r.cam.PerspectiveCorrectedTextureMapping = true
 	r.eye = poseCamera(r.cam, mapCentre)
 	r.units = tetra3d.NewNode("units")
 	r.g.scene.Root.AddChildren(r.units)
@@ -116,11 +120,7 @@ func (r *Renderer) render(f *view.Frame) {
 	r.g.setBuildings(f, mask, r.noSolids)
 	r.placeUnits(f)
 	r.bodies.arrange(r.insts, r.cam, r.eye)
-	if f != nil {
-		r.shots.place(f.Shots, mask)
-	} else {
-		r.shots.place(nil, mask)
-	}
+	r.shots.placeFrame(f, mask)
 	r.cam.ClearWithColor(r.clear())
 	r.cam.RenderScene(r.g.scene)
 }

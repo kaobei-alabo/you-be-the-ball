@@ -68,3 +68,32 @@ const (
 	StrHintLock    = "確定"
 	StrPickInfoFmt = "%s．%s．%s　血量 %d　攻擊 %d　射程 %d　移速 %d"
 )
+
+// The ability slots, the status row and the kit card (M3).
+const (
+	StrNoTarget   = "沒有目標"
+	StrLockedFmt  = "%d級開放"
+	StrSecFmt     = "%d"
+	StrTenthFmt   = "%.1f"
+	StrCardHint   = "放開 X 回到戰場"
+	StrCardCDFmt  = "冷卻 %d 秒"
+	StrCardAttack = "普攻"
+	StrCardKeyFmt = "%s／%s"
+	StrStatusRow  = "狀態"
+)
+
+// The roles as the kit card names them (kit.Role order).
+var StrRoles = [...]string{"坦克", "鬥士", "刺客", "射手", "法師", "輔助"}
+
+// slotShort is the short form an ability slot shows when the full name
+// does not fit its 12 px line (the kit card, X held, shows the full one):
+// the 8 px font cannot carry Chinese names legibly.
+var slotShort = map[string]string{
+	"很高興為您服務":   "為您服務",
+	"本通電話將會錄音":  "通話錄音",
+	"可以再跳一點嗎":   "再跳一點",
+	"來我辦公室一下":   "來辦公室",
+	"幫您排開行程":    "排開行程",
+	"改稿第 27 版":  "改稿27版",
+	"Logo 再大一點": "Logo 再大",
+}

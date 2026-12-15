@@ -37,9 +37,10 @@ const (
 	PropKindBays                          // Flat: painted parking bays or a queue line
 	PropKindStairs                        // OnSolid: the 捷運 exit stairs, or the studio's back door
 	PropKindCanopyPost                    // OnSolid
-	PropKindCanopy                        // Overhead: over the pavement at a landmark
+	PropKindCanopy                        // Overhead: at a landmark, over its pavement and the walkable ground before it, above ClearHeight
 	PropKindBillboardPost                 // OnSolid
 	PropKindBillboard                     // Overhead: the giant LED billboard
+	PropKindBusStop                       // OnSolid: a bus shelter on the pavement behind a curb
 )
 
 // Prop is one placed prop. world owns every footprint and position; the art
@@ -157,6 +158,7 @@ func props(w *World) ([]Prop, []Landmark) {
 	pl.laneProps()
 	pl.plazaTrees()
 	pl.alleyBins()
+	pl.streetLife()
 	return pl.props, lms
 }
 

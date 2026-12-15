@@ -43,10 +43,31 @@ type spot struct {
 }
 
 // spots are the fixed frames of -shot: the middle, both bases, a lane, a
-// ramp of 中路 and the night market.
+// ramp of 中路 and the night market; shotSpots adds each lane part way
+// along and an alley, from the world itself.
 var spots = []spot{
 	{"centre", 1280, 720}, {"blue-base", 296, 1144}, {"top-lane", 176, 640},
 	{"mid-ramp", 380, 1060}, {"market", 1100, 860}, {"red-base", 2264, 296},
+}
+
+// shotSpots is spots and, from the world, every lane a third of the way
+// from blue's end and the middle of the first alley.
+func shotSpots() []spot {
+	out := append([]spot(nil), spots...)
+	w := world.Get()
+	for i := range w.Lanes {
+		l := &w.Lanes[i]
+		p, _ := l.At(l.Len / 3)
+		x, y := p.PxF()
+		out = append(out, spot{fmt.Sprintf("lane%d", i), x, y})
+	}
+	for i := range w.Shapes {
+		if s := &w.Shapes[i]; s.Kind == world.ShapeAlley {
+			x, y := world.Pt{X: (s.Rect.X0 + s.Rect.X1) / 2, Y: (s.Rect.Y0 + s.Rect.Y1) / 2}.PxF()
+			return append(out, spot{"alley", x, y})
+		}
+	}
+	return out
 }
 
 func newTool(a *scene3d.Assets, o opts) *tool {
@@ -56,7 +77,7 @@ func newTool(a *scene3d.Assets, o opts) *tool {
 	w, h := t.Layout(0, 0)
 	t.screen = ebiten.NewImage(w, h)
 	if o.shot != "" {
-		t.shots = spots
+		t.shots = shotSpots()
 	}
 	x, y := 1280.0, 720.0
 	if o.at != "" {

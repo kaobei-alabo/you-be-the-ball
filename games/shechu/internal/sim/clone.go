@@ -20,13 +20,8 @@ func (s *State) Clone() *State {
 	c.Hits = slices.Clone(s.Hits)
 	c.ev = slices.Clone(s.ev)
 	c.dead = slices.Clone(s.dead)
-	c.snap, c.walks = nil, nil // scratch, never shared
-	for i := range c.Heroes {
-		if h := s.Heroes[i].Cast; h != nil {
-			job := *h
-			c.Heroes[i].Cast = &job
-		}
-	}
+	c.pans = slices.Clone(s.pans)
+	c.snap, c.walks, c.area, c.disp = nil, nil, nil, nil // scratch, never shared
 	return &c
 }
 

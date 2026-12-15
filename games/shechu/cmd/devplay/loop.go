@@ -100,7 +100,11 @@ func (a *app) windowKeys() ui.Input {
 	if v == nil {
 		return ui.Input{}
 	}
-	return keysOf(a.self.Next(v.Picture(), a.shownSeat()))
+	k := keysOf(a.self.Next(v.Picture(), a.shownSeat()))
+	if a.o.scene == "abilities" {
+		k.Held[ui.Cancel] = showCardHeld(a.cardClock.at(v.Picture())) // X: the kit card
+	}
+	return k
 }
 
 // view is the window's screen, once made.

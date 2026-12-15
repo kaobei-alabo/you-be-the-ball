@@ -147,6 +147,9 @@ func newInst(id uint16, s models.Spec, t *template, mk *markers, mb *markBatch) 
 	f := world.FootOf(s.Kind)
 	in.blob = tetra3d.NewModel("blob", mk.blob(f))
 	in.ring = tetra3d.NewModel("ring", mk.ring(f, s.Team, ringAlly))
+	if s.Kind == world.KindHero {
+		in.ring.SetLocalScale(HeroRing, 1, HeroRing) // a 社畜 stands out among the minions of its own size
+	}
 	n.AddChildren(in.blob, in.ring)
 	mb.add(in)
 	if in.clip = t.idle; in.clip != nil {

@@ -53,14 +53,27 @@ type Core struct {
 	Spawn  uint32 // mirror-paired spawn index
 }
 
-// Forced is a forced move spread over ticks (dash, charge, knockback, pull).
+// Forced is a move the unit does not walk: its own dash, charge,
+// run-through or warp from an ability (Slot ≥ 0: the ability's hits come
+// when it ends), or a knockback, pull or swap put on it (Slot −1). A swept
+// one goes Move in all, spread over N ticks so that every tick's part is
+// one phys Sweep (it ends early at the first solid); a placed one (warp,
+// blink, swap) is one phys Place at Dest, searched from the free point
+// Via, on the tick after it is set (architecture 4.4). Hit is what a
+// run-through or charge has touched so far (each enemy once), HitHero
+// whether a 社畜 was among them; Target is the unit an own move goes for
+// and From the unit that forced a displacement.
 type Forced struct {
-	Step    world.Pt
-	Left    int32
-	Kind    uint8
-	HitPath bool
-	Hit     [8]UnitID
-	From    UnitID
+	Move      world.Pt // the whole swept move, 1/16 px
+	N, Left   int32    // ticks in all, ticks still to go (0: none)
+	Kind      uint8    // forcedDash …
+	Slot      int8     // the ability of an own move, or −1 for a displacement
+	HitHero   bool
+	NHit      uint8
+	Hit       [8]UnitID
+	Target    UnitID
+	From      UnitID
+	Dest, Via world.Pt // a placed move: where to, and the free point to search from
 }
 
 // Hero is a 社畜 in play.
@@ -71,13 +84,17 @@ type Hero struct {
 	Level int32
 	XP    float64 // shares keep their fractions (architecture 4.11)
 	CD    [3]int32
-	AtkT  int32 // ticks until the next attack may start
-	AtkN  int32 // attacks made, for the every-Nth riders
-	Combo struct {
+	// Walked is the way the 社畜 last walked or dashed (8-way). A move
+	// with no target goes this way (map.md 12.21, 12.22), not the way it
+	// last swung, which Facing also follows.
+	Walked uint8
+	AtkT   int32 // ticks until the next attack may start
+	AtkN   int32 // attacks made, for the every-Nth riders
+	Combo  struct {
 		Target UnitID // the target of the attacks in a row
 		N      int32  // how many in a row, this one included
 	}
-	Cast   *CastJob
+	Cast   CastJob // the ability locked at its press, while it winds up
 	Recast struct {
 		Marker world.Pt
 		Left   int32
@@ -106,9 +123,8 @@ type Hero struct {
 	PrevOK  bool
 }
 
-// SK is a kind of status (architecture 4.6). M2 runs SKSlow and SKDoT
-// (the attack riders); the others are named now so the M3 interpreter and
-// the conditions of riders (法務's +30% on a rooted target) share them.
+// SK is a kind of status (architecture 4.6). Every kind is one bit of
+// HeroPic.Status (bit k for kind k), so there are at most 31.
 type SK uint8
 
 const (
@@ -137,9 +153,16 @@ const (
 	SKCDOverride
 	SKBurnout // 爆肝
 	SKMeeting
+	SKRefund // 轉正機會: the caster gets Mag of the cooldown of slot Abil back if this unit dies first
+	SKAggro  // a minion or creature goes for Src (很高興為您服務); not control
 )
 
-// Status is one status on a unit.
+// Status is one status on a unit: its kind and class, the unit it came
+// from and the ability slot (Abil, so strip can tell abilities 1 and 2
+// from 3), ticks left, its size (a slow's share, a shield's HP left, a
+// damage modifier's share, an attack-interval factor) and a second number
+// (Aux: a DoT's ticks to its next blow, 甩鍋's radius, a cd override's
+// slot).
 type Status struct {
 	Kind  SK
 	Class kit.Class
@@ -151,13 +174,16 @@ type Status struct {
 }
 
 // Statuses is a unit's statuses, a fixed array so that ticking allocates
-// nothing.
+// nothing, and the record the chain limit reads (design.md "Control
+// rules"): ccEnd is the clock when its last control ended, ccLog the
+// spans of control within the last 6 s (start, end; end −1 while it
+// lasts), ccAt the next slot of that ring.
 type Statuses struct {
-	N      uint8
-	A      [16]Status
-	ccEnd  int32
-	ccLog  [8][2]int32
-	immune int32
+	N     uint8
+	A     [16]Status
+	ccEnd int32
+	ccLog [8][2]int32
+	ccAt  uint8
 }
 
 // Minion is a 派遣人員 or 工讀生: a lane unit on the MinionLane layer.
@@ -212,11 +238,34 @@ type Decoy struct {
 	Left  int32
 }
 
-// The parts of the state that later milestones fill in.
-type (
-	CastJob struct{} // a wind-up in progress (M3)
-	Zone    struct{} // a lasting area (M3)
-)
+// CastJob is an ability locked at its press (design.md "Aim rules": the
+// target is locked and the cooldown spent then) waiting for its wind-up
+// to run out: the slot, the ticks left, the target (0 for none), the
+// locked point (the target's point, or the facing point with none) and
+// where the caster stood. On is false when nothing is winding up.
+type CastJob struct {
+	On     bool
+	Slot   int8
+	Left   int32
+	Target UnitID
+	At     world.Pt
+	From   world.Pt
+}
+
+// Zone is a lasting area of an ability (小心地滑's puddle, the recorded
+// call): whose it is (Owner, Seat, Team), which row (Char, Slot), where
+// (At; a Follow zone moves with its owner), how long it has left and the
+// ticks to its next tick.
+type Zone struct {
+	Owner UnitID
+	Seat  int8
+	Team  world.Team
+	Char  kit.CharID
+	Slot  int8
+	At    world.Pt
+	Left  int32
+	Next  int32
+}
 
 // PickSlot is one seat in the Pick phase: the card its cursor is on (0..13
 // in kit order on the 7x2 grid, or -1 before its first press), whether it
@@ -283,15 +332,19 @@ type State struct {
 	Pick      [6]PickSlot
 	Kills     [2]int // enemy 社畜 deaths credited to each team's 社畜 (the sum of its seats' kills)
 	End       EndInfo
-	ev        []Event        // events of the tick so far, and of Away and Back since the last Step
-	over      bool           // the Ending has run out: Over reports true
-	pairs     uint32         // minion id pairs handed out (ids 64+2k, 65+2k)
-	dead      []death        // units brought to 0 this tick, in the order the hits did it
-	press     [MaxSeats]Keys // the keys each seat pressed this tick (step 0)
-	snap      []world.Pt     // scratch: the minions' points at the start of step 8 …
-	walks     []world.Pt     // … and their steps, worked out before any moves
-	noWaves   bool           // tests only: no wave leaves (scripted scenes place their own minions)
-	noRegen   bool           // tests only: no 社畜 regenerates (scenes that count one rule's health exactly)
+	pans      []Hit             // 甩鍋's frying pans thrown this tick: next tick's hits (architecture 4.8)
+	ev        []Event           // events of the tick so far, and of Away and Back since the last Step
+	over      bool              // the Ending has run out: Over reports true
+	pairs     uint32            // minion id pairs handed out (ids 64+2k, 65+2k)
+	dead      []death           // units brought to 0 this tick, in the order the hits did it
+	press     [MaxSeats]Keys    // the keys each seat pressed this tick (step 0)
+	snap      []world.Pt        // scratch: the minions' points at the start of step 8 …
+	walks     []world.Pt        // … and their steps, worked out before any moves
+	area      []UnitID          // scratch: the units of the area being delivered
+	disp      []dispReq         // scratch: displacements asked for since the last settle (displace.go)
+	steal     [MaxSeats]float64 // scratch: lifesteal healed at the end of step 10 (stealBack)
+	noWaves   bool              // tests only: no wave leaves (scripted scenes place their own minions)
+	noRegen   bool              // tests only: no 社畜 regenerates (scenes that count one rule's health exactly)
 }
 
 // death is a unit that reached 0 HP this tick and the unit that did it.

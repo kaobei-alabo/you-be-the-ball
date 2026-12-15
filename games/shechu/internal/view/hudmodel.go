@@ -35,7 +35,34 @@ type HUDModel struct {
 	LightOff float32    // the 大樓熄燈 notice: 0 none, else its age in seconds, (0, NoticeSecs]
 	Count    uint8      // the 3-2-1: 3, 2 or 1 during the Countdown, else 0
 	Go       bool       // the fight has just begun: 「開工！」 (GoSecs)
+
+	// Since M3 (fxhud.go): the three ability slots, shields for the bars,
+	// your statuses for the status row, and the kit card while X is held.
+	Slots   [3]SlotModel
+	Shield  int32            // your shield (the white end of your health bar)
+	Shields [maxHeroID]int32 // every 社畜's shield, by unit id − 1, for the head bars
+	Status  uint32           // your statuses (HeroPic.Status bits)
+	Card    bool             // X held: the kit card of your 社畜
 }
+
+// SlotModel is one ability slot of the bottom bar.
+type SlotModel struct {
+	Name     string  // the ability's name
+	CD       float32 // seconds left of its cooldown, 0 ready
+	Full     float32 // its whole cooldown, seconds (the dark share is CD / Full)
+	Locked   bool    // ability 3 below level 3
+	NoTarget float32 // a refused press: 1 just now, fading to 0 over NoTargetSecs
+	Fresh    float32 // it just came ready: 1 just now, fading to 0 over FreshSecs
+	Free     bool    // a free cast is waiting (秘書's 幫您排開行程, M4)
+}
+
+// How long a slot flashes: a refused press (「沒有目標」) and coming ready.
+const (
+	NoTargetSecs = 0.7
+	FreshSecs    = 0.35
+	// SlotLockLevel is the level ability 3 opens at (design.md "Levels").
+	SlotLockLevel = 3
+)
 
 // The match clock's moments the top bar marks (map.md section 8), in 0.1 s.
 const (
@@ -60,6 +87,10 @@ type BldShow struct {
 	Dark   bool    // lights out (silenced, or 20:00)
 	Hit    bool    // hit in the last 2 s (rules.BldRec.HitRecent): the minimap ring on your own
 	Top    float64 // units: its roof height, where plates and bars float (0: the tier default)
+	// Fall is how far a fallen 總公司's collapse has gone in an Ending
+	// by its fall, in seconds from the Ending's first picture (always > 0
+	// while it plays), else 0: scene3d sinks the tower into its ruin.
+	Fall float32
 }
 
 // The values of BldShow.State.

@@ -3,9 +3,11 @@ package main
 import (
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/kaobei-alabo/you-be-the-ball/framework/game"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/rules"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
 )
@@ -110,6 +112,21 @@ func sceneDefaults(o *opts) {
 		if o.self == "keys" {
 			o.self = "centre"
 		}
+	case "teamfight-worst":
+		o.skipPick, o.seats = true, 6
+		o.drive = "centre-caster"
+		if o.self == "keys" {
+			o.self = "centre-caster"
+		}
+		if o.pick == "" {
+			o.pick = charList(worstCast)
+		}
+	case "abilities":
+		o.skipPick, o.seats = true, 4
+		o.drive = "stand"
+		if o.self == "keys" {
+			o.self = "showcase"
+		}
 	case "siege", "hq":
 		o.skipPick = true
 		o.drive = "push"
@@ -120,6 +137,15 @@ func sceneDefaults(o *opts) {
 			o.start = 15 * time.Minute // every 總公司 open from 15:00
 		}
 	}
+}
+
+// charList is cs as a -pick list.
+func charList(cs []kit.CharID) string {
+	names := make([]string, len(cs))
+	for i, c := range cs {
+		names[i] = kit.Get(c).Key
+	}
+	return strings.Join(names, ",")
 }
 
 // overReport is the line devplay ends a finished match with: how long it

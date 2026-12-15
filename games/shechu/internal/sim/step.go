@@ -34,7 +34,7 @@ func New(cfg Config) *State {
 		h.ID, h.Kind, h.BK, h.Team = HeroID(i), UnitHero, world.KindHero, t
 		h.Seat = int8(i)
 		s.SetChar(i, fixedPick[i])
-		h.Facing = homeFacing[t]
+		h.Facing, h.Walked = homeFacing[t], homeFacing[t]
 	}
 	s.initBuildings()
 	return s
@@ -73,7 +73,7 @@ func (s *State) Step(in *[6]Keys, present *[6]bool) []Event {
 // Presses are edges against the previous tick and only count when PrevOK,
 // so keys already held when a seat comes back never cast. They are kept
 // for this tick in s.press: the Pick phase moves cursors and locks on
-// them; the fight casts nothing on a press before the abilities (M3), and
+// them; the fight casts on the ability keys' presses (cast.go), and
 // Attack works on the held key. Presses outside Pick and Fight (Lineup,
 // Countdown, Ending) are dropped.
 func (s *State) readKeys(in *[6]Keys, present *[6]bool) {
@@ -160,25 +160,28 @@ func (s *State) stepCountdown() {
 }
 
 // stepFight is one tick of the fight, in the order of architecture 4.3
-// (step 0, the keys, is Step's). Casts (4), creatures (6), zones and areas
-// (9) join in later milestones; the minion seams are wave.go's.
+// (step 0, the keys, is Step's). Creatures (6) join with M5; the minion
+// seams are wave.go's.
 func (s *State) stepFight() {
-	s.Clock++       // 1
-	s.clockEvents() // 1: 14:00, 15:00, 19:00
-	s.meetings()    // 2: away 社畜 go to their meeting
-	s.waves()       // 2
-	s.respawns()    // 2
-	s.statusTicks() // 3: DoTs, slows
-	s.heals()       // 3: 總公司 and 人資
-	s.heroAttacks() // 4
-	s.minions()     // 5
-	s.buildings()   // 7
-	s.moveHeroes()  // 8
-	s.moveMinions() // 8
-	s.flights()     // 9
-	s.resolveHits() // 10
-	s.deaths()      // 11
-	s.endRules()    // 12
+	s.Clock++               // 1
+	s.clockEvents()         // 1: 14:00, 15:00, 19:00
+	s.meetings()            // 2: away 社畜 go to their meeting
+	s.waves()               // 2
+	s.respawns()            // 2
+	s.statusTicks()         // 3: statuses, control, cooldowns, zones, last tick's pans
+	s.heals()               // 3: regeneration, 總公司 and 人資
+	s.heroCasts()           // 4: presses, wind-ups, releases
+	s.heroAttacks()         // 4
+	s.minions()             // 5
+	s.buildings()           // 7
+	s.moveHeroes()          // 8
+	s.moveMinions()         // 8
+	s.arrivals()            // 8: the ends of the 社畜's own moves
+	s.flights()             // 9
+	s.resolveHits()         // 10
+	s.deaths()              // 11
+	s.endRules()            // 12
+	s.settleDisplacements() // any asked for after step 8 move from the next tick's
 }
 
 // clockEvents is the clock's alerts: the 末班捷運 countdown at 14:00,

@@ -46,6 +46,7 @@ func (s *State) meetings() {
 		}
 		s.Space.Place(&h.Body, s.homeOf(i), h.Body.Pos(), s.Tick)
 		h.Meeting = true
+		s.leavePlay(h)
 		x, y := pxOf(h.Body.Pos())
 		s.emit(Event{K: EvMeeting, A: h.ID, X: x, Y: y})
 	}

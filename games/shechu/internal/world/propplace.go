@@ -81,7 +81,7 @@ func (pl *placer) arches() {
 
 // laneProps puts lamps on both curbs of every lane every lampEvery px, a
 // light pool under each, and a green road sign every signEvery px on the
-// right curb of blue's way (the left one if that is taken).
+// curb signSides picks (the other one if that is taken).
 func (pl *placer) laneProps() {
 	for li := range pl.w.Lanes {
 		ln := &pl.w.Lanes[li]
@@ -98,7 +98,7 @@ func (pl *placer) laneProps() {
 		}
 		for d := signEvery / 2.0; d < ln.Len; d += signEvery {
 			_, t := ln.At(d)
-			for _, side := range []float64{1, -1} {
+			for _, side := range signSides(t) {
 				p := Prop{Kind: PropKindSign, At: ln.Offset(d, side*(LaneHalfW+signSet)), Lane: int8(li),
 					Yaw: yawOf(t[1]*side, -t[0]*side), Text: signText(ln, d, t)}
 				if _, ok := pl.solid(p, signFootW/2, signFootH/2, t[0], t[1]); ok {
@@ -107,6 +107,21 @@ func (pl *placer) laneProps() {
 			}
 		}
 	}
+}
+
+// signSides is the order in which a sign tries the curbs: the one where
+// its front (facing the street) faces south first, toward the game camera,
+// which always looks north and would see only the blank back of a sign on
+// a street's south curb (and draw its board over the street); on a street
+// running north-south, the right curb of blue's way first.
+func signSides(t [2]float64) []float64 {
+	switch {
+	case t[0] > 0.3:
+		return []float64{-1, 1}
+	case t[0] < -0.3:
+		return []float64{1, -1}
+	}
+	return []float64{1, -1}
 }
 
 // signText is a road sign's two lines: both directions with arrows as they
@@ -161,6 +176,40 @@ func (pl *placer) alleyBins() {
 		}
 		for _, p := range spots {
 			pl.solid(Prop{Kind: PropKindBin, At: p, Lane: -1}, binFoot/2, binFoot/2, 0, 0)
+		}
+	}
+}
+
+// streetSpots are bus shelters and rows of parked scooters on the
+// pavement behind a north curb (so they face south, toward the camera), in
+// blue's half: x, y of the middle and how many scooters (0: a shelter).
+// Red's are their twins. Each is placed like any solid prop, nudged along
+// the curb off lamps and signs, or left out.
+var streetSpots = [][3]int32{
+	{620, 884, 0}, {560, 1172, 0}, {420, 86, 0}, // 中路 H1, 下路, 上路
+	{428, 884, 5}, {980, 1172, 5}, {260, 86, 4}, {1290, 1172, 3},
+}
+
+// streetLife places the bus shelters and scooter rows of streetSpots and
+// their twins.
+func (pl *placer) streetLife() {
+	for _, mirror := range []bool{false, true} {
+		for k, sp := range streetSpots {
+			at := pxPt(sp[0], sp[1])
+			yaw := yawOf(0, 1)
+			if mirror {
+				at, yaw = at.Mirror(), yawOf(0, -1)
+			}
+			if sp[2] == 0 {
+				pl.solid(Prop{Kind: PropKindBusStop, At: at, Yaw: yaw, Lane: -1, Variant: uint8(k)}, busStopW/2, busStopD/2, 1, 0)
+				continue
+			}
+			x, y := at.PxF()
+			for i := range int(sp[2]) {
+				dx := (float64(i) - float64(sp[2]-1)/2) * scooterGap
+				pl.solid(Prop{Kind: PropKindScooter, At: PX(x+dx, y), Yaw: yaw, Lane: -1, Variant: uint8(i + k)},
+					scooterFoot/2, scooterFoot/2, 0, 0)
+			}
 		}
 	}
 }

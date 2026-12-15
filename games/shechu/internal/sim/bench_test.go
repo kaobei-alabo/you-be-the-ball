@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
 )
 
@@ -14,15 +13,19 @@ import (
 // fight.
 const stepBudget = time.Millisecond
 
-// BenchmarkStepWorst is one Step of M2's worst fight: six 社畜 holding
-// Attack in one melee with the whole map's 54 minions (27 a team) before
-// blue's 中路 營業所, which fires into it; minions are topped up and the
-// living 社畜 brought back into the melee every half second (outside the
-// timer). With SHECHU_BUDGET=1 it fails when the p99 Step is over 1 ms
-// (architecture 8.5). Casting and the 16 creatures join in later
-// milestones.
+// BenchmarkStepWorst is one Step of the worst fight so far: the six melee
+// 社畜 at level 8 holding Attack and pressing every ability as soon as it
+// is ready (every other tick a fresh press), in one melee with the whole
+// map's 54 minions (27 a team) before blue's 中路 營業所, which fires into
+// it; minions are topped up and the living 社畜 brought back into the
+// melee every half second (outside the timer). With SHECHU_BUDGET=1 it
+// fails when the p99 Step is over 1 ms (architecture 8.5). The 16
+// creatures join with M5.
 func BenchmarkStepWorst(b *testing.B) {
-	s := fightT(b, 0, kit.CharSales, kit.CharEngineer, kit.CharIntern, kit.CharService, kit.CharGeneral, kit.CharMarketing)
+	s := fightT(b, 0, meleeSix...)
+	for i := range s.NHeroes {
+		levelT(s, i, 8)
+	}
 	w := world.Get()
 	ln := &w.Lanes[world.LaneMid]
 	var office world.Box
@@ -50,7 +53,10 @@ func BenchmarkStepWorst(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
-	in := [6]Keys{KeyAttack, KeyAttack, KeyAttack, KeyAttack, KeyAttack, KeyAttack}
+	press := [2][6]Keys{}
+	for i := range 6 {
+		press[0][i], press[1][i] = KeyAttack|KeyAb1|KeyAb2|KeyAb3, KeyAttack
+	}
 	took := make([]time.Duration, 0, b.N)
 	b.ReportAllocs()
 	b.ResetTimer()
@@ -61,7 +67,7 @@ func BenchmarkStepWorst(b *testing.B) {
 			b.StartTimer()
 		}
 		t0 := time.Now()
-		s.Step(&in, &allPresent)
+		s.Step(&press[i%2], &allPresent)
 		took = append(took, time.Since(t0))
 	}
 	b.StopTimer()

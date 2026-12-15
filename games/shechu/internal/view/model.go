@@ -73,6 +73,11 @@ type Model struct {
 	ownAnimT  uint8
 	atk       bool // Attack held
 
+	// fx plays the ability effects, status looks and HUD slots (M3,
+	// fxplay.go): events through handle, the newest picture's zones
+	// through Push, and its part of every Frame.
+	fx fxState
+
 	held    Dir8
 	card    bool
 	lastNow time.Duration
@@ -98,6 +103,10 @@ func newModel(me game.SeatID, teams []world.Team, w *world.World, hg worldgen.He
 	m := &Model{me: me, teams: teams, w: w, hg: hg, cfg: cfg, held: DirNone,
 		smooth: newSmoother(mk(), teams), pred: newPredictor(mk()), trainT: -1, goAt: -1, endAt: -1, swingAt: -1}
 	m.frame.Own = -1
+	for i := range m.frame.Bldg {
+		m.frame.Bldg[i].HP = 1 // whole until a picture says otherwise
+	}
+	m.fx.hg = &m.hg // the grid SetHeights gives later too
 	return m
 }
 
@@ -111,6 +120,7 @@ func (m *Model) Push(p rules.Picture, evs []rules.Event, now time.Duration) {
 	}
 	m.heroes = append(m.heroes[:0], p.Heroes...)
 	m.pushMatch(&p)
+	m.fx.push(&p) // before the zones are dropped: the 列管 flags are zone records
 	m.pic, m.havePic = p, true
 	m.pic.Heroes = m.heroes
 	m.pic.Minions, m.pic.Creatures, m.pic.Bldg, m.pic.Zones, m.pic.Pick, m.pic.Score = nil, nil, nil, nil, nil, nil // not kept: they alias the framework's
@@ -149,12 +159,15 @@ func (m *Model) Frame(now time.Duration) *Frame {
 	m.smooth.checkDrawn(f.Units)
 	m.play(f.R, f.Units)
 	m.shots(f, f.R)
+	m.fx.frame(f, f.R)
 	m.numbers(f, f.R)
 	m.alerts(f, f.R)
 	f.Pick = m.pickOf()
 	f.End = m.endOf(f.R)
+	m.falls(f)
 	f.Cam = m.cam.Step(dt, m.camInput(f))
 	f.HUD = m.hudOf(f.R)
+	m.fx.hud(&f.HUD, f.R, m.ownPic(), m.heroes, m.card)
 	f.Mini.Frust = f.Cam.Ground(CamAspect)
 	f.Mini.Dots = m.dots(f.Mini.Dots[:0], f.Units)
 	return f

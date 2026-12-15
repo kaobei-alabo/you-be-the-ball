@@ -12,11 +12,13 @@ import (
 type HitKind uint8
 
 const (
-	HitMelee  HitKind = iota // a 社畜's swing
-	HitShot                  // a 社畜's shot arriving
-	HitDoT                   // damage over time
-	HitBldg                  // a building's shot
-	HitMinion                // a minion's swing or shot
+	HitMelee   HitKind = iota // a 社畜's swing
+	HitShot                   // a 社畜's shot arriving
+	HitDoT                    // damage over time
+	HitBldg                   // a building's shot
+	HitMinion                 // a minion's swing or shot
+	HitAbility                // a 社畜's ability
+	HitPan                    // a frying pan 甩鍋 threw back (never thrown back again)
 )
 
 // Hit is one blow waiting for resolveHits: who dealt it (Seat is the
@@ -61,26 +63,38 @@ func (s *State) resolveHits() {
 	}
 	clear(s.Hits)
 	s.Hits = s.Hits[:0]
+	s.stealBack()
 }
 
-// hitUnit is the damage pipeline for a 社畜 or minion (architecture 4.8):
-// base → dealer and target modifiers (none before M3) → shields (M3) →
-// health; then the assist and aggro records, the stats, the riders.
+// hitUnit is the damage pipeline for a 社畜 or minion (architecture 4.8;
+// the dealer's damage-dealt modifiers are already in h.Dmg): the 帳目不符
+// record and 甩鍋's pan, both from the hit before reductions → the
+// target's damage-taken modifiers (multiplied) → shields → health; then
+// lifesteal, the assist and aggro records, the stats, the riders.
 func (s *State) hitUnit(h *Hit) {
 	c := s.coreOf(h.To)
 	if c == nil || c.HP <= 0 || !s.live(h.To) {
 		return // died or left before the hit landed: it fizzles
 	}
-	dmg := h.Dmg
+	v := s.heroOf(h.To)
+	if v != nil && h.Seat >= 0 && s.Heroes[h.Seat].Team != v.Team {
+		d := &s.Heroes[h.Seat]
+		d.DealtQ[s.Clock/Ticks(DealtBucket)%int32(len(d.DealtQ))] += float32(h.Dmg)
+	}
+	if h.Kind != HitDoT && h.Kind != HitPan {
+		s.throwPan(c, h)
+	}
+	dmg := h.Dmg * c.St.factor(SKDmgTaken, SKMark)
 	before := c.HP
-	c.HP = max(0, c.HP-dmg)
+	c.HP = max(0, c.HP-c.St.absorb(dmg))
 	if c.HP <= 0 && before > 0 {
 		s.dead = append(s.dead, death{id: h.To, by: h.From})
 	}
 	if h.Seat >= 0 {
 		s.Heroes[h.Seat].Stats.Damage += before - c.HP
+		s.lifesteal(&s.Heroes[h.Seat], h, dmg)
 	}
-	if v := s.heroOf(h.To); v != nil {
+	if v != nil {
 		s.hurtHero(v, h)
 	}
 	if c.HP > 0 {
@@ -88,6 +102,59 @@ func (s *State) hitUnit(h *Hit) {
 	}
 	x, y := pxOf(c.Body.Pos())
 	s.emit(Event{K: EvHit, A: h.From, B: h.To, X: x, Y: y, N: int16(math.Round(dmg)), T: uint8(h.Kind)})
+}
+
+// throwPan is 甩鍋 (design.md 主管): while it lasts, half of each direct
+// hit on its holder (before his reductions) flies as a frying pan at the
+// nearest enemy within its radius — a 社畜 first, then a minion — and lands
+// next tick as his hit. Damage over time, zone ticks and pans are not
+// thrown (the caller leaves them out; zones deal no damage in M3).
+func (s *State) throwPan(c *Core, h *Hit) {
+	i := c.St.find(SKReflect)
+	o := s.heroOf(c.ID)
+	if i < 0 || o == nil {
+		return
+	}
+	st := c.St.A[i]
+	var p pick
+	s.offerHeroes(&p, enemy(o.Team), o.Body.Pos(), st.Aux)
+	if !p.ok {
+		s.offerMinions(&p, enemy(o.Team), o.Body.Pos(), st.Aux)
+	}
+	if !p.ok {
+		return
+	}
+	s.pans = append(s.pans, Hit{From: o.ID, Seat: o.Seat, Team: o.Team, To: p.id(), Dmg: h.Dmg * st.Mag, Kind: HitPan})
+	x, y := pxOf(o.Body.Pos())
+	s.emit(Event{K: EvShot, A: o.ID, B: p.id(), X: x, Y: y, N: 1, T: uint8(ShotPan)})
+}
+
+// lifesteal counts what the dealer of a normal attack heals by its
+// lifesteal share of the damage it did (應酬: 35%). The heal itself waits
+// for the end of resolveHits (stealBack): two twins striking each other
+// in one tick must each take the blow and then heal, in the same order,
+// or their health would differ in the last bit and the halves would no
+// longer be mirrors.
+func (s *State) lifesteal(d *Hero, h *Hit, dmg float64) {
+	if h.Kind != HitMelee && h.Kind != HitShot || !d.inPlay() || d.HP <= 0 {
+		return
+	}
+	if pct := d.St.strongest(SKLifesteal); pct > 0 {
+		s.steal[d.Seat] += pct * dmg
+	}
+}
+
+// stealBack heals every 社畜 what its lifesteal took this tick, seats in
+// order, once every hit has landed.
+func (s *State) stealBack() {
+	for i := range s.NHeroes {
+		if v := s.steal[i]; v > 0 {
+			s.steal[i] = 0
+			if d := &s.Heroes[i]; d.inPlay() && d.HP > 0 {
+				s.heal(d, &d.Core, v)
+			}
+		}
+	}
 }
 
 // hurtHero records a hit on a 社畜: 趕打卡 is off for RushQuiet; a 社畜

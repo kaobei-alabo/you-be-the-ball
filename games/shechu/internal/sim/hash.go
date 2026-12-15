@@ -6,6 +6,7 @@ import (
 	"math"
 
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/phys"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
 )
 
 // Hash is FNV-64a over a canonical encoding of the state, for the
@@ -43,6 +44,7 @@ func (s *State) Hash() uint64 {
 	for i := range s.Missiles {
 		e.missile(&s.Missiles[i])
 	}
+	e.lasting(s)
 	for i := range s.NHeroes {
 		ps := &s.Pick[i]
 		e.u8(uint8(ps.Cursor))
@@ -72,6 +74,7 @@ func (e *hashEnc) hero(h *Hero) {
 	e.i32(h.AtkN)
 	e.u16(uint16(h.Combo.Target))
 	e.i32(h.Combo.N)
+	e.u8(h.Walked)
 	e.bool(h.Dead)
 	e.i32(h.Respawn)
 	e.i32(h.Regen)
@@ -86,6 +89,24 @@ func (e *hashEnc) hero(h *Hero) {
 	e.f64(h.Stats.Damage)
 	e.f64(h.Stats.BldgDamage)
 	e.f64(h.Stats.Healing)
+	for _, cd := range h.CD {
+		e.i32(cd)
+	}
+	c := &h.Cast
+	e.bool(c.On)
+	e.u8(uint8(c.Slot))
+	e.i32(c.Left)
+	e.u16(uint16(c.Target))
+	e.pt(c.At)
+	e.pt(c.From)
+	e.pt(h.Recast.Marker)
+	e.i32(h.Recast.Left)
+	e.i32(h.Free.Left)
+	e.u16(uint16(h.Flag.On))
+	e.i32(h.Flag.Left)
+	for _, v := range h.DealtQ {
+		e.u32(math.Float32bits(v))
+	}
 	e.u8(uint8(h.Keys))
 	e.u8(uint8(h.Prev))
 	e.bool(h.PrevOK)
@@ -112,11 +133,67 @@ func (e *hashEnc) core(c *Core) {
 	for i := range int(c.St.N) {
 		a := &c.St.A[i]
 		e.u8(uint8(a.Kind))
+		e.u8(uint8(a.Class))
 		e.u16(uint16(a.Src))
+		e.u8(a.Abil)
 		e.i32(a.Left)
 		e.f64(a.Mag)
 		e.f64(a.Aux)
 	}
+	e.i32(c.St.ccEnd)
+	for _, span := range c.St.ccLog {
+		e.i32(span[0])
+		e.i32(span[1])
+	}
+	e.u8(c.St.ccAt)
+	f := &c.Forced
+	e.pt(f.Move)
+	e.i32(f.N)
+	e.i32(f.Left)
+	e.u8(f.Kind)
+	e.u8(uint8(f.Slot))
+	e.bool(f.HitHero)
+	e.u8(f.NHit)
+	for _, id := range f.Hit {
+		e.u16(uint16(id))
+	}
+	e.u16(uint16(f.Target))
+	e.u16(uint16(f.From))
+	e.pt(f.Dest)
+	e.pt(f.Via)
+}
+
+// lasting writes the zones on the ground and the frying pans in the air.
+func (e *hashEnc) lasting(s *State) {
+	e.u32(uint32(len(s.Zones)))
+	for i := range s.Zones {
+		e.zone(&s.Zones[i])
+	}
+	e.u32(uint32(len(s.pans)))
+	for i := range s.pans {
+		p := &s.pans[i]
+		e.u16(uint16(p.From))
+		e.u16(uint16(p.To))
+		e.f64(p.Dmg)
+	}
+}
+
+// zone writes one lasting area.
+func (e *hashEnc) zone(z *Zone) {
+	e.u16(uint16(z.Owner))
+	e.u8(uint8(z.Seat))
+	e.u8(uint8(z.Team))
+	e.u8(uint8(z.Char))
+	e.u8(uint8(z.Slot))
+	e.pt(z.At)
+	e.i32(z.Left)
+	e.i32(z.Next)
+}
+
+// pt writes a point.
+func (e *hashEnc) pt(p world.Pt) {
+	e.i32(p.X)
+	e.i32(p.Y)
 }
 
 // bldg writes one building's state.
@@ -146,6 +223,7 @@ func (e *hashEnc) missile(m *Missile) {
 	e.f64(m.Dmg)
 	e.u8(uint8(m.Kind))
 	e.u8(uint8(len(m.Ride)))
+	e.u8(uint8(m.Ab))
 }
 
 // body writes a body through its getters (phys keeps the fields).

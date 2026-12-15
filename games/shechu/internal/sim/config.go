@@ -176,3 +176,45 @@ var homeSpread = [3]world.Pt{
 // homeFacing is the way a 社畜 faces when it spawns: toward the enemy
 // corner (blue's base is south-west, so north-east, Dir 1; red south-west).
 var homeFacing = [2]uint8{world.TeamBlue: 1, world.TeamRed: 5}
+
+// Abilities, statuses and control (design.md "Effect vocabulary" and
+// "Control rules", architecture 4.4-4.7).
+const (
+	// The chain limit: a control landing within ChainGap after the last one
+	// ended lasts ChainCut as long; ChainMax of control inside ChainWindow
+	// gives ChainImmune of immunity to control.
+	ChainGap    kit.Sec = 2
+	ChainCut            = 0.5
+	ChainMax    kit.Sec = 3
+	ChainWindow kit.Sec = 6
+	ChainImmune kit.Sec = 1.5
+
+	// AtkIntervalFloor is the shortest an attack interval can be made.
+	AtkIntervalFloor kit.Sec = 0.25
+
+	// KnockSpeed and PullSpeed are how fast a knockback or a pull carries a
+	// unit, px/s (design.md gives none): 10 px a tick, so 90 px take 9.
+	KnockSpeed = 600.0
+	PullSpeed  = 600.0
+	// StopBeside is how far from a target's point a dash to it or a pull
+	// toward the caster stops: one foot's width, so the two feet meet.
+	StopBeside = 24.0
+	// TouchPx is how near two feet must come for a charge or a run-through
+	// to touch a unit: they meet or come within this many px.
+	TouchPx = 2.0
+	// FacingReach is where an ability with no target and no move of its
+	// own locks its point: this far along the caster's facing.
+	FacingReach = 60.0
+
+	// DealtBucket is the width of one slot of the 帳目不符 record
+	// (Hero.DealtQ, 16 of them: 4 s).
+	DealtBucket kit.Sec = 0.25
+)
+
+// The ability kinds of Event.N and ZonePic.Kind: a 社畜's ability is
+// char*3+slot (0..41); the markers that are no ability come after.
+const (
+	KindDecoy  = 42 // 董事長立牌 (M4)
+	KindMarker = 43 // a 限時動態 marker (M4)
+	KindFlag   = 44 // 稽核's 列管 flag on a 社畜: ZonePic.HP is the flagged unit's id
+)

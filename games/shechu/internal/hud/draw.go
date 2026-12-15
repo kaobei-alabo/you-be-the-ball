@@ -46,7 +46,16 @@ func (h *HUD) text(dst *ebiten.Image, s string, x, y, w float64, st ui.Style) {
 			box:  image.Rect(int(math.Floor(x0)), int(y), int(math.Ceil(x0+sw)), int(y+lh)),
 			room: image.Rect(int(math.Floor(r0)), int(y), int(math.Ceil(r0+w)), int(y+lh))})
 	}
-	ui.Text(dst, s, x, y, st)
+	// Draw from a whole pixel: a centred pixel font at half a pixel blurs.
+	switch st.Align {
+	case ui.AlignCenter:
+		x, st.Align = math.Round(x-ui.Width(face, s)/2), ui.AlignLeft
+	case ui.AlignRight:
+		x, st.Align = math.Round(x-ui.Width(face, s)), ui.AlignLeft
+	default:
+		x = math.Round(x)
+	}
+	ui.Text(dst, s, x, math.Round(y), st)
 }
 
 // fit is s, cut at the end with 「…」 until it is at most w px wide in face.

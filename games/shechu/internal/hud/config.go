@@ -32,6 +32,8 @@ var (
 	colCamp    = color.RGBA{0x5c, 0xd0, 0x6a, 0xff}
 	colShade   = color.RGBA{0x00, 0x00, 0x00, 0x90}
 	colTick    = color.RGBA{0x06, 0x06, 0x0c, 0xa0}
+	colShield  = color.RGBA{0xf4, 0xf0, 0xe0, 0xff} // a shield's end of a health bar
+	colLock    = color.RGBA{0x00, 0x00, 0x00, 0xb8} // a locked slot's shade
 )
 
 // Where things are on the 1x screen (architecture 6.2, map.md section 10).
@@ -49,10 +51,21 @@ var (
 	portraitR = image.Rect(6, 370, 62, 426) // 56x56
 	hpBarR    = image.Rect(72, 388, 304, 400)
 	xpBarR    = image.Rect(72, 404, 304, 408)
-	slotsR    = image.Rect(318, 368, 474, 418) // the three ability slots (M4)
-	atkSlotR  = image.Rect(486, 368, 530, 410) // 44x42, its key cap under it
-	statusR   = image.Rect(544, 368, 630, 428) // the status row (M4)
+	slotsR    = image.Rect(312, 366, 512, 430) // the three ability slots, slotW each, slotGap apart
+	atkSlotR  = image.Rect(520, 368, 562, 410) // 42x42, its key cap under it
+	statusR   = image.Rect(570, 368, 630, 428) // the status row: your status icons
 )
+
+// An ability slot: its icon box slotW x slotBoxH at the top of slotsR,
+// the name under it.
+const (
+	slotW    = 64
+	slotGap  = 4
+	slotBoxH = 42
+)
+
+// The kit card (X held), centred on the world view.
+var kitCardR = image.Rect(104, 52, 664, 340)
 
 // The small framed things: key caps and the pick cards' tags.
 const (
@@ -80,13 +93,16 @@ const (
 	minionH    = 1.25
 	creatureH  = 1.1
 	barAbove   = 0.35 // the head bar over the head
-	heroBarW   = 34
-	heroBarH   = 4
-	minionBarW = 14
+	heroBarW   = 44   // wide, and drawn after every minion's, so a 社畜 stands out in a crowd
+	heroBarH   = 5
+	minionBarW = 12
 	minionBarH = 2
-	bldBarW    = 48
-	bldBarH    = 4
-	bldAbove   = 0.5 // the bar and the plate over the roof
+	// stampDodges is how many lines a shout may move up to keep clear of
+	// the 社畜's names.
+	stampDodges = 4
+	bldBarW     = 48
+	bldBarH     = 4
+	bldAbove    = 0.5 // the bar and the plate over the roof
 )
 
 // roofDefault is a building's height by tier (營業所, 分公司, 總公司) when

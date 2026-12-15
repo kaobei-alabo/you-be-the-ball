@@ -87,6 +87,11 @@ func validChar(i int, c *Char, names map[string]bool) error {
 			return fmt.Errorf("kit: %s: %s: cooldown %v s, want %v-%v", c.Name, a.Name, a.CD, lo, hi)
 		}
 		names[a.Name] = true
+		if a.Written() {
+			if err := validRow(a); err != nil {
+				return fmt.Errorf("kit: %s: %s: %w", c.Name, a.Name, err)
+			}
+		}
 	}
 	return nil
 }
@@ -119,4 +124,96 @@ func validPassive(c *Char, p Passive) error {
 func onRegenStep(v float64) bool {
 	n := v / RegenStep
 	return math.Abs(n-math.Round(n)) < 1e-9
+}
+
+// opClass is the Class each Op must carry, so strip, cleanse and the
+// immunities find what they act on from data alone (design.md "Control
+// rules"); ops missing from it carry ClassNone, or a sign-dependent class
+// (classOf).
+var opClass = map[Op]Class{
+	OpStun: ClassControl, OpRoot: ClassControl, OpSilence: ClassControl, OpTaunt: ClassControl, OpSeize: ClassControl,
+	OpSlow: ClassSlow, OpKnockback: ClassDisplace, OpPull: ClassDisplace, OpSwap: ClassDisplace,
+	OpShield: ClassShield, OpHaste: ClassBuff, OpAtkInterval: ClassBuff, OpReach: ClassBuff, OpLifesteal: ClassBuff,
+	OpReflect: ClassBuff, OpNextAttackPct: ClassBuff, OpCDOverride: ClassBuff, OpFreeCast: ClassBuff,
+	OpImmune: ClassBuff, OpExtraTarget: ClassBuff, OpDoT: ClassDebuff, OpFlag: ClassDebuff,
+}
+
+// classOf is the Class effect e must carry: its op's, or for the damage
+// modifiers by their sign (taking less or dealing more is a buff, the
+// opposite a debuff).
+func classOf(e Effect) Class {
+	switch e.Op {
+	case OpDmgTaken:
+		if e.Pct < 0 {
+			return ClassBuff
+		}
+		return ClassDebuff
+	case OpDmgDealt:
+		if e.Pct > 0 {
+			return ClassBuff
+		}
+		return ClassDebuff
+	}
+	return opClass[e.Op]
+}
+
+// validRow checks a written ability row: known kinds, the sizes its kinds
+// need, and every effect with a known op, the class that op carries, and
+// a Who the row's area can give.
+func validRow(a *Ability) error {
+	switch {
+	case a.Aim > AimFacing || a.Miss > MissSelf || a.Area.Kind > AreaAllAllies || a.Deliver.Kind > DeliverGrow:
+		return fmt.Errorf("unknown aim, miss, area or delivery")
+	case a.Aim != AimSelf && a.Range <= 0:
+		return fmt.Errorf("aimed with no range")
+	case a.WindUp < 0 || a.Deliver.Kind == DeliverMissile && a.Deliver.Speed <= 0:
+		return fmt.Errorf("wind-up %v, delivery %+v", a.WindUp, a.Deliver)
+	case a.Line && (a.Move == nil || a.Move.Kind == MoveAway || a.Move.Kind == MoveWarpPast):
+		return fmt.Errorf("a clear line is only for moving to the target")
+	}
+	if m := a.Move; m != nil {
+		swept := m.Kind == MoveDash || m.Kind == MoveCharge || m.Kind == MoveRunThrough || m.Kind == MoveAway
+		if m.Kind > MoveWarpPast || swept != (m.Speed > 0) || (m.Kind == MoveCharge || m.Kind == MoveRunThrough) && m.Dist <= 0 {
+			return fmt.Errorf("move %+v", *m)
+		}
+	}
+	circle := a.Area.Kind == AreaCircleAtSelf || a.Area.Kind == AreaCircleAtTarget
+	if circle && a.Area.R <= 0 {
+		return fmt.Errorf("a circle with no radius")
+	}
+	for _, list := range [][]Effect{a.Hits, a.Self, a.After} {
+		for _, e := range list {
+			if err := validEffect(e); err != nil {
+				return err
+			}
+		}
+	}
+	for _, e := range a.Hits {
+		if e.Who == WhoTarget && (a.Area.Kind == AreaCircleAtSelf || a.Area.Kind == AreaAllAllies) {
+			return fmt.Errorf("%v aims at no target in its area", e.Op)
+		}
+	}
+	if z := a.Zone; z != nil {
+		if z.R <= 0 || z.Dur <= 0 || z.Every < 0 {
+			return fmt.Errorf("zone %+v", *z)
+		}
+		for _, e := range append(append([]Effect(nil), z.Tick...), z.End...) {
+			if err := validEffect(e); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// validEffect checks one effect: a known op, the class it carries, a
+// known Who and scale, no negative time.
+func validEffect(e Effect) error {
+	switch {
+	case e.Op >= NOps || e.Who > WhoAll || e.Scale > ScaleCombo || e.Dur < 0:
+		return fmt.Errorf("effect %+v", e)
+	case e.Class != classOf(e):
+		return fmt.Errorf("%v carries class %d, want %d", e.Op, e.Class, classOf(e))
+	}
+	return nil
 }

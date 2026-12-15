@@ -78,6 +78,7 @@ const (
 	NumberRise      = 0.9 // … rising this many units …
 	NumberFade      = 0.35
 	MaxNumbers      = 48   // the oldest go first beyond this
+	NumberMergeSecs = 0.25 // hits on one target this soon after its last number add to it
 	NumberStackSecs = 0.35 // numbers on one target this close in time …
 	NumberStackH    = 0.35 // … stack this many units apart
 	MaxShots        = 64

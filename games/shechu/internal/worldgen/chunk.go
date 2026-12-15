@@ -7,16 +7,27 @@ import (
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
 )
 
-// Chunks are ChunkW x ChunkD unit regions over the map and its skirt. Every
-// mesh is in the chunk that holds the middle of its bounds; scene3d batches
-// by chunk and layer, so Tetra3D culls a region at a time (section 6.6).
+// Mesh.Chunk is the batch a mesh is drawn in: scene3d merges the meshes of
+// one chunk and one draw layer into one Tetra3D model, culled as a whole,
+// each one draw (three render passes) whatever its size. Two kinds:
+//   - region chunks, lotCols x lotRows over the map and its skirt (lots,
+//     kerbs, the skirt): 10.7 x 10.2 units, so a view touches a
+//     dozen at most and the triangles counted in view stay in budget;
+//   - prop chunks, propCols x propRows over the map only: props are small,
+//     so a few large batches cost little in triangles and save draws, and
+//     being separate draws from the blocks they stand by, they are
+//     depth-tested against them instead of relying on the painter's order.
 const (
-	chunkX0   = -world.WorldW/2/world.PxPerUnit - SkirtWidth
-	chunkZ0   = -float64(world.WorldH)/2/world.PxPerUnit - SkirtWidth
-	chunkCols = 10 // ceil((80 + 16) / 10)
-	chunkRows = 7  // ceil((45 + 16) / 9)
-	// NChunks is how many chunks there are; Mesh.Chunk is in [0, NChunks).
-	NChunks = chunkCols * chunkRows
+	chunkX0  = -world.WorldW/2/world.PxPerUnit - SkirtWidth
+	chunkZ0  = -float64(world.WorldH)/2/world.PxPerUnit - SkirtWidth
+	lotCols  = 9
+	lotRows  = 6
+	lotW     = (world.WorldW/world.PxPerUnit + 2*SkirtWidth) / lotCols
+	lotD     = (float64(world.WorldH)/world.PxPerUnit + 2*SkirtWidth) / lotRows
+	propCols = 4
+	propRows = 3
+	// NChunks bounds Mesh.Chunk: [0, NChunks).
+	NChunks = 70
 )
 
 // The camera's near and far planes (view.CamNear, view.CamFar, which
@@ -26,14 +37,21 @@ const (
 	viewFar  = 60.0
 )
 
-// chunkOf is the chunk holding 3D point (x, z).
+// chunkOf is the region chunk holding 3D point (x, z).
 func chunkOf(x, z float32) int {
-	c := int(math.Floor((float64(x) - chunkX0) / ChunkW))
-	r := int(math.Floor((float64(z) - chunkZ0) / ChunkD))
-	return min(max(r, 0), chunkRows-1)*chunkCols + min(max(c, 0), chunkCols-1)
+	c := int(math.Floor((float64(x) - chunkX0) / lotW))
+	r := int(math.Floor((float64(z) - chunkZ0) / lotD))
+	return min(max(r, 0), lotRows-1)*lotCols + min(max(c, 0), lotCols-1)
 }
 
-// setChunk puts m in the chunk of the middle of its bounds.
+// propChunkOf is the prop chunk holding map point (x, y) px.
+func propChunkOf(x, y float64) int {
+	c := int(math.Floor(x / (world.WorldW / propCols)))
+	r := int(math.Floor(y / (float64(world.WorldH) / propRows)))
+	return lotCols*lotRows + min(max(r, 0), propRows-1)*propCols + min(max(c, 0), propCols-1)
+}
+
+// setChunk puts m in the region chunk of the middle of its bounds.
 func setChunk(m *Mesh) {
 	lo, hi := meshBounds(m)
 	m.Chunk = chunkOf((lo.X+hi.X)/2, (lo.Z+hi.Z)/2)
@@ -195,4 +213,49 @@ func groundCorners(c CamSpot) [4][2]float64 {
 		out[k] = [2]float64{c.FX + dx*t*world.PxPerUnit, c.FY + (back+dz*t)*world.PxPerUnit}
 	}
 	return out
+}
+
+// staticDraws is how many Tetra3D draws the static world takes from cam,
+// as scene3d batches it: one for each (chunk, layer) batch, ground tile
+// and building whose bounds touch the frustum. Every draw is three render
+// passes whatever its size (architecture 6.6), so this is a budget of its
+// own (TestStaticDrawsInView).
+func staticDraws(s *Scene, cam CamSpot) int {
+	type key struct{ chunk, layer, tex int }
+	type box struct{ lo, hi V3 }
+	bs := map[key]box{}
+	grow := func(k key, m *Mesh) {
+		if len(m.Pos) == 0 {
+			return
+		}
+		lo, hi := meshBounds(m)
+		if b, ok := bs[k]; ok {
+			lo = V3{min(lo.X, b.lo.X), min(lo.Y, b.lo.Y), min(lo.Z, b.lo.Z)}
+			hi = V3{max(hi.X, b.hi.X), max(hi.Y, b.hi.Y), max(hi.Z, b.hi.Z)}
+		}
+		bs[k] = box{lo, hi}
+	}
+	for i := range s.Meshes {
+		m := &s.Meshes[i]
+		k := key{m.Chunk, int(layerOf(m.Class)), -1}
+		if m.Class == ClassGround {
+			k = key{-1, -1, int(m.Src.Index)}
+		} else if m.Class == ClassDecal {
+			k.layer = -2
+		}
+		grow(k, m)
+	}
+	for i := range s.Buildings {
+		for k := range s.Buildings[i].Intact {
+			grow(key{-2 - i, 0, 0}, &s.Buildings[i].Intact[k])
+		}
+	}
+	f := newFrustum(cam)
+	n := 0
+	for _, b := range bs {
+		if f.touches(b.lo, b.hi) {
+			n++
+		}
+	}
+	return n
 }

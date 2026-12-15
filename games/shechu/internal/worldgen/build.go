@@ -7,8 +7,9 @@ import (
 	"fmt"
 	"hash"
 	"image"
-	"image/color"
 	"math"
+
+	"golang.org/x/image/font"
 
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
 )
@@ -17,11 +18,18 @@ import (
 //
 // Textures: a Ground mesh (Class Ground) shows Ground[Src.Index], with UVs
 // in image coordinates (u right, v down, (0, 0) the top-left corner of the
-// image); every other mesh shows Atlas, which in M1 is plain white, so its
-// look is its vertex colours. Vertex colours may carry alpha (light pools,
-// painted bays): Decal meshes are drawn blended.
+// image); every other mesh shows Atlas, multiplied by its vertex colours:
+// a plain mesh samples the atlas's white corner (whiteUV), a sign its text
+// with white vertices. Without Options.Font12 the signs are plain boards
+// and the atlas only its white corner. Vertex colours may carry alpha;
+// Decal meshes are drawn blended (M3 makes none: flat props are painted
+// into the ground).
+//
+// Meshes are the ground, then batch after batch (by Chunk and draw layer),
+// each batch in its painter's order (piece.go): scene3d must keep this
+// order when it merges a batch.
 type Scene struct {
-	Meshes    []Mesh // ground, lots, kerbs, props, skirt, in that order
+	Meshes    []Mesh // the ground, then every batch in its painter's order
 	Buildings [14]BuildingMeshes
 	Collapse  [2]Collapse // blue, red 總公司
 	Atlas     *image.NRGBA
@@ -41,8 +49,8 @@ type Stats struct {
 
 // Options are Build's inputs besides the world.
 type Options struct {
-	Font12  []byte // ui.Fonts' 12 px Fusion Pixel, for sign text (unused by the M1 blockout)
-	Level   int    // 1 = the shipped level; M1 builds the blockout whatever it is
+	Font12  []byte // ui.Fonts' 12 px Fusion Pixel (ui.FontFile), for sign text; empty: plain boards
+	Level   int    // 1 = the shipped level (the only one)
 	Workers int    // 1 or 2 (architecture 6.1); 0 means 1
 }
 
@@ -54,18 +62,27 @@ func Build(w *world.World, o Options) (*Scene, error) {
 	if w == nil || len(w.Lots) == 0 {
 		return nil, errors.New("worldgen: no world to build from")
 	}
+	var face font.Face
+	if len(o.Font12) > 0 {
+		f, err := signFace(o.Font12)
+		if err != nil {
+			return nil, err
+		}
+		face = f
+	}
 	looks := newCellLooks(w)
 	s := &Scene{}
 	images := func() {
 		s.Ground = paintGround(w, looks)
 		s.Minimap = paintMinimap(w, looks)
-		s.Atlas = plainAtlas()
 	}
 	done := make(chan struct{})
 	if o.Workers >= 2 {
 		go func() { images(); close(done) }()
 	}
-	buildMeshes(w, s)
+	atl := newAtlas(face)
+	buildMeshes(w, s, atl)
+	s.Atlas = atl.img
 	if o.Workers >= 2 {
 		<-done
 	} else {
@@ -75,22 +92,38 @@ func Build(w *world.World, o Options) (*Scene, error) {
 }
 
 // buildMeshes makes every mesh of the scene, the buildings, the collapses,
-// the height grid and the culling data.
-func buildMeshes(w *world.World, s *Scene) {
+// the height grid and the culling data. The blocks, kerbs and skirt are
+// pieces in region chunks, the props pieces in prop chunks (chunk.go), and
+// each chunk's pieces are laid out in the painter's order (piece.go).
+func buildMeshes(w *world.World, s *Scene, atl *atlas) {
 	gap := newNorthGap(&w.Masks[world.LayerWalk])
-	lots := lotMeshes(w, gap)
-	kerbs := kerbMeshes(w, newCoverage(w))
-	props := propMeshes(w)
-	s.Meshes = append(append(append(append(groundMeshes(), lots...), kerbs...), props...), skirtMeshes()...)
-	s.Stats.Lots, s.Stats.Kerbs, s.Stats.Props = len(lots), len(kerbs), len(props)
-	// Ground and skirt pieces are cut to one chunk each, so for them too
-	// the middle of the bounds names the chunk.
+	var ps []*piece
+	ps = append(ps, lotPieces(w, gap, atl)...)
+	ps = append(ps, kerbPieces(w, newCoverage(w))...)
+	ps = append(ps, skirtPieces(atl)...)
+	for _, p := range ps {
+		p.key = chunkOf(unitX((p.x0+p.x1)/2), unitZ((p.y0+p.y1)/2))
+	}
+	ps = append(ps, propPieces(w, atl)...)
+	s.Meshes = append(groundMeshes(), emitBatches(ps)...)
 	for i := range s.Meshes {
-		setChunk(&s.Meshes[i])
+		if s.Meshes[i].Class == ClassGround {
+			setChunk(&s.Meshes[i])
+		}
+		switch s.Meshes[i].Src.Kind {
+		case SrcLot:
+			s.Stats.Lots++
+		case SrcGround:
+			if s.Meshes[i].Class == ClassSolid {
+				s.Stats.Kerbs++
+			}
+		case SrcProp:
+			s.Stats.Props++
+		}
 	}
 	var tall []Mesh
 	for i := range w.Buildings {
-		s.Buildings[i] = buildingMeshes(w, i, gap)
+		s.Buildings[i] = buildingMeshes(w, i, gap, atl)
 		for _, st := range []*[]Mesh{&s.Buildings[i].Intact, &s.Buildings[i].Hurt, &s.Buildings[i].Low, &s.Buildings[i].Ruin} {
 			for k := range *st {
 				setChunk(&(*st)[k])
@@ -110,17 +143,6 @@ func buildMeshes(w *world.World, s *Scene) {
 		s.Stats.Tris += m.tris()
 		s.Stats.Verts += len(m.Pos)
 	}
-}
-
-// plainAtlas is M1's atlas: white, so vertex colours show as they are.
-func plainAtlas() *image.NRGBA {
-	img := image.NewNRGBA(image.Rect(0, 0, AtlasSize, AtlasSize))
-	for y := range AtlasSize {
-		for x := range AtlasSize {
-			img.SetNRGBA(x, y, color.NRGBA{255, 255, 255, 255})
-		}
-	}
-	return img
 }
 
 // validate refuses a scene scene3d could not upload: a mesh with more

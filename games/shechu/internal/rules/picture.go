@@ -63,7 +63,7 @@ type HeroPic struct {
 	X, Y                                          int16
 	HP, MaxHP, Shield                             int16
 	Lvl, XPPct, Anim, AnimT, Warp, Respawn, Speed uint8
-	CD                                            [3]uint8 // 0.1 s
+	CD                                            [3]uint8 // CDPic: 0.1 s to 20 s, whole seconds above, CDLocked
 	Status                                        uint32
 	Flags                                         uint8 // away, dead, free cast, recast ready …
 	Facing                                        uint8
@@ -75,7 +75,38 @@ const (
 	HeroDead                       // waiting to respawn
 	HeroFreeCast                   // a free cast is waiting (M4)
 	HeroRecast                     // a 限時動態 return is ready (M4)
+	HeroCasting                    // an ability is winding up (its EvCast came with the press)
+	HeroForced                     // on a forced move: its own dash, or a knockback, pull or swap (no prediction)
 )
+
+// CDLocked is HeroPic.CD of an ability 3 below level 3: it cannot be used
+// yet and ignores every cooldown change.
+const CDLocked = 255
+
+// CDPic is a cooldown of n ticks as HeroPic.CD sends it: tenths of a
+// second, rounded up, up to 20 s (0..200), then whole seconds, rounded
+// up (201..254 are 21..74 s), so the 38-45 s of every ability 3 fit a
+// byte and a slot never shows ready early. CDSecs reads it back.
+func CDPic(n int32) uint8 {
+	tenths := (n*10 + sim.TPS - 1) / sim.TPS
+	if tenths <= 200 {
+		return uint8(max(tenths, 0))
+	}
+	secs := (n + sim.TPS - 1) / sim.TPS
+	return uint8(min(200+secs-20, CDLocked-1))
+}
+
+// CDSecs is how many seconds a HeroPic.CD value says are left (at most;
+// never less than the host's), or −1 for CDLocked.
+func CDSecs(v uint8) float64 {
+	switch {
+	case v == CDLocked:
+		return -1
+	case v <= 200:
+		return float64(v) / 10
+	}
+	return float64(v) - 200 + 20
+}
 
 // The values of HeroPic.Anim and of a unit record's Act: what the unit is
 // doing, for its clip. AnimT is the ticks left of an attack's pose.
@@ -88,9 +119,26 @@ const (
 // The bits of HeroPic.Status: bit k is sim's status kind k (StatusOf),
 // and StatusRush is 趕打卡 (+50% on the own half, not hurt for 3 s).
 const (
-	StatusSlow = uint32(1) << sim.SKSlow
-	StatusDoT  = uint32(1) << sim.SKDoT
-	StatusRush = uint32(1) << 31
+	StatusStun        = uint32(1) << sim.SKStun
+	StatusRoot        = uint32(1) << sim.SKRoot
+	StatusSilence     = uint32(1) << sim.SKSilence
+	StatusTaunt       = uint32(1) << sim.SKTaunt
+	StatusSeize       = uint32(1) << sim.SKSeize
+	StatusSlow        = uint32(1) << sim.SKSlow
+	StatusHaste       = uint32(1) << sim.SKHaste
+	StatusAtkInterval = uint32(1) << sim.SKAtkInterval
+	StatusDmgTaken    = uint32(1) << sim.SKDmgTaken // 甩鍋, 臨時開會, 很高興為您服務 (less) …
+	StatusDmgDealt    = uint32(1) << sim.SKDmgDealt // 本通電話將會錄音 (less) …
+	StatusShield      = uint32(1) << sim.SKShield
+	StatusLifesteal   = uint32(1) << sim.SKLifesteal
+	StatusReflect     = uint32(1) << sim.SKReflect
+	StatusFlag        = uint32(1) << sim.SKFlag // unused: the flag is a ZoneKindFlag record
+	StatusImmune      = uint32(1) << sim.SKImmune
+	StatusChainImmune = uint32(1) << sim.SKChainImmune // the coffee cup of the chain limit
+	StatusDoT         = uint32(1) << sim.SKDoT
+	StatusNextAttack  = uint32(1) << sim.SKNextAttack
+	StatusCDOverride  = uint32(1) << sim.SKCDOverride
+	StatusRush        = uint32(1) << 31
 )
 
 // The bits of a minion or creature record's Status (5 bits, map.md
@@ -104,8 +152,8 @@ const (
 )
 
 // PictureV is Picture.V, the layout of the picture; it changes with
-// Info.Version.
-const PictureV = 3
+// Info.Version. 4: cooldowns, shields, zones, flags and wind-ups (M3).
+const PictureV = 4
 
 // The end reasons of Picture.End (End>>2; End&3 is the losing team, or
 // world.TeamNeutral on a draw), sim's EndReason values.
@@ -117,7 +165,12 @@ const (
 	EndDraw    = uint8(sim.EndDraw)
 )
 
-// ZonePic is a zone or marker on the ground.
+// ZonePic is a zone or marker on the ground (zonePics): Kind is the
+// ability (char*3+slot) whose zone or wind-up it is, or ZoneKindDecoy,
+// ZoneKindMarker or ZoneKindFlag; Owner the caster's seat; X/Y where (a
+// flag: the flagged 社畜); R its radius in px (0 for a flag); Left the
+// time it has left in 0.1 s, capped at 255; HP the decoy's health, or a
+// flag's flagged unit id.
 type ZonePic struct {
 	Kind  uint8 // char*3+slot, or decoy/marker/flag
 	Owner uint8
@@ -186,6 +239,9 @@ func pictureOf(s *sim.State) Picture {
 	if s.Phase == PhaseEnding {
 		p.Score = scoreOf(s)
 	}
+	if s.Phase == PhaseFight {
+		p.Zones = zonePics(s)
+	}
 	if s.Phase == PhasePick || s.Phase == PhaseLineup {
 		p.Pick = make([]PickPic, s.NHeroes)
 		for i := range p.Pick {
@@ -243,6 +299,19 @@ func heroPic(s *sim.State, seat int) HeroPic {
 		hp.Flags |= HeroDead
 		hp.Respawn = uint8(min((h.Respawn+sim.TPS-1)/sim.TPS, 255))
 	}
+	if h.Cast.On {
+		hp.Flags |= HeroCasting
+	}
+	if h.Forced.Left > 0 {
+		hp.Flags |= HeroForced
+	}
+	hp.Shield = clamp16(h.St.Shield())
+	for k := range hp.CD {
+		hp.CD[k] = CDPic(h.CD[k])
+	}
+	if h.Level < 3 {
+		hp.CD[2] = CDLocked
+	}
 	return hp
 }
 
@@ -272,11 +341,20 @@ func minionRec(m *sim.Minion) UnitRec {
 	x, y := pixel(m.Body.Pos())
 	r := UnitRec{ID: uint16(m.ID), X: x, Y: y, HPFrac: hpFrac(m.HP, m.MaxHP), Team: m.Team, Kind: m.BK,
 		Warp: m.Body.WarpN() & 3, Act: uint8(m.Act)}
-	if st := StatusOf(&m.Core); st&StatusSlow != 0 {
-		r.Status |= UnitSlowed
+	st := StatusOf(&m.Core)
+	for _, b := range [...]struct {
+		hero uint32
+		unit uint8
+	}{{StatusStun, UnitStunned}, {StatusRoot, UnitRooted}, {StatusSlow, UnitSlowed}, {StatusTaunt | statusAggro, UnitTaunted}} {
+		if st&b.hero != 0 {
+			r.Status |= b.unit
+		}
 	}
 	return r
 }
+
+// statusAggro is a minion's 很高興為您服務 aggro, pictured as taunted.
+const statusAggro = uint32(1) << sim.SKAggro
 
 // bldgRec is building i as its packed record shows it.
 func bldgRec(s *sim.State, i int) BldRec {

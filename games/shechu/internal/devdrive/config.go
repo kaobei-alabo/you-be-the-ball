@@ -27,6 +27,22 @@ const (
 	duelSight = 320.0
 	duelClose = 28.0
 
+	// Caster and Bully press each ready ability once every pressGap frames.
+	pressGap = 15
+
+	// Caster: close on the foe until within casterClose px, strafing one
+	// time in casterStrafe frames once there.
+	casterClose  = 40.0
+	casterStrafe = 90
+
+	// Bully: look at a foe within bullySight px; stand bullyGap px beyond
+	// it from its nearest wall (or by that wall), within bullyClose; keep
+	// a mode bullyMin..bullyMax frames.
+	bullySight         = 400.0
+	bullyGap           = 50.0
+	bullyClose         = 10.0
+	bullyMin, bullyMax = 120, 360
+
 	// Picker: hold an arrow on one frame and let go on the next, so each
 	// hold is a press (the rules see edges).
 	pickCols = 7

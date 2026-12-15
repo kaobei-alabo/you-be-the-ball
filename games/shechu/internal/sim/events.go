@@ -26,6 +26,7 @@ const (
 	EvPickMove
 	EvPickLock
 	EvEnd
+	EvCancel // a wind-up cancelled by a stun or silence, or an ability whose target was gone at release
 )
 
 // Event is one passing thing to show or play: one concrete struct, so it
@@ -57,4 +58,12 @@ const (
 //   - EvBldgDown: A the building, B who did it, T its team;
 //   - EvUnlock: A the building, T its team;
 //   - EvAlert: N an Alert;
-//   - EvEnd: N the EndReason, T the losing team.
+//   - EvEnd: N the EndReason, T the losing team;
+//   - EvCast: a press that locked an ability: A the caster, B the target
+//     (0 for none), X/Y where the caster stood (the start of any dash or
+//     blink, the centre of a circle round it), N the ability
+//     (char*3+slot), T the wind-up's ticks (0: it goes off this tick);
+//   - EvNoTarget: a press refused for want of a target: A, N as EvCast;
+//   - EvCancel: A, N as EvCast; the cooldown stays spent;
+//   - EvHeal: A the healer, B the healed, X/Y where, N the health restored;
+//   - EvShot with T ShotAbility (稽核's stamp) or ShotPan (甩鍋, N 1).

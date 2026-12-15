@@ -113,5 +113,34 @@ func FuzzPlace(f *testing.F) {
 		if twin := c.s.PlaceNear(c.l, c.f, want.Mirror(), from.Mirror()); twin != e.Mirror() {
 			t.Fatalf("PlaceNear of foot %v at %v from %v breaks the mirror: %v, twin %v", c.f, want, from, e, twin)
 		}
+		placeBody(t, c, want, from, e)
 	})
+}
+
+// placeBody is FuzzPlace through Place itself, the call the sim makes: a
+// body of the scene's foot and layer, placed from free ground, lands where
+// PlaceNear said (e), passes Check, and counts a warp.
+func placeBody(t *testing.T, c scene, want, from, e world.Pt) {
+	t.Helper()
+	k := world.KindHero
+	for _, kk := range []world.BodyKind{world.KindHero, world.KindNote, world.KindBoard, world.KindCopier, world.KindClock} {
+		if world.FootOf(kk) == c.f {
+			k = kk
+		}
+	}
+	var b Body
+	c.s.Spawn(&b, k, c.l, from, 0)
+	if b.Pos() != from {
+		return // the fuzz scene's start does not fit this kind
+	}
+	warp := b.WarpN()
+	if got := c.s.Place(&b, want, from, 1); got != e || b.Pos() != e {
+		t.Fatalf("Place of foot %v at %v from %v = %v, body at %v, PlaceNear said %v", c.f, want, from, got, b.Pos(), e)
+	}
+	if err := c.s.Check(&b); err != nil {
+		t.Fatalf("Place of foot %v at %v from %v: %v", c.f, want, from, err)
+	}
+	if b.WarpN() != warp+1 {
+		t.Fatalf("Place of foot %v did not count a warp", c.f)
+	}
 }

@@ -184,6 +184,14 @@ func driverFor(name string, seat game.SeatID, seed uint64) (devdrive.Driver, err
 			return devdrive.Stand(), nil // red stands at home …
 		}
 		return Wave(int(world.LaneMid), world.TeamBlue), nil // … while all of blue pushes 中路 with its waves
+	case "caster":
+		return devdrive.Caster(s), nil
+	case "bully":
+		return devdrive.Bully(s), nil
+	case "centre-caster":
+		return CentreCaster(seat), nil
+	case "showcase":
+		return showcase(), nil
 	case "chaos":
 		return devdrive.Chaos(s), nil
 	case "wallhug":
@@ -193,7 +201,7 @@ func driverFor(name string, seat game.SeatID, seed uint64) (devdrive.Driver, err
 	case "hq":
 		return hqScript(), nil
 	}
-	return nil, fmt.Errorf("no driver %q (stand, lane, duel, mid, wave, push, centre, chaos, wallhug, walk, hq)", name)
+	return nil, fmt.Errorf("no driver %q (stand, lane, duel, mid, wave, push, centre, caster, bully, centre-caster, showcase, chaos, wallhug, walk, hq)", name)
 }
 
 // duelLane is the lane a duelling pair takes: seats 0 and 1 中路, 2 and 3

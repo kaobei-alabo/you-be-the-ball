@@ -59,8 +59,11 @@ func (p *Predictor) Push(h rules.HeroPic, tick uint32, dyn []world.Box, now time
 	setDyn(p.walls, dyn)
 	p.have, p.base, p.warp, p.tick, p.at = true, picPt(h.X, h.Y), h.Warp, tick, now
 	p.speed, p.frozen = float64(h.Speed), noNudge(h)
-	if !keep {
-		p.easing = false // first picture or a warp: snap
+	if !keep || p.frozen {
+		// First picture or a warp: snap. Frozen (a dash, a knockback, a
+		// control): drawn where pictured, every picture, so a 600 px/s
+		// dash is not eased behind by EaseOwn.
+		p.easing = false
 		return
 	}
 	nx, ny := p.target(p.held, now)
@@ -70,8 +73,17 @@ func (p *Predictor) Push(h rules.HeroPic, tick uint32, dyn []world.Box, now time
 }
 
 // noNudge is whether the own 社畜 must be drawn where pictured, without
-// prediction. M3 adds the stunned, rooted, taunted and dashing statuses.
-func noNudge(h rules.HeroPic) bool { return h.Flags&(heroAway|heroDead) != 0 }
+// prediction: away, dead, held by a control (stunned, rooted, seized, or
+// taunted: its feet walk to the taunter, not where the keys say) or on a
+// forced move (its own dash, a knockback, a pull, a swap), where the
+// host moves it and the keys do nothing.
+func noNudge(h rules.HeroPic) bool {
+	return h.Flags&(heroAway|heroDead|rules.HeroForced) != 0 || h.Status&heldStatus != 0
+}
+
+// heldStatus is the statuses under which the keys do not walk (a seize
+// only stops the normal attack: design.md, so a seized 社畜 is predicted).
+const heldStatus = StatusStun | StatusRoot | StatusTaunt
 
 // easeFrom starts an ease from (x, y) at now toward the moving target.
 func (p *Predictor) easeFrom(x, y float64, now time.Duration) {

@@ -207,8 +207,13 @@ const patientWait = 90
 // holds Attack there: the bench's teamfight, where every seat fights in one
 // place and the camera of seat 0 sees all of it.
 func Centre(seat game.SeatID) devdrive.Driver {
+	return &centre{at: centreSpot(seat)}
+}
+
+// centreSpot is seat's own spot round 宵夜圓環.
+func centreSpot(seat game.SeatID) world.Pt {
 	a := float64(seat) * math.Pi / 3
-	return &centre{at: world.PX(world.WorldW/2+centreR*math.Cos(a), world.WorldH/2+centreR*0.6*math.Sin(a))}
+	return world.PX(world.WorldW/2+centreR*math.Cos(a), world.WorldH/2+centreR*0.6*math.Sin(a))
 }
 
 // centreR is how far from the middle the seats' spots are (px).

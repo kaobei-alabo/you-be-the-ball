@@ -51,6 +51,7 @@ type app struct {
 	exit      int
 	err       error
 	stopped   bool
+	cardClock showClock // -scene abilities: when the window holds X
 }
 
 // driven is one guest seat held by a driver.
@@ -81,8 +82,12 @@ func newApp(o opts, shotAt []shotAt) (*app, error) {
 		g.fill = siege(siegeX, siegeY)
 	case "hq":
 		g.fill = siege(hqX, hqY)
+	case "abilities":
+		g.fill = showMarksFiller()
+	case "teamfight-worst":
+		g.fill = worstFiller()
 	}
-	a := &app{o: o, tps: rules.New().TPS(), setup: setupFor(o.seats, o.seed), ghosts: g,
+	a := &app{o: o, tps: rules.New().TPS(), setup: setupFor(o.seats, o.seed), ghosts: g, cardClock: showClock{first: -1},
 		links: &links{ln: ln, lag: o.lag, jitter: o.jitter, seed: o.seed}, shotAt: shotAt, joinCh: make(chan *driven, 8)}
 	screen.Debug.Walls, screen.Debug.Feet = o.walls, o.feet
 	a.game = gameFor(o, a.ghosts, &a.views)

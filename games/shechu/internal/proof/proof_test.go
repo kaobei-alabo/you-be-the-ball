@@ -112,7 +112,7 @@ func TestLaneDriversSiege(t *testing.T) {
 // among the real waves (towers firing, minions trading, 社畜 dying): every
 // frame through one persistent encoder fits the worst-frame budget, and
 // the busiest frame has no more events than the burst the size budget
-// counts on (architecture 5.5: 16). 90 s of play under -short, 6 minutes
+// counts on (architecture 5.5: rules.MaxFrameEvents). 90 s of play under -short, 6 minutes
 // otherwise.
 func TestFramesWithWaves(t *testing.T) {
 	ticks := 6 * 60 * sim.TPS
@@ -125,7 +125,7 @@ func TestFramesWithWaves(t *testing.T) {
 	if rep.MaxFrameBytes > 1700 || rep.MaxMinions < 18 {
 		t.Errorf("a frame of %d B (budget 1700) with up to %d minions", rep.MaxFrameBytes, rep.MaxMinions)
 	}
-	if rep.MaxEvents > 16 {
+	if rep.MaxEvents > rules.MaxFrameEvents {
 		t.Errorf("a frame with %d events", rep.MaxEvents)
 	}
 }
@@ -140,7 +140,7 @@ func TestFrameBudgets(t *testing.T) {
 		events int
 		budget int
 	}{
-		{"worst", Worst, 16, 1700},
+		{"worst", Worst, rules.MaxFrameEvents, 1700},
 		{"typical", Typical, 5, 1250},
 	} {
 		var frames []rules.Picture

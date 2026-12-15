@@ -110,12 +110,13 @@ func (s *State) minions() {
 // MinionStrike is minion i attacking to: if its attack is ready and to is
 // a live enemy in reach (centre to centre; a building from its box edge),
 // a 派遣人員 hits at once and a 工讀生 throws a missile, for its damage
-// grown by its Grow; minion hits deal 100% to buildings. It reports
+// grown by its Grow and its damage-dealt modifiers (本通電話將會錄音); a
+// stunned minion does not strike; minion hits deal 100% to buildings. It reports
 // whether it struck. The wave code may call it for a minion it moves too.
 func (s *State) MinionStrike(i int, to UnitID) bool {
 	m := &s.Minions[i]
 	st := minionStats[m.BK]
-	if m.AtkT > 0 || !s.live(to) || s.teamOf(to) != enemy(m.Team) || s.distTo(to, m.Body.Pos()) > st.Reach {
+	if m.AtkT > 0 || m.St.stunned() || !s.live(to) || s.teamOf(to) != enemy(m.Team) || s.distTo(to, m.Body.Pos()) > st.Reach {
 		return false
 	}
 	m.AtkT = max(1, Ticks(st.Interval))
@@ -123,7 +124,7 @@ func (s *State) MinionStrike(i int, to UnitID) bool {
 	if p, ok := s.pointOf(to, m.Body.Pos()); ok && p != m.Body.Pos() {
 		m.Facing = uint8(dirToward(m.Body.Pos(), p))
 	}
-	dmg := st.Dmg * m.Grow
+	dmg := st.Dmg * m.Grow * m.St.factor(SKDmgDealt, SKDmgDealt)
 	if st.ShotSpeed == 0 {
 		s.queueHit(Hit{From: m.ID, Seat: -1, Team: m.Team, To: to, Dmg: dmg, Kind: HitMinion})
 		return true

@@ -87,7 +87,8 @@ func TestShotsFlyAndLand(t *testing.T) {
 }
 
 // TestNumbers: a hit on a 社畜 or a building rises as a number, a 0 on a
-// locked building too, two together step apart; minion-on-minion hits
+// locked building too, two together add up into one, a later one steps
+// apart and aside; minion-on-minion hits
 // make none; numbers fade and go.
 func TestNumbers(t *testing.T) {
 	m := testModel()
@@ -121,10 +122,16 @@ func TestNumbers(t *testing.T) {
 	hit := rules.Event{K: rules.EvHit, A: 1, B: 2, N: 40}
 	step(m, picOf(10, hp(200, 300, 0), hp(400, 300, 0)), hit, hit)
 	f := playOn(m, two, 11, 16)
-	if len(f.Numbers) != 2 || f.Numbers[0].H == f.Numbers[1].H {
-		t.Errorf("two hits together: %+v, want two numbers apart", f.Numbers)
+	if len(f.Numbers) != 1 || f.Numbers[0].N != 80 {
+		t.Errorf("two hits together: %+v, want one number of 80", f.Numbers)
 	}
-	f = playOn(m, two, 16, 16+uint32(NumberSecs*tps)+2)
+	later := 11 + uint32(NumberMergeSecs*tps) // after the merge window, inside the stack's
+	step(m, picOf(later, hp(200, 300, 0), hp(400, 300, 0)), hit)
+	f = playOn(m, two, later+1, later+2)
+	if len(f.Numbers) != 2 || f.Numbers[0].H == f.Numbers[1].H || f.Numbers[0].X == f.Numbers[1].X {
+		t.Errorf("a hit after the merge window: %+v, want two numbers apart, side by side", f.Numbers)
+	}
+	f = playOn(m, two, later+2, later+uint32(NumberSecs*tps)+2)
 	if len(f.Numbers) != 0 {
 		t.Errorf("%d numbers left after %.1f s", len(f.Numbers), NumberSecs)
 	}

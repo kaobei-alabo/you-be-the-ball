@@ -30,7 +30,22 @@ var added = [...]Char{
 		// +25% to an enemy 社畜 with none of its teammates within 120 px.
 		Atk: Attack{Name: "抽查", Dmg: 56, DmgLvl: 6, Interval: 0.9, Reach: 34,
 			Passive: []Passive{{If: CondIsolated, Effects: []Effect{{Op: OpDamage, Pct: 0.25, R: IsolatedR}}}}},
-		Ab: abilities("列管", 9, "突擊檢查", 12, "帳目不符", 40)},
+		Ab: auditorAb},
+}
+
+// 稽核: flags the nearest enemy 社畜 with a flying stamp (one flag at a
+// time); warps 30 px past the flagged 社畜 within 360 px and strikes,
+// using the flag up; and makes the nearest enemy 社畜 pay back 40% of what
+// it dealt her team in the last 4 s (at most 400).
+var auditorAb = [3]Ability{
+	{Name: "列管", CD: 9, Aim: AimEnemyHero, Range: 200, Miss: MissRefuse,
+		Deliver: Deliver{Kind: DeliverMissile, Speed: StampSpeed},
+		Hits:    []Effect{{Op: OpDamage, Base: 40, Lvl: 6}, {Op: OpFlag, Class: ClassDebuff, Dur: 6}}},
+	{Name: "突擊檢查", CD: 12, Aim: AimFlagged, Range: 360, Miss: MissRefuse,
+		Move: &Move{Kind: MoveWarpPast, Past: 30},
+		Hits: []Effect{{Op: OpDamage, Base: 110, Lvl: 16}, {Op: OpConsumeFlag, Who: WhoSelf}}},
+	{Name: "帳目不符", CD: 40, Aim: AimEnemyHero, Range: 140, Miss: MissRefuse,
+		Hits: []Effect{{Op: OpDamage, Base: 120, Lvl: 20, Pct: 0.40, Max: 400, Scale: ScaleDealtToTeam}}},
 }
 
 var (

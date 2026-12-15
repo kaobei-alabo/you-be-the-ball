@@ -17,9 +17,9 @@ import (
 
 // bottomBar is map.md's ability bar: your portrait with its level, your
 // name and job, the health bar with numbers and the experience bar; then
-// the attack slot with its key cap (the three ability slots and the status
-// row keep their places for M4). Dead, the slots give way to the respawn
-// countdown; at a meeting, to 「去開會」.
+// the three ability slots (slots.go), the attack slot with its key cap and
+// your status icons. Dead, the slots give way to the respawn countdown; at
+// a meeting, to 「去開會」.
 func (h *HUD) bottomBar(l *ebiten.Image, f *view.Frame) {
 	ui.Fill(l, image.Rect(0, bottomY, ui.ScreenW, ui.ScreenH), colBar)
 	ui.Fill(l, image.Rect(0, bottomY, ui.ScreenW, bottomY+1), colEdge)
@@ -35,7 +35,7 @@ func (h *HUD) bottomBar(l *ebiten.Image, f *view.Frame) {
 	jw := ui.Width(nil, job)
 	h.text(l, job, x, 368, jw, ui.Style{Color: ui.ColText})
 	h.text(l, m.Name, x+jw+8, 368, float64(hpBarR.Max.X)-x-jw-8, ui.Style{Color: colTeam[team]})
-	bar(l, x, float64(hpBarR.Min.Y), float64(hpBarR.Dx()), float64(hpBarR.Dy()), 1, share(m.HP, m.MaxHP), colHP, colFrame)
+	shieldBar(l, x, float64(hpBarR.Min.Y), float64(hpBarR.Dx()), float64(hpBarR.Dy()), 1, m.HP, m.MaxHP, m.Shield, colHP, colFrame)
 	hp := fmt.Sprintf(StrHPFmt, max(m.HP, 0), m.MaxHP)
 	h.text(l, hp, float64(hpBarR.Min.X+hpBarR.Dx()/2), float64(hpBarR.Min.Y), float64(hpBarR.Dx()-4),
 		ui.Style{Face: ui.FontSmall(), Align: ui.AlignCenter, Shadow: true})
@@ -52,16 +52,10 @@ func (h *HUD) bottomBar(l *ebiten.Image, f *view.Frame) {
 	case m.Dead:
 		h.slotNotice(l, StrRespawn, fmt.Sprint(int(math.Ceil(float64(m.Respawn)))))
 	default:
+		h.abilitySlots(l, m)
 		h.attackSlot(l, m)
+		h.statusRow(l, m)
 	}
-}
-
-// share is v of all, clamped to 0..1.
-func share(v, all int32) float64 {
-	if all <= 0 {
-		return 0
-	}
-	return max(0, min(float64(v)/float64(all), 1))
 }
 
 // levelTag is the level number on the portrait's bottom-right corner.

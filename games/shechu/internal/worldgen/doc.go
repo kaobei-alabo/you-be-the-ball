@@ -8,15 +8,26 @@
 // Ground and Decal lie flat, Solid stays inside its Source's footprint below
 // ClearHeight, Overhead stays above it, Skirt stays outside the map.
 //
-// What M1 builds (the blockout): the ground painted cell by cell from the
-// Walk mask (each walkable kind its own paving, kerb lines where the mask
-// closes, lane centre lines, the halves tinted blue and red); every lot as
-// a pavement slab with a block set back from the streets, its height chosen
-// by the lot's seed and capped by the height rule (tiers.go) so blocks stay
-// low south of every street; kerbs on the closed cells no lot covers; the
-// 14 game buildings in team colours, in four damage states, and the 總公司
-// collapse; simple props where world lists them; a dark skirt round the
+// What it builds (M3, the night office district of map.md): the ground
+// painted texel by texel from the Walk mask (asphalt lanes with their
+// lines, zebra crossings at the alley mouths, yellow 宵夜街 bricks, worn
+// alleys, stone plazas, courtyard tiles in the camps, the roundabout's
+// rings; a cool or warm cast per half) with the night painted on (lamp
+// pools, shop light, lanterns, neon; light.go); every lot as a pavement
+// slab with kerbs painted in its half's colour and a block on it, shops at
+// street level, offices above with lit and dark windows, stepped back
+// where the height rule (tiers.go) asks, and a roof with a parapet, tanks,
+// air conditioners and tin additions (lots.go, facade.go, roof.go); the
+// 14 game buildings as glass or brick blocks with their names, team trim
+// and the red 總公司's pie, in four damage states, and the 總公司 collapse
+// (gamebld.go, collapse.go); every world prop (props.go, signs.go,
+// overhead.go); sign text in an atlas (atlas.go); a dark skirt round the
 // map; the height grid and the minimap.
+//
+// Tetra3D draws the triangles of one batch without depth-testing them
+// against each other, so every batch is laid out in a painter's order that
+// holds for every game camera (piece.go), and props are batched apart from
+// the blocks so that the two are depth-tested against each other.
 //
 // It is pure (no Ebitengine, no Tetra3D) so it can run off the game
 // goroutine and in plain tests; package scene3d uploads its output. See

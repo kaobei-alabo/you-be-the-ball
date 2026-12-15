@@ -7,6 +7,7 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/rules"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/view"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
@@ -75,6 +76,18 @@ var (
 			h.SetSeats(sampleNames(long), 0)
 			h.DrawResult(d, sampleResult(t), k)
 		}, []image.Rectangle{cardR}},
+		{"slots-early", true, func(t *testing.T, h *HUD, d *ebiten.Image, k int, long bool) {
+			h.DrawScreen(d, view.SampleEarly(long, kit.CharGeneral, false), k)
+		}, []image.Rectangle{slotsR, statusR}},
+		{"kit-card", true, func(t *testing.T, h *HUD, d *ebiten.Image, k int, long bool) {
+			h.DrawScreen(d, view.SampleEarly(long, kit.CharService, true), k)
+		}, []image.Rectangle{kitCardR}},
+		{"fx-world", false, func(t *testing.T, h *HUD, d *ebiten.Image, k int, long bool) {
+			f := view.SampleCast(kit.CharGeneral, 1, view.CastGo, 0.5)
+			f.Stamps = append(f.Stamps, view.SampleCast(kit.CharManager, 2, view.CastGo, 0.4).Stamps...)
+			f.Stamps = append(f.Stamps, view.SampleCast(kit.CharService, 2, view.CastGo, 1).Stamps...)
+			h.DrawWorld(worldView(d, k), f, testProj{f.Cam, k}, k)
+		}, []image.Rectangle{headR}},
 		{"loading", true, func(t *testing.T, h *HUD, d *ebiten.Image, k int, long bool) { h.DrawLoading(d, 1, 0.4, k) },
 			[]image.Rectangle{centreR}},
 	}

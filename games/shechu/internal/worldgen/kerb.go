@@ -95,11 +95,10 @@ func nearOpen(m *world.Mask, i, j int) bool {
 	return false
 }
 
-// kerbMeshes merges kerb cells into runs along each row and builds them as
-// boxes, one mesh per chunk so the culling stays local.
-func kerbMeshes(w *world.World, c *coverage) []Mesh {
-	byChunk := map[int]*Mesh{}
-	var order []int
+// kerbPieces merges kerb cells into runs along each row, each run a box
+// and a piece of its own.
+func kerbPieces(w *world.World, c *coverage) []*piece {
+	var out []*piece
 	for j := range world.MaskH {
 		for i := 0; i < world.MaskW; i++ {
 			if !kerbCell(w, c, i, j) {
@@ -111,20 +110,19 @@ func kerbMeshes(w *world.World, c *coverage) []Mesh {
 			}
 			x0, x1 := float64(i*world.MaskCell), float64(i1*world.MaskCell)
 			y0, y1 := float64(j*world.MaskCell), float64((j+1)*world.MaskCell)
-			ch := chunkOf(unitX((x0+x1)/2), unitZ((y0+y1)/2))
-			m := byChunk[ch]
-			if m == nil {
-				m = newMesh(fmt.Sprintf("kerb_c%02d", ch), ClassSolid, Source{SrcGround, 0})
-				byChunk[ch] = m
-				order = append(order, ch)
+			m := newMesh(fmt.Sprintf("kerb%03d_%03d", j, i), ClassSolid, Source{SrcGround, 0})
+			// The kerb stone, painted in its half's colour like the lots'
+			// street sides: a top, and a front where the street is south of
+			// it (its short east and west risers are a few px of nothing).
+			h := halfIdx(w.HalfOf(world.PX((x0+x1)/2, (y0+y1)/2)))
+			m.flat(x0, y0, x1, y1, KerbHeight, curbTop[h])
+			if w.Masks[world.LayerWalk].Open(i, j+1) || w.Masks[world.LayerWalk].Open(i1-1, j+1) {
+				m.quad(at(x0, y1, 0), at(x1, y1, 0), at(x1, y1, KerbHeight), at(x0, y1, KerbHeight), [3]float64{0, 0, 1},
+					shadeCol(curbCol[h], wallFoot), curbCol[h])
 			}
-			m.box(x0, y0, x1, y1, 0, KerbHeight, kerbCol, shadeCol(kerbCol, 0.92))
+			out = append(out, newPiece(m, rectPoly(x0, y0, x1, y1), 0, KerbHeight, nil))
 			i = i1 - 1
 		}
-	}
-	out := make([]Mesh, 0, len(order))
-	for _, ch := range sortedInts(order) {
-		out = append(out, *byChunk[ch])
 	}
 	return out
 }

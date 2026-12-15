@@ -21,11 +21,22 @@ var (
 func testScene(t testing.TB) (*world.World, *Scene) {
 	t.Helper()
 	w := world.Get()
-	sceneOnce.Do(func() { theScene, sceneErr = Build(w, Options{Workers: 2, Level: 1}) })
+	sceneOnce.Do(func() { theScene, sceneErr = Build(w, Options{Font12: testFont(t), Workers: 2, Level: 1}) })
 	if sceneErr != nil {
 		t.Fatalf("Build: %v", sceneErr)
 	}
 	return w, theScene
+}
+
+// testFont is the app's 12 px font (shell/ui's FontFile), read from the
+// repository: worldgen may not import shell/ui.
+func testFont(t testing.TB) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "shell", "ui", "fonts", "fusion-pixel-12px-proportional-zh_hant.ttf"))
+	if err != nil {
+		t.Fatalf("the sign font: %v", err)
+	}
+	return b
 }
 
 // state names the four building states, for messages.

@@ -80,4 +80,7 @@ const (
 	placeTries  = 4 // nudges along the curb when a spot is taken
 	placeNudge  = 8
 	scooterFoot = 10
+	scooterGap  = 13
+	busStopW    = 40
+	busStopD    = 10
 )

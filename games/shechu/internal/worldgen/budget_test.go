@@ -114,7 +114,7 @@ func TestBatchCap(t *testing.T) {
 
 func TestDeterministic(t *testing.T) {
 	w, s := testScene(t)
-	one, err := Build(w, Options{Workers: 1})
+	one, err := Build(w, Options{Font12: testFont(t), Workers: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestBuildIsQuick(t *testing.T) {
 	}
 	for _, n := range ns {
 		start := time.Now()
-		if _, err := Build(w, Options{Workers: n}); err != nil {
+		if _, err := Build(w, Options{Font12: testFont(t), Workers: n}); err != nil {
 			t.Fatal(err)
 		}
 		d := time.Since(start)
@@ -166,10 +166,29 @@ func TestBuildIsQuick(t *testing.T) {
 // -cpu 1,2 for the one-core figure.
 func BenchmarkWorldgenBuild(b *testing.B) {
 	w := world.Get()
+	font := testFont(b)
 	workers := min(runtime.GOMAXPROCS(0), 2)
 	for b.Loop() {
-		if _, err := Build(w, Options{Workers: workers}); err != nil {
+		if _, err := Build(w, Options{Font12: font, Workers: workers}); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+// TestStaticDrawsInView: the static world's Tetra3D draws from every game
+// camera over the map stay within MaxStaticDraws, so with the bodies'
+// layers the teamfight stays inside scene3d's TestTeamfightDraws.
+func TestStaticDrawsInView(t *testing.T) {
+	_, s := testScene(t)
+	worst, at := 0, [2]float64{}
+	for _, f := range camSweep() {
+		if n := staticDraws(s, gameCam(f[0], f[1])); n > worst {
+			worst, at = n, f
+		}
+	}
+	centre := staticDraws(s, CamSpot{FX: 1280, FY: 720, Pitch: 55, Dist: 18.55, FovY: 31.6, Aspect: 16.0 / 7})
+	t.Logf("static draws: worst %d at focus (%.0f, %.0f); the teamfight's camera %d", worst, at[0], at[1], centre)
+	if worst > MaxStaticDraws {
+		t.Errorf("a view takes %d static draws, budget %d", worst, MaxStaticDraws)
 	}
 }

@@ -28,6 +28,11 @@ type RunConfig struct {
 	// Picks is each seat's 社畜 (rules.Picks: the Pick phase is skipped);
 	// nil runs the Pick phase, the drivers choosing or the timer.
 	Picks []kit.CharID
+	// Scene, if set, is called on the host state before every frame's
+	// Step (frame counts from 0), to stage a fight: it must move bodies
+	// through phys only, in a tick of their own (s.Tick++ first), as the
+	// sim tests do, so the hard rule is checked on what it does too.
+	Scene func(frame int, s *sim.State)
 }
 
 // Report is what a run measured.
@@ -36,6 +41,7 @@ type Report struct {
 	Result                        []byte   // the result, if the match ended within Ticks
 	MaxFrameBytes, MeanFrameBytes int      // gob per frame through one persistent encoder (the first frame, with the type descriptions, left out)
 	MaxEvents, MaxMinions         int      // the most events in one frame, the most minion records in one picture
+	Casts, Forced                 int      // abilities cast (EvCast), and 社畜-frames pictured on a forced move
 }
 
 // Run plays c through the framework's game helper (gametest, the same
@@ -69,26 +75,18 @@ func Run(t testing.TB, c RunConfig) Report {
 	}
 	var rep Report
 	var meter frameMeter
-	var p, prev *rules.Picture
+	var p *rules.Picture
 	g := newGuard(s.Space)
 	for tick := range c.Ticks {
+		if c.Scene != nil {
+			c.Scene(tick, s)
+		}
 		evs := r.Step(devdrive.Inputs(ds, p))
-		if canary.host != nil {
-			canary.host(tick, s)
-		}
-		if err := s.CheckSolid(); err != nil {
-			t.Fatalf("proof: seed %d: %v", c.Seed, err)
-		}
-		pic := r.State
-		if canary.pic != nil {
-			canary.pic(tick, &pic)
-		}
-		p, prev = &pic, p
-		if err := g.check(prev, p); err != nil {
-			t.Fatalf("proof: seed %d: %v", c.Seed, err)
-		}
+		pic := checkFrame(t, c, tick, s, r.State, g, p)
+		p = &pic
 		rep.Hashes = append(rep.Hashes, s.Hash())
 		rep.MaxEvents, rep.MaxMinions = max(rep.MaxEvents, len(evs)), max(rep.MaxMinions, pic.NMinions())
+		rep.count(pic, evs)
 		meter.add(t, pic, evs)
 		if done, res := r.Match.Over(); done {
 			rep.Result = res
@@ -97,6 +95,41 @@ func Run(t testing.TB, c RunConfig) Report {
 	}
 	rep.MaxFrameBytes, rep.MeanFrameBytes = meter.max, meter.mean()
 	return rep
+}
+
+// checkFrame is Run's two checks of the hard rule after a frame (with the
+// canaries' breakage first): CheckSolid on the host state, then the
+// picture as a guest draws it against the one before (prev). It returns
+// the picture checked.
+func checkFrame(t testing.TB, c RunConfig, tick int, s *sim.State, pic rules.Picture, g guard, prev *rules.Picture) rules.Picture {
+	t.Helper()
+	if canary.host != nil {
+		canary.host(tick, s)
+	}
+	if err := s.CheckSolid(); err != nil {
+		t.Fatalf("proof: seed %d: %v", c.Seed, err)
+	}
+	if canary.pic != nil {
+		canary.pic(tick, &pic)
+	}
+	if err := g.check(prev, &pic); err != nil {
+		t.Fatalf("proof: seed %d: %v", c.Seed, err)
+	}
+	return pic
+}
+
+// count adds a frame's casts and forced moves to the report.
+func (r *Report) count(p rules.Picture, evs []rules.Event) {
+	for _, e := range evs {
+		if e.K == rules.EvCast {
+			r.Casts++
+		}
+	}
+	for _, h := range p.Heroes {
+		if h.Flags&rules.HeroForced != 0 {
+			r.Forced++
+		}
+	}
 }
 
 // canary breaks a run on purpose, for proof's own tests only: host
@@ -112,6 +145,13 @@ var canary struct {
 // ranged: 業務, 實習生, 客服, 總務, 行銷, 法務 by seat.
 func Cast(n int) []kit.CharID {
 	return []kit.CharID{kit.CharSales, kit.CharIntern, kit.CharService, kit.CharGeneral, kit.CharMarketing, kit.CharLegal}[:n]
+}
+
+// MeleeCast is n of the six melee 社畜, whose abilities are written (M3),
+// for RunConfig.Picks: 主管, 客服, 業務, 總務, 實習生, 稽核 by seat, so a
+// 1v1 is 主管 against 客服 and a 3v3 has every melee ability.
+func MeleeCast(n int) []kit.CharID {
+	return []kit.CharID{kit.CharManager, kit.CharService, kit.CharSales, kit.CharGeneral, kit.CharIntern, kit.CharAuditor}[:n]
 }
 
 // seatNames are n players' names.

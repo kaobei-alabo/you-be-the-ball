@@ -41,10 +41,10 @@ func SampleFrame(long bool) *Frame {
 	f.Cam = CameraPose{FX: SampleFocusX, FY: SampleFocusY, Pitch: CamPitchDeg, Dist: CamDist, FovY: CamFovYDeg}
 	f.Units = []Unit{
 		{ID: 1, Kind: world.KindHero, Char: kit.CharSales, Team: world.TeamBlue, X: 950, Y: 780, HP: 412, MaxHP: 960, Level: 6, Alpha: 1, Mine: true, Ally: true},
-		{ID: 2, Kind: world.KindHero, Char: kit.CharEngineer, Team: world.TeamRed, X: 1040, Y: 700, HP: 530, MaxHP: 1010, Level: 7, Alpha: 1},
-		{ID: 3, Kind: world.KindHero, Char: kit.CharPM, Team: world.TeamBlue, X: 880, Y: 720, HP: 1100, MaxHP: 1190, Level: 5, Alpha: 1, Ally: true},
-		{ID: 4, Kind: world.KindHero, Char: kit.CharAuditor, Team: world.TeamRed, X: 1110, Y: 790, HP: 140, MaxHP: 980, Level: 8, Alpha: 1},
-		{ID: 20, Kind: world.KindDispatch, Team: world.TeamBlue, X: 1000, Y: 740, HP: 120, MaxHP: 255, Alpha: 1, Ally: true},
+		{ID: 2, Kind: world.KindHero, Char: kit.CharEngineer, Team: world.TeamRed, X: 1040, Y: 700, HP: 530, MaxHP: 1010, Level: 7, Alpha: 1, Status: StatusStun | StatusSlow},
+		{ID: 3, Kind: world.KindHero, Char: kit.CharPM, Team: world.TeamBlue, X: 880, Y: 720, HP: 1000, MaxHP: 1190, Level: 5, Alpha: 1, Ally: true, Status: StatusShield},
+		{ID: 4, Kind: world.KindHero, Char: kit.CharAuditor, Team: world.TeamRed, X: 1110, Y: 790, HP: 140, MaxHP: 980, Level: 8, Alpha: 1, Status: StatusFlag | StatusSilence | StatusTaunt | StatusImmune},
+		{ID: 20, Kind: world.KindDispatch, Team: world.TeamBlue, X: 1000, Y: 740, HP: 120, MaxHP: 255, Alpha: 1, Ally: true, Status: uint32(rules.UnitRooted)},
 		{ID: 21, Kind: world.KindTemp, Team: world.TeamBlue, X: 930, Y: 700, HP: 255, MaxHP: 255, Alpha: 1, Ally: true},
 		{ID: 22, Kind: world.KindDispatch, Team: world.TeamRed, X: 1060, Y: 760, HP: 60, MaxHP: 255, Alpha: 1},
 		{ID: 23, Kind: world.KindTemp, Team: world.TeamRed, X: 1090, Y: 720, HP: 200, MaxHP: 255, Alpha: 1},
@@ -57,7 +57,11 @@ func SampleFrame(long bool) *Frame {
 	}
 	f.Bldg = sampleBuildings()
 	f.HUD = HUDModel{Clock: 14*600 + 32*10 + 4, Kills: [2]uint8{7, 12}, HP: 412, MaxHP: 960, XPPct: 64, Level: 6,
-		Char: kit.CharSales, Name: names[0], Team: world.TeamBlue, Picked: true, AtkWait: 0.35, AtkHeld: true}
+		Char: kit.CharSales, Name: names[0], Team: world.TeamBlue, Picked: true, AtkWait: 0.35, AtkHeld: true,
+		Shield: 90, Status: StatusSlow | StatusLifesteal | StatusMark}
+	f.HUD.Shields[2] = 150
+	f.HUD.Slots = sampleSlots(kit.CharSales, [3]float32{0, 6.3, 0}, false)
+	f.HUD.Slots[0].Fresh = 0.6
 	f.Mini.Frust = f.Cam.Ground(CamAspect)
 	for _, u := range f.Units {
 		f.Mini.Dots = append(f.Mini.Dots, MiniDot{X: u.X, Y: u.Y, Team: uint8(u.Team), Kind: uint8(u.Kind), Mine: u.Mine})
@@ -68,6 +72,32 @@ func SampleFrame(long bool) *Frame {
 		MiniDot{X: 1500, Y: 300, Team: uint8(world.TeamRed), Kind: uint8(world.KindDispatch)},
 		MiniDot{X: 1180, Y: 1150, Team: uint8(world.TeamBlue), Kind: uint8(world.KindDispatch)})
 	f.Alerts = []Alert{{Text: "中路 營業所 遭攻擊", Alpha: 1}}
+	return f
+}
+
+// sampleSlots is 社畜 c's three slots with these seconds of cooldown
+// left; early is level 2, with ability 3 locked and a refused press on
+// ability 1.
+func sampleSlots(c kit.CharID, cd [3]float32, early bool) [3]SlotModel {
+	var s [3]SlotModel
+	for k := range s {
+		ab := &kit.Get(c).Ab[k]
+		s[k] = SlotModel{Name: ab.Name, CD: cd[k], Full: float32(ab.CD)}
+	}
+	if early {
+		s[2].Locked, s[0].NoTarget = true, 0.8
+	}
+	return s
+}
+
+// SampleEarly is SampleFrame at level 2 as 社畜 c: ability 3 still
+// locked, ability 1 just refused for want of a target, ability 2 cooling
+// down under a second; card shows the kit card (X held).
+func SampleEarly(long bool, c kit.CharID, card bool) *Frame {
+	f := SampleFrame(long)
+	f.Units[0].Char, f.HUD.Char, f.HUD.Level, f.Units[0].Level = c, c, 2, 2
+	f.HUD.Slots = sampleSlots(c, [3]float32{0, 0.4, 0}, true)
+	f.HUD.Card = card
 	return f
 }
 

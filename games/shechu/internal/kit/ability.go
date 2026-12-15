@@ -112,17 +112,19 @@ const (
 	ScaleCombo             // Pct per earlier hit in a row on the same target, up to Max (行銷's 按讚)
 )
 
-// MoveKind is how an ability moves its caster.
+// MoveKind is how an ability moves its caster. Every one goes through
+// phys: dashes, charges and run-throughs are swept and stop at the first
+// solid; blinks and warps are placed on free ground. A swap is not a
+// MoveKind: it is OpSwap on the target, which moves both units.
 type MoveKind uint8
 
 const (
-	MoveDash MoveKind = iota
-	MoveCharge
-	MoveRunThrough
-	MoveAway
-	MoveBlink
-	MoveWarpPast
-	MoveSwap
+	MoveDash       MoveKind = iota // to the target (stopping beside it), or Dist along the facing with no target
+	MoveCharge                     // Dist toward the target at Speed, stopping at the first enemy touched
+	MoveRunThrough                 // max(Dist, the target's distance + Past) through the target, collecting the path
+	MoveAway                       // Dist away from the target (along the facing with none)
+	MoveBlink                      // placed beside the target, on the caster's side
+	MoveWarpPast                   // placed Past px beyond the target, on the side away from the caster
 )
 
 // DeliverKind is how an ability reaches its target.
@@ -149,7 +151,13 @@ const (
 	AreaAllAllies
 )
 
-// Ability is one ability row.
+// Ability is one ability row (architecture 4.7). Range is centre to
+// centre at the press; Line asks for a clear straight line on the walk
+// mask to the target (the four abilities that move their caster to it);
+// Unique keeps one zone of the row per caster (a new one replaces it).
+// Hits go to the units the Area returns that match each effect's Who;
+// Self to the caster when the ability goes off; After to the caster once
+// its Move has ended.
 type Ability struct {
 	Name              string
 	CD                Sec
@@ -168,7 +176,15 @@ type Ability struct {
 	Unique            bool
 }
 
-// Move is the caster's own movement in an ability.
+// Written is whether the row has been filled in beyond its name and
+// cooldown. The rows of the eight 社畜 that come with M4 are not, and the
+// sim refuses their keys at no cost until they are.
+func (a *Ability) Written() bool {
+	return a.Move != nil || len(a.Hits)+len(a.Self)+len(a.After) > 0 || a.Zone != nil || a.Summon != nil || a.Recast != nil
+}
+
+// Move is the caster's own movement in an ability: Dist and Past in px,
+// Speed in px/s (0 for a placed move).
 type Move struct {
 	Kind              MoveKind
 	Dist, Speed, Past float64
@@ -190,7 +206,12 @@ type Area struct {
 	Falloff float64
 }
 
-// Effect is one operation applied to the units Who names.
+// Effect is one operation applied to the units Who names. Base and Lvl
+// are its size at level 1 and what each level adds; Pct is a share (a
+// slow's 0.4, a damage-taken modifier's −0.35) or, for OpAtkInterval, the
+// factor on the attack interval (0.8 for "25% faster"); Dur is how long a
+// status lasts; R a radius it looks in; Slot and Value an ability slot and
+// a time in seconds for the cooldown ops; Max a cap on a scaled part.
 type Effect struct {
 	Op             Op
 	Class          Class
@@ -205,7 +226,12 @@ type Effect struct {
 	Ramp           []float64
 }
 
-// Zone is an area that stays and ticks.
+// Zone is an area that stays (or follows its owner) and ticks: Tick runs
+// on the units inside every Every seconds (0: every tick), End on those
+// inside when it ends. A status a Tick puts on lasts until the zone's
+// next tick (so it holds while the unit stays inside and ends as it
+// leaves); Tick effects carry no Dur. KnockbackMul multiplies the knockbacks on enemies
+// of its owner standing in it (小心地滑).
 type Zone struct {
 	R               float64
 	Dur             Sec

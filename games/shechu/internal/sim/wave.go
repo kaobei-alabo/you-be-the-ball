@@ -104,10 +104,13 @@ func (s *State) minionTargets() {
 // within MinionLaneR of the lane's centreline (ties as every search:
 // distance, HP share, kind, then seat or spawn pair, never the team);
 // else the next standing enemy building of its lane, 營業所, 分公司, then
-// 總公司. Buildings of other lanes and neutral creatures are never its
+// 總公司. A minion under 很高興為您服務's aggro goes for its caster. Buildings of other lanes and neutral creatures are never its
 // business; the decoy joins the units with M4.
 func (s *State) minionTarget(m *Minion) UnitID {
 	at := m.Body.Pos()
+	if i := m.St.find(SKAggro); i >= 0 && s.live(m.St.A[i].Src) {
+		return m.St.A[i].Src // 很高興為您服務: it goes for her, wherever she is
+	}
 	if m.Target != 0 && s.minionMayFight(m, m.Target) && s.distTo(m.Target, at) <= minionStats[m.BK].Reach {
 		return m.Target
 	}
@@ -210,7 +213,7 @@ func (s *State) moveMinions() {
 	for i := range s.Minions {
 		m := &s.Minions[i]
 		var step world.Pt
-		if m.HP > 0 && m.Body.Live() {
+		if m.HP > 0 && m.Body.Live() && m.Forced.Left == 0 && !immobile(&m.Core) {
 			var push world.Pt
 			for j, q := range s.snap {
 				if o := &s.Minions[j]; j != i && o.HP > 0 && o.Body.Live() {
@@ -222,7 +225,7 @@ func (s *State) moveMinions() {
 		s.walks = append(s.walks, step)
 	}
 	for i := range s.Minions {
-		if m := &s.Minions[i]; m.HP > 0 && m.Body.Live() {
+		if m := &s.Minions[i]; m.HP > 0 && m.Body.Live() && !s.forcedMove(&m.Core) {
 			s.moveMinion(m, s.walks[i])
 		}
 	}

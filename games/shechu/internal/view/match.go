@@ -37,6 +37,22 @@ func (m *Model) pushMatch(p *rules.Picture) {
 	m.trackSwing(p)
 }
 
+// falls marks the fallen 總公司 of an Ending by its fall with how far its
+// collapse has gone (BldShow.Fall), on the render clock like the glide;
+// every other building, and every building outside such an Ending, has 0.
+func (m *Model) falls(f *Frame) {
+	for t := range 2 {
+		f.Bldg[world.HQ(world.Team(t))].Fall = 0
+	}
+	if e := f.End; e != nil && e.Reason == rules.EndHQ && e.Loser < 2 {
+		f.Bldg[world.HQ(world.Team(e.Loser))].Fall = float32(max(e.T, fallMinT))
+	}
+}
+
+// fallMinT keeps Fall above 0 on the Ending's first frame, so 0 means
+// only "not falling".
+const fallMinT = 1e-3
+
 // bldShow is how a building record is drawn: its damage state from the
 // share of its HP left, fallen as a ruin.
 func bldShow(rec rules.BldRec, full float64) BldShow {

@@ -297,7 +297,8 @@ const (
 type PropKind uint16                    // PropKindLamp, PropKindLightPool, PropKindSign, PropKindStall, PropKindLanternPost,
                                         // PropKindLanterns, PropKindArchPost, PropKindArch, PropKindGantryPost, PropKindNeonSign,
                                         // PropKindTree, PropKindBin, PropKindShopFront, PropKindScooter, PropKindQueuer, PropKindBays,
-                                        // PropKindStairs, PropKindCanopyPost, PropKindCanopy, PropKindBillboardPost, PropKindBillboard
+                                        // PropKindStairs, PropKindCanopyPost, PropKindCanopy, PropKindBillboardPost, PropKindBillboard,
+                                        // PropKindBusStop (M3: bus shelters; with scooter rows, world's streetLife)
 type Prop struct {
 	ID uint16; Kind PropKind; Variant uint8; Class PropClass
 	At Pt; Yaw float32; Foot Box /*ground footprint*/; Posts []uint16 /*prop IDs, overheads*/
@@ -436,7 +437,12 @@ type Passive struct{ Every int; Row bool /*count Every over hits in a row on one
 // at most Max); OpDoT Base over Dur; OpSlow Pct for Dur. Riders other than damage never touch a building.
 // config.go: HRShotSpeed 320 (design.md gives 人資's memo none), IsolatedR 120 (稽核's 抽查),
 // RegenStep 0.05 HP/s (every Regen and RegenLvl is a whole number of them; Validate checks it).
-// M2 rows: every ability's Name and CD (shown by the HUD); the rest of each row comes with M3/M4.
+// M2 rows: every ability's Name and CD (shown by the HUD). M3: the 18 rows of the six melee 社畜 are
+// written (chars_melee.go, chars_added.go) and pinned by rows_test.go; the other 24 have their name
+// and CD only until M4, and (*Ability).Written() reports false for them (the sim refuses their keys).
+// config.go (M3): DashSpeed 600 (every dash, run-through and dash-away; design.md names none),
+// StampSpeed 480 (列管's stamp), RunPast 40 (跑腿 runs max(150, d + 40) px, so a target up to 180 px
+// away is passed), AwayLook 300 (how far 準時下班 looks for the enemy it dashes from).
 type Ability struct{ /* section 4.7 */ }
 type Effect struct{ /* section 4.7 */ }
 func All() *[14]Char
@@ -505,6 +511,37 @@ type Alert int16    // AlertTrainSoon (14:00), AlertLastTrain (15:00), AlertLigh
 type SK uint8       // status kinds SKStun … SKMeeting (4.6); M2 runs SKSlow and SKDoT
 ```
 
+Since M3 (the interpreter; cast.go, target.go, deliver.go, area.go, effect.go, zone.go,
+forced.go, control.go, status.go): presses of Ab1-Ab3 cast through the pipeline of 4.7 in three
+passes over the seats in step 4 (0: wind-ups of casters now stunned, silenced or out of play are
+cancelled; 1: every press is refused or locked by the state as the tick began; 2: wind-ups count
+down, the finished and the instant ones go off), so no seat's cast changes what another may do
+that tick. One switch over kit.Op (`applyOn`, every Op has a case: TestEveryOpHasACase) runs every
+effect; damage is queued as hits for step 10, statuses land at once, displacements become forced
+moves that step 8 carries out through phys only (one Sweep of the tick's share, or one Place),
+after which `arrivals` delivers the hits of the 社畜's own moves in two passes (what every move
+touched is read first, then delivered, so two 總務 charging each other both land). Zones tick in
+step 3 after the statuses; a status a zone puts on lasts until its next tick. Statuses: one of a
+kind and source and ability (refreshed), control one of a kind (the longer wins), the chain limit,
+3 s in 6 s → SKChainImmune 1.5 s, coffee SKImmune blocks control and slows; added kinds SKRefund
+(轉正機會's 0.5 s watch) and SKAggro (a minion going for 客服; not control). HitKind gains HitAbility
+and HitPan, ShotKind ShotAbility (列管's stamp) and ShotPan (甩鍋, lands next tick), EvKind EvCancel.
+`Speed` is 0 while stunned or rooted. Cooldowns run on while a 社畜 is dead or away. As decided
+here where design.md is silent (section 12, question 16): 陌生開發 stops 24 px short of its target
+(`StopBeside`), pulls stop beside the caster, knockbacks and pulls move at 600 px/s
+(`KnockSpeed`, `PullSpeed`), a charge or run touches a unit whose foot comes within 2 px of its
+swept hull (`TouchPx`); a stun ends a 社畜's own dash, charge or run (its hits never come) but
+not a knockback, pull or swap on it (臨時開會 pulls and stuns at once); a knockback goes along a
+charge's way, else straight away from the caster; 甩鍋's holder takes the hit × 0.65 and throws
+half of it (before the reduction) as well; 跑腿's "cooldown halved" takes half the full cooldown
+off what is left; 突擊檢查 warps to 30 px past its target, searched from the target's point
+(always free) rather than the caster's, so it lands beside it; a zone of a self-aimed row is at the
+caster, any other at the locked point. Every number is in sim/config.go. Two rules keep twins exact
+mirrors with abilities (TestAbilityFightsAreMirrors, 4 casts × 3 seeds × 5 min): a taunted 社畜's
+way is worked out before anyone walks, and lifesteal heals at the end of step 10, after every hit
+(two twins striking each other would otherwise heal and be hurt in opposite orders, and float
+sums differ in the last bit).
+
 Since M2 (part two): the Pick phase and the waves are real. Pick: a seat's first press shows its
 cursor on the first free card (no lock), arrows move it by presses and wrap round the 7x2 grid
 (up and down both go to the other row), Attack locks; seats are read 0..5, so a same-tick clash goes
@@ -549,7 +586,7 @@ Files: info.go, options.go, teams.go, input.go, picture.go, pack.go, event.go, m
 result.go (+ net_test.go, size_test.go).
 
 ```go
-var Info = game.Info{ID: "shechu", Name: "社畜亂打", Version: "0.3", MinPlayers: 2, MaxPlayers: 6,
+var Info = game.Info{ID: "shechu", Name: "社畜亂打", Version: "0.4", MinPlayers: 2, MaxPlayers: 6,
 	PlayerStep: 2, Bots: false, Mode: game.Realtime, Options: options()} // 分隊, 選角時間, 節奏
 
 type Input struct{ Up, Down, Left, Right, Attack, Ab1, Ab2, Ab3 bool } // held only; comparable
@@ -581,12 +618,16 @@ type Event = sim.Event   // section 5.3
 type Result = sim.Result // section 4.14; JSON tags in sim
 func DecodeResult(b []byte) (Result, error)
 
-const ( HeroAway uint8 = 1 << iota; HeroDead; HeroFreeCast; HeroRecast ) // HeroPic.Flags bits (5.2 order)
+const ( HeroAway uint8 = 1 << iota; HeroDead; HeroFreeCast; HeroRecast; HeroCasting; HeroForced ) // HeroPic.Flags bits (5.2 order; M3 adds a wind-up running and a forced move: no prediction)
+const CDLocked = 255                         // HeroPic.CD of an ability 3 below level 3
+func CDPic(n int32) uint8                    // a cooldown of n ticks as HeroPic.CD: 0.1 s up to 20 s (0..200), whole seconds above (201..254 = 21..74 s), rounded up
+func CDSecs(v uint8) float64                 // seconds a HeroPic.CD value says are left (−1 for CDLocked)
+const ( ZoneKindDecoy = 42; ZoneKindMarker = 43; ZoneKindFlag = 44 ) // ZonePic.Kind past the abilities (char*3+slot)
 const ( AnimIdle, AnimWalk, AnimAttack = uint8(sim.ActIdle), … )      // HeroPic.Anim, UnitRec.Act; AnimT = ticks left of a swing
-const ( StatusSlow = 1 << sim.SKSlow; StatusDoT = 1 << sim.SKDoT; StatusRush = 1 << 31 ) // HeroPic.Status: bit k = SK k; 31 趕打卡
+const ( StatusStun = 1 << sim.SKStun; … StatusSlow = 1 << sim.SKSlow; … StatusDoT = 1 << sim.SKDoT; StatusRush = 1 << 31 ) // HeroPic.Status: bit k = SK k (every kind named, M3); 31 趕打卡
 const ( UnitStunned uint8 = 1 << iota; UnitRooted; UnitSlowed; UnitTaunted; UnitAwake ) // UnitRec.Status
 func StatusOf(c *sim.Core) uint32                                       // a unit's statuses as HeroPic.Status bits
-const PictureV = 3                                                      // Picture.V (3: Pick filled, Score in the Ending)
+const PictureV = 4                                                      // Picture.V (3: Pick filled, Score in the Ending; 4: cooldowns, shields, zones, flags, wind-ups)
 const ( EndNone, EndHQ, EndLights, EndForfeit, EndDraw uint8 = … )      // Picture.End>>2 (sim.EndReason values)
 func AppendUnit(dst []byte, r UnitRec) []byte // packs a minion/creature record (8 B; Kind stored as Kind-1 in 3 bits)
 func AppendBldg(dst []byte, r BldRec) []byte  // packs a building record (4 B); with no records Building(i) reads whole
@@ -669,7 +710,7 @@ type HUDModel struct {
 	AtkWait float32 /*0 ready..1*/; AtkHeld bool; Train float32 /*0 none, (0,1] across*/; LightOff float32 /*0 none, age s*/
 	Count uint8 /*the 3-2-1, else 0*/; Go bool /*「開工！」 for GoSecs*/
 }
-type BldShow struct{ State uint8 /*BldIntact BldHurt BldLow BldRuin*/; HP float32; Locked, Dark, Hit bool; Top float64 /*units, 0 = tier default*/ }
+type BldShow struct{ State uint8 /*BldIntact BldHurt BldLow BldRuin*/; HP float32; Locked, Dark, Hit bool; Top float64 /*units, 0 = tier default*/; Fall float32 /*M3: s into a fallen 總公司's collapse, 0 none*/ }
 type PickModel struct{ Seats []PickSeat; Me int; Left float64; Solo, Portrait bool }
 type PickSeat struct{ Name string; Team world.Team; Cursor int8; Locked bool; Char int8 }
 type EndModel struct{ T float64; Reason, Loser uint8; Card *ResultCard } // card from EndGlideSecs (4 s)
@@ -697,6 +738,43 @@ building Dark in an Ending by 大樓熄燈. Pick from Picture.Pick with the seat
 2 seats, Left from PhaseLeft); End from the first Ending picture (T on the render clock) and its Card
 from Picture.Score with each HeroPic's Char and Lvl.
 
+Since M3 (effects; fx.go, fxmesh*.go, fxdata.go, fxpose.go, fxplay.go, fxstatus.go, fxhud.go,
+fxsample.go): `Shot` gains `Mesh MeshID` and `Pose FxPose` (an ability's flying piece; `MeshNone`
+is a plain shot); `Zone` is a flat piece `{Mesh, Pose, Col}`; `Stamp` gains `Col, Big, Small`.
+`FxPose{X, Y, H, Yaw, Tilt, Spin, SX, SY, SZ, Alpha}` with `Apply` and `Basis` is the one
+definition of where a piece is drawn (scene3d builds its matrix from `Basis`). `Meshes()` is
+every effect mesh (13 decals, 13 flyers), `RecipeOf(c, slot)` every ability's recipe (the 18 melee
+ones made, the other 24 a team-coloured stand-in burst until M4), `StatusFxs()` what a 社畜
+carries while a status lasts (畫大餅's pie, 甩鍋's pan, 應酬's mugs, 年底衝業績's chart, 列管's
+flag), `(*Unit).Icons` its status icons, `StatusStun …` the HeroPic.Status bits in sim's SK order
+(pinned by TestStatusBitsAreTheRules). `HUDModel` gains `Slots [3]SlotModel` (name, seconds left,
+whole cooldown, Locked, NoTarget and Fresh flashes, Free), `Shield`, `Shields [6]` (by unit id − 1)
+, `Status` and `Card`. The Model plays them through an `fxState` (field `fx`): `m.fx.event(e, t,
+us, heroID(me), m.w)` for EvCast and EvNoTarget, `m.fx.frame(f, f.R)` after `m.shots`, and
+`m.fx.hud(&f.HUD, f.R, m.ownPic(), m.heroes, m.card)` after `hudOf`. Samples: `SampleCast`,
+`SampleStages`, `SampleEarly`.
+
+As wired at M3 (hooks_test.go): the Model calls those three hooks and `m.fx.push(&p)` in Push before
+the picture's zones are dropped; the slots read `HeroPic.CD` with `rules.CDSecs` (CDLocked locks
+slot 3). Events of pictures a guest skipped arrive with the newest picture and play at its tick, so
+a guest shows every cast, a few ticks late at worst. The own 社畜 is drawn exactly where pictured,
+with no prediction and no ease, while `HeroForced` or stunned, rooted or taunted (a dash is
+not eased behind; a seize only stops the normal attack, so a seized 社畜 is still predicted);
+blinks, warps and swaps are phys Places, which count a warp, so every unit
+snaps across them. `BldShow.Fall` is set on the loser's 總公司 in an Ending by `EndHQ`, the Ending's
+render-clock age (> 0), for scene3d's collapse.
+
+Fixed after the M3 reviews: `fxState.event` takes **EvCancel** too (it drops the cast's wind-up,
+its effect still to come and the 全棟停電 building flicker it scheduled); the flicker waits out
+the wind-up instead of being cleared before it starts; and thrown pieces (畫大餅's pie, 甩鍋's
+pan) get the Model's height grid (`fxState.hg = &m.hg`), so their arc tops the highest roof
+between the two units plus `ShotOverRoof`, and no point of it is lower than what is drawn under
+it plus `FlyOverRoof` (TestThrownPiecesClearTheRoofs). Damage and heal numbers on one target
+within `NumberMergeSecs` (0.25 s) add up into one number; later ones still step up and aside.
+The Model's buildings start whole (`BldShow.HP` 1) until a picture says otherwise, and the HUD
+draws a building's bar only in the fight or its Ending, once it has taken damage (the padlock
+plate whenever it is locked).
+
 The predictor walks one `SlideFrom` of the walk step a tick, the step being the held Dir8's unit
 vector (y south, 0 = east, counter-clockwise) × `HeroPic.Speed` (read as whole px/s) / TPS, each
 axis rounded to 1/16 px with `math.Round`. The host must walk with exactly this step for the
@@ -706,9 +784,11 @@ respawn before the fight.
 
 ### 2.8 `internal/worldgen` — the static 3D world as data (pure; imports world)
 
-Files: build.go, class.go, lots.go, tiers.go, facade.go, gamebld.go, overhead.go, skirt.go,
-props.go, filler.go, kerb.go, atlas_*.go, ground.go, light.go, text.go, chunk.go, raster.go,
-minimap.go.
+Files (since M3): build.go, class.go, config.go, palette.go, mesh.go, poly.go, piece.go (the painter's
+order), lots.go, facade.go, roof.go, tiers.go, gamebld.go, collapse.go, props.go, signs.go,
+overhead.go, kerb.go, skirt.go, atlas.go, text.go, ground.go, light.go, minimap.go, chunk.go,
+raster.go. (filler.go and atlas_*.go of the plan were not needed: yards are lots.go's planter style,
+the atlas holds only sign text.)
 
 ```go
 type V3 struct{ X, Y, Z float32 }
@@ -741,19 +821,34 @@ func (h HeightGrid) At(xPx, yPx float64) float32
 func (h HeightGrid) MaxAlong(ax, ay, bx, by float64) float32
 type CamSpot struct{ FX, FY, Pitch, Dist, FovY, Aspect float64 } // view.CameraPose + aspect
 func TrianglesInView(s *Scene, cam CamSpot) (static, alpha int)
-const NChunks = 70 // Mesh.Chunk in [0, NChunks): 10x9-unit regions over the map and its skirt, 10 x 7
+const NChunks = 70 // Mesh.Chunk in [0, NChunks): the batch (chunk.go): 9 x 6 region chunks of about
+                   // 10.7 x 10.2 units over the map and skirt (blocks, kerbs, skirt), then 4 x 3 prop chunks
 type Stats struct{ Meshes, Tris, Verts, Lots, Kerbs, Props int }
 ```
 
-Since M1 (the blockout) the files are build.go, class.go, config.go, palette.go, mesh.go (the mesh kit),
-poly.go (convex polygon helpers), lots.go, tiers.go (the height rule), kerb.go, gamebld.go (buildings,
-their four states and `Collapse`), props.go, skirt.go, ground.go, minimap.go, chunk.go, raster.go,
-text.go; facade.go, overhead.go, filler.go, atlas_*.go and light.go arrive with the M3 art. Conventions
-scene3d relies on:
+Conventions scene3d relies on:
 - **Textures**: a `ClassGround` mesh shows `Ground[Src.Index]` (tiles: 0 north-west, 1 north-east,
-  2 south-west, 3 south-east); every other mesh shows `Atlas` (plain white in M1, so the look is the
-  vertex colours). UVs are image coordinates: u right, v down, (0, 0) the image's top-left corner.
-  Vertex colours may carry alpha (light pools, bays): Decal meshes are drawn blended.
+  2 south-west, 3 south-east); every other mesh shows `Atlas` multiplied by its vertex colours: a
+  plain mesh samples the atlas's white corner, a sign its text with white vertices (the atlas is
+  1024² with the 12 px Fusion Pixel at one texel a font pixel, signs sized so a texel covers one or
+  two screen pixels at k = 2: no mipmaps). Without `Options.Font12` the signs are plain boards in
+  their board colour. UVs are image coordinates: u right, v down, (0, 0) the image's top-left
+  corner. Vertex colours may carry alpha: Decal meshes are drawn blended (M3 makes none: light
+  pools and bays are painted into the ground, which costs no draw).
+- **Batches and the painter's order**: `Mesh.Chunk` names the batch. Tetra3D draws one batch's
+  triangles without depth-testing them against each other (only draws are depth-tested), so
+  `Scene.Meshes` is the ground, then batch after batch, each in a painter's order that holds for
+  every game camera (piece.go: a piece standing on another after it; a piece on the eyes' side of a
+  line that separates two pieces after the other; otherwise the lower first, with the taller one's
+  wall facing it cut where the lower hides it anyway). scene3d must merge a batch's meshes in that
+  order (it does: `batchesOf` keeps Scene.Meshes order). Props are in prop chunks, separate draws
+  from the blocks they stand by, so the two are depth-tested. A building is one model, its parts
+  in the same painter's order. TestPainterMatchesDepth renders the static world both ways from
+  game cameras over the map: 0.11% of pixels differ (limit 0.2%, worst camera 1%).
+- **Ground quads** are cut GroundSplit (3) to a region chunk side: Tetra3D maps textures without
+  perspective correction unless its camera's `PerspectiveCorrectedTextureMapping` is on, and across
+  the blockout's 10-unit quads the paint drifted up to about half a unit from the geometry (a kerb
+  line or a building's under-paint 20 px off).
 - **Winding**: a triangle's front is counter-clockwise seen from outside in the right-handed frame X
   east, Y up, Z south (normal = (b−a)×(c−a)). Walls that face north are left out (the camera is
   always south of what it sees), so back-face culling must not be turned off for statics.
@@ -773,8 +868,37 @@ scene3d relies on:
   of a 社畜 standing legally north of it). scene3d's TestBuildingsDoNotSwallowUnits checks it from the
   game camera with look-aheads −96, 0 and +96 px: a 社畜 on any free spot touching a building's north
   side keeps ≥ 80% of its pixels clear of the building. Props are thin and exempt.
-- Ground tiles are 1 texel per map px in M1 (`GroundTexPerPx`, 4 × 1280x720, about 15 MB); the
-  2-texel tiles of 6.6 come with the M3 art.
+- Ground tiles stay 1 texel per map px (`GroundTexPerPx`, 4 × 1280x720, about 15 MB): the game
+  camera shows one to two screen pixels a texel, and without mipmaps a finer ground only shimmers
+  (6.6's 2-texel tiles were dropped at M3).
+- **Look rules** (M3): nothing dark crosses a lane in the picture. The camera looks north, so
+  anything h units tall on a street's south kerb is drawn h·0.7 units north over the street: lamps
+  are pale and under 2 units; the 宵夜街 arches have no bar across 上路/下路 (the name board hangs on
+  the northern post, the southern one is a short lantern pillar); the 巨無霸雞排 sign is a neon board
+  high on the northern gantry post over block ground, the southern post a low lit box (a gantry
+  beam or pole would cross 中路 at the roundabout); the LED billboard on a south kerb hangs south of
+  its posts. Road signs face south (world puts them on the curb where they do, `signSides`), their
+  board over ClearHeight and over closed ground only, text in front, a blank back; a sign facing
+  north (two, on the ramps) is small and under ClearHeight.
+- **Text only where it reads** (M3 fix pass, after the look review): letters go only on boards
+  whose outward normal points within about 25° of south (`FasciaFaceCam` 0.9 of it), or that lie
+  flat; a road sign, a lamp banner or a stall board turned east or west is a plain board, because
+  under nearest filtering a turned board of one-texel strokes breaks up (TestTextFacesTheCamera).
+  A shop's sign band is a plain lit band along the wall, and on a wall facing the camera the
+  name sits on a board of the text's own shape (`SignTexelsPerUnit`, one texel a screen pixel at
+  k = 2) leaning back `FasciaLeanD`, its foot 3 px in front of the wall inside the lot; stretching
+  the name over the whole band had squeezed 14 font rows into about 4 screen rows.
+- **Edges that are not cells** (same pass): where two open kinds meet (宵夜圓環's rim, a plaza's
+  edge) the paving kind is chosen per pixel from the shapes, so the round is a circle and not a
+  staircase; where open meets closed, the 4 px cells stay the truth (the kerb is exactly what
+  blocks, so its steps stay). The solid edge line of a lane is laid by the true distance to the
+  nearest closed cell, so it runs smoothly beside a diagonal kerb instead of as a sawtooth. No
+  block or tier thinner than `TierMinThickPx` (8 px) is built (it showed as a paper-thin wall with
+  windows), and lots on 宵夜圓環's south side (bordering it, or within `RoundSouthR` 240 px of its
+  centre) rise at most `RoundSouthMaxH` 1.6 units, so nothing tall stands between the camera and
+  the fighters on the round (TestNoSliversNoTowersOnTheRound). The skirt blocks past the map's edge
+  show far-city textures from the atlas (roofs with skylights and tanks, walls of windows, a few
+  lit), at no extra triangle or draw.
 
 ### 2.9 `internal/models` — every unit as in-memory glTF (pure; world, kit, qmuntal/gltf)
 
@@ -858,6 +982,20 @@ func (r *Renderer) Close()              // takes its units out of the shared sce
 func IsUnitColour(c color.NRGBA) bool   // mask picture pixel is a unit's (red ≥ 0xc0, id in green and blue)
 func IsSolidColour(c color.NRGBA) (worldgen.Source, bool) // … a solid's, and its Source
 ```
+
+Since M3: assets.go passes ui's 12 px font to worldgen (`Options.Font12`) and upload.go uploads
+`Scene.Atlas` (job `atlas`, 4 MiB) as the texture of the solid, overhead and decal materials, nearest
+filtered, off in mask mode; the CPU atlas is dropped with the meshes. The camera has
+`PerspectiveCorrectedTextureMapping` on. Each 總公司 also uploads `building%02d_fall`, a copy of its
+intact model hidden until `Frame.Bldg[i].Fall > 0`: each pass it takes `worldgen.Collapse.Sample(Fall)`
+as its vertex positions, standing in its ruin, and hides after `Collapse.Dur` (TestCollapseSinks,
+TestSignsAreTextured).
+
+Since M3 (fx3d.go, fxmesh3d.go): every shot and flying effect piece is a pooled model in ONE
+dynamic batch (opaque, back faces culled, sorted back to front) and every decal in ONE more
+(blended, in index order), so all effects cost two draws (TestFxDrawsFew); `placeFrame(f, mask)`
+places both, `place(shots, mask)` only the first. Tetra3D's depth texture is coarse, so a large
+decal can show through low kerbs at its rim.
 
 Tetra3D's own collision and bounds types are never used for gameplay. Statics are shadeless
 (worldgen bakes their light); units get one ambient and one sun. A unit model faces +Z, so the
@@ -949,6 +1087,8 @@ label is the setting in force; choosing it switches to the other.
 ```go
 // devdrive: scripted key holders for tests and cmd/devplay. NOT computer players; never in the app.
 type Driver interface{ Next(p *rules.Picture, me game.SeatID) rules.Input }
+func Caster(seed uint64) Driver       // M3: along a lane until an enemy 社畜 is within 400 px, then at it, Attack held, every ready ability pressed (each key at most once in 15 frames)
+func Bully(seed uint64) Driver        // M3: stands where its knockbacks, charges, pulls and swaps send the nearest enemy 社畜 into its nearest wall (or dashes into walls), casting everything ready
 func Stand() Driver
 func Lane(lane int) Driver            // walk out, hold Attack, press abilities when ready
 func Chaos(seed uint64) Driver        // random held keys changed every 3-30 ticks, every ability
@@ -961,8 +1101,11 @@ func Dir(d int) rules.Input           // the arrows of direction d (0..7 from ea
 
 // proof: shared harnesses (imported by _test files only)
 type RunConfig struct{ Seats int; Seed uint64; Ticks int; Drivers func(game.SeatID) devdrive.Driver; Options game.Options; Start time.Duration; Picks []kit.CharID /*nil: the Pick phase runs*/ }
-type Report struct{ Hashes []uint64; Result []byte; MaxFrameBytes, MeanFrameBytes, MaxEvents, MaxMinions int }
+type Report struct{ Hashes []uint64; Result []byte; MaxFrameBytes, MeanFrameBytes, MaxEvents, MaxMinions, Casts, Forced int }
 func Cast(n int) []kit.CharID              // n different 社畜 for RunConfig.Picks
+func MeleeCast(n int) []kit.CharID         // n of the six melee 社畜 (M3: every ability written)
+// RunConfig.Scene func(frame int, s *sim.State): called before every Step to stage a fight (moves through phys only);
+// Report.Casts, Report.Forced: EvCast events, and 社畜-frames pictured with HeroForced.
 func Run(t testing.TB, c RunConfig) Report // fails at the first CheckSolid error with tick, body, position;
                                            // also checks every picture as a guest draws it (8.2 picture level)
 func Worst(seed uint64) rules.Picture      // every cap full
@@ -1015,6 +1158,14 @@ events it passes 1.7 KB.
   the bench waits until all of it is near the centre and reports how much was), `-scene siege`
   (a blue squad kept at red's 中路 營業所) and `-scene hq` (… at red's 總公司 from 15:00). The
   bench also reports Update times.
+  Since M3: drivers `caster`, `bully` (devdrive's), `centre-caster` (centre, every ready ability
+  pressed) and `showcase`; `-scene teamfight-worst` (the teamfight with the six melee 社畜 at level 8
+  casting on cooldown; one knocked more than 240 px out of the melee is put back on its spot through
+  phys every 3 s) and `-scene abilities` (4 seats round 宵夜圓環, put on their marks through phys every
+  4 s at level 8, whole and ready; seat 0 presses J, K, L a cycle each, then holds X; with `-shots`
+  and no `-shot-at` it shoots each ability 0.2, 0.6 and 1.2 s after its press, and the kit card).
+  A dev scene that places 社畜 bumps `State.Tick` once first, as proof's scenes do (phys allows one
+  move a body a tick). `cmd/shechu3d -shot` also shoots each lane a third of the way along and an alley.
 
 ---
 
@@ -1197,20 +1348,22 @@ type Core struct {
 	HP, MaxHP float64; St Statuses; Facing uint8 /*8-way*/; Act Act; ActT int32
 	Forced Forced; Target UnitID; Spawn uint32 /*mirror-paired spawn index*/
 }
-type Forced struct{ Step world.Pt; Left int32; Kind uint8; HitPath bool; Hit [8]UnitID; From UnitID }
+type Forced struct{ Move world.Pt /*the whole swept move*/; N, Left int32; Kind uint8; Slot int8 /*own move's ability, −1 a displacement*/
+	HitHero bool; NHit uint8; Hit [8]UnitID; Target, From UnitID; Dest, Via world.Pt /*a placed move*/ }
+type Zone struct{ Owner UnitID; Seat int8; Team world.Team; Char kit.CharID; Slot int8; At world.Pt; Left, Next int32 }
 
 type Hero struct {
 	Core
 	Seat int8; Char kit.CharID; Level int32; XP float64; CD [3]int32; AtkT, AtkN int32
 	Combo struct{ Target UnitID; N int32 }
-	Cast *CastJob; Recast struct{ Marker world.Pt; Left int32 }; Free struct{ Left int32 }
+	Cast CastJob /*a value: {On; Slot; Left; Target; At, From world.Pt}*/; Recast struct{ Marker world.Pt; Left int32 }; Free struct{ Left int32 }
 	Flag struct{ On UnitID; Left int32 }; DealtQ [16]float32 /*帳目不符: per 0.25 s, 4 s*/
 	Dead bool; Respawn int32; Regen int32 /*regeneration not yet in HP, in 1/1200 HP*/; Away, Meeting bool; AwayFor int32
 	Touched, Helped [6]int32 /*assist windows*/; Hurt int32 /*趕打卡*/
 	Stats Stats; Keys, Prev Keys; PrevOK bool
 }
 type Status struct{ Kind SK; Class kit.Class; Src UnitID; Abil uint8; Left int32; Mag, Aux float64 }
-type Statuses struct{ N uint8; A [16]Status; ccEnd int32; ccLog [8][2]int32; immune int32 }
+type Statuses struct{ N uint8; A [16]Status; ccEnd int32; ccLog [8][2]int32; ccAt uint8 } // the chain immunity is a status (SKChainImmune)
 
 type Minion struct{ Core; Lane int8; Grow float64; AtkT int32; Off float64 /*px right of travel it keeps beside the line: its slot's*/ }
 type PickSlot struct{ Cursor int8 /*-1 before the first press*/; Locked bool; Char kit.CharID }
@@ -1365,6 +1518,26 @@ Rules (design.md, kept exactly):
 - 改需求's +2.5 s at most once per 4 s per target; a locked ability 3 ignores cooldown changes;
 - damage modifiers multiply; the newest shield from one ability replaces the older.
 
+**Forced moves meeting (as built, M3 fix pass; `sim/displace.go`).** Knockbacks, pulls and swaps
+are not written into a unit's `Forced` as they land: they are asked for and settled together at
+the end of each part of the tick that can ask (the releases of step 4, the arrivals of step 8,
+and once more at the end of the tick), by rules that never look at the seat number, so the twin
+of a mirror match gets the twin answer:
+- a displacement beats an own move begun the same tick (as a stun does: a same-tick 臨時開會
+  pull beats a same-tick 陌生開發 or 轉正機會 whichever seat each sits in);
+- a displacement cuts short an own move already under way (a dash, charge, run or blink): its
+  hits never come, its cooldown stays spent, and its `After` effects run as if a wall had
+  stopped it (跑腿 cut short with no 社畜 hit halves its cooldown). A stun cutting a dash short
+  does the same;
+- on one unit, an enemy's displacement beats an ally's (the caster's own half of a swap counts
+  as an ally's), then the caster earlier among its own team's seats;
+- a swap moves both units or neither.
+A 社畜 being knocked back, pulled or swapped (`Forced.Left > 0`) may not cast an ability that
+moves it (a dash, charge, run, blink, warp or swap): the press is refused at no cost, so a
+knockback cannot be escaped by dashing out of it. Before the fix the seat that released later
+overwrote the other (the rules and code reviews of M3 measured 業務 ending 0 or 70 px from 主管
+by seat order alone).
+
 ### 4.7 Casts: one interpreter, abilities as rows
 
 On a press of slot k, in this order:
@@ -1375,8 +1548,11 @@ On a press of slot k, in this order:
    used up by the first press of slot k, so it is never spent on a return. The return is a `Place`
    to the marker from the caster's position (warp++), then the marker goes.
 2. Otherwise refuse at no cost when: slot 3 below level 3, silenced, stunned, taunted, a rooted
-   mover, the caster's centre inside an enemy 競業禁止 zone, or no valid target with
-   `Miss: MissRefuse` (this includes 突擊檢查 with no flag or the flag out of 360 px);
+   mover, a mover being knocked back, pulled or swapped (4.6), the caster's centre inside an
+   enemy 競業禁止 zone, or no valid target with `Miss: MissRefuse` (this includes 突擊檢查 with no
+   flag or the flag out of 360 px). A movement row with no target (`MissFacing`: 陌生開發,
+   準時下班, 送水來了 and 跑腿, design.md "movement abilities always fire") goes along the way the
+   社畜 last walked or dashed (`Hero.Walked`, map.md 12.21), not the way its last swing turned it;
 3. lock target and point now (`Line` abilities also need LineClear);
 4. spend the cooldown now: the slot's `CD`, or the value of a live cd override on this slot
    (年底衝業績 on 陌生開發), unless a free cast is waiting and k ≠ 3 and the ability is not
@@ -1396,7 +1572,7 @@ type Op uint8      // OpDamage OpDoT OpHeal OpHealFull OpShield OpSlow OpHaste O
                    // OpConsumeFlag OpBuildingDisable OpLifesteal OpReflect OpInstantAttack OpNextAttackPct
                    // OpExtraTarget OpRefund OpHalveCDIfNoHero
 type Scale uint8   // ScaleNone, ScaleMissingHP, ScaleDistance (50→110 over 0..210), ScaleDealtToTeam (40% of 4 s, max 400)
-type MoveKind uint8    // MoveDash, MoveCharge, MoveRunThrough, MoveAway, MoveBlink, MoveWarpPast, MoveSwap
+type MoveKind uint8    // MoveDash, MoveCharge, MoveRunThrough, MoveAway, MoveBlink, MoveWarpPast (a swap is OpSwap on the target, which moves both)
 type DeliverKind uint8 // DeliverNow, DeliverMissile, DeliverDelay, DeliverGrow
 type AreaKind uint8    // AreaOne, AreaFirstTouched, AreaPath, AreaCircleAtTarget, AreaCircleAtSelf, AreaLine, AreaChain, AreaAllAllies
 
@@ -1431,11 +1607,11 @@ What the less obvious values mean:
 
 Examples:
 ```go
-{Name: "送水來了", CD: 10, Aim: AimEnemy, Range: 160, Line: true, Miss: MissRefuse,
+{Name: "送水來了", CD: 10, Aim: AimEnemy, Range: 160, Line: true, Miss: MissFacing,
  Move: &Move{Kind: MoveCharge, Dist: 160, Speed: 360}, Area: Area{Kind: AreaFirstTouched},
  Hits: []Effect{{Op: OpDamage, Base: 60, Lvl: 10}, {Op: OpKnockback, Class: ClassDisplace, Base: 90}}}
 {Name: "本通電話將會錄音", CD: 38, Aim: AimSelf, Zone: &Zone{R: 100, Dur: 4, Follow: true,
- Tick: []Effect{{Op: OpDmgDealt, Who: WhoEnemies, Pct: -0.35, Dur: 1.0 / 60}},
+ Tick: []Effect{{Op: OpDmgDealt, Class: ClassDebuff, Who: WhoEnemies, Pct: -0.35}}, // a zone tick's status lasts to the next tick: no Dur
  End:  []Effect{{Op: OpStun, Class: ClassControl, Who: WhoEnemyHeroes, Dur: 1.25}}}}
 {Name: "限時動態", CD: 12, Aim: AimSelf, Self: []Effect{{Op: OpHaste, Class: ClassBuff, Pct: 0.35, Dur: 3}},
  Recast: &Recast{Life: 6}}
@@ -1447,7 +1623,9 @@ Examples:
 
 **Every row's Op set is pinned.** `kit/rows_test.go` holds a table of all 42 abilities (and the 14
 attacks with their passives), each with the exact set of Ops, Aim, Who values and Recast/Zone/Summon
-it needs, written from design.md and map.md by hand; `kit.Validate` plus this table fail the build
+it needs, written from design.md and map.md by hand (as built, M3 fix pass: the pin also states
+each effect's list — hit, self, after, tick or end — its Who and its Class, so a stun moved from
+a zone's end to its ticks, or a buff turned on the enemies, fails it); `kit.Validate` plus this table fail the build
 if a row is missing an Op, uses one it should not, or names an Op the sim switch does not handle
 (`sim` has a test that every Op constant has a case). A gap therefore fails at build time, not in
 play.
@@ -1627,6 +1805,22 @@ type EvKind uint8 // EvShot EvHit EvHeal EvCast EvNoTarget EvChain EvRing EvDeat
 type Event struct{ K EvKind; A, B UnitID; X, Y int16; N int16; T uint8 }
 ```
 
+Effect events (M3, as sim emits them; read by view/fxplay.go): **EvCast** at the press, once the
+ability is locked and its cooldown spent: A caster, B target (0 none; the caster itself for a
+self or MissSelf row), X/Y where the caster stood at the press (the start of any dash or blink,
+the centre of a circle round it), N = char*3+slot, T its wind-up in ticks (0: it goes off this
+tick; else it goes off T ticks later unless an **EvCancel** comes first). **EvCancel** A, N as
+EvCast: a wind-up cancelled by a stun or silence, or a target dead or 去開會 at the release (the
+cooldown stays spent). **EvNoTarget** A caster, N = char*3+slot (N%3 the slot): a press refused for
+want of a target, at no cost (other refusals, on cooldown or under control, send nothing). 甩鍋's pan
+is an **EvShot** with T = ShotPan (4; A the 主管, B the unit it is thrown at, N 1), 列管's stamp an
+EvShot with T = ShotAbility (3). Ability damage is an EvHit with T = HitAbility (5), a pan's with
+HitPan (6); lifesteal an EvHeal. A zone's end (本通電話將會錄音's stun) has no event of its own: the
+zone leaves Picture.Zones and the stun shows in HeroPic.Status. Lasting looks come from
+HeroPic.Status, HeroPic.Shield and Picture.Zones (every zone, a following one at its owner's
+point; every circle area winding up, at the press point, Left its wind-up; every 列管 flag as a
+ZoneKindFlag record at the flagged 社畜, HP its id).
+
 rules.Step drops the events no screen shows before they are sent: an EvHit whose dealer and target
 are both minions (only blows on or by a 社畜, on a building, or a 0 are drawn; a minion's death is
 its EvDeath). The sim still emits them for its own tests.
@@ -1662,6 +1856,12 @@ is in seconds in data). What it costs against 30:
 
 - Worst frame (every cap: 6 heroes, 54 minions, 16 creatures, 14 buildings, 13 zones, an event
   burst) ≤ 1.7 KB gob through a persistent encoder; typical (36 minions, a few events) ≤ 1.25 KB.
+- The burst is bounded (as built, M3 fix pass): a frame carries at most `rules.MaxFrameEvents`
+  (20) events. One area ability into a crowd makes an `EvHit` per unit it hits, on top of the
+  tick's attacks and deaths, so the rest wait for the next frames, in order (at 60 frames a
+  second a burst of 60 shows within 50 ms; nothing is lost); the last frame of a match carries
+  all that is left. Each event is about 20 B, so the worst picture (1,254 B) with 20 events stays
+  under 1.7 KB (TestFrameBudgets, TestCastingFramesFit, TestABurstIsPaced).
 - Over the real wire (TestA2v2OverTheNetwork, framing included): mean ≤ 1.3 KB, max ≤ 1.9 KB.
 - Info.Version is bumped whenever Picture, Input or Event change.
 
@@ -1768,7 +1968,8 @@ runs off the game goroutine on at most 2 goroutines, and is also measured on one
 | Item | Budget |
 |---|---|
 | Render p99, worst fight on screen | ≤ 8 ms |
-| Static triangles in view | ≤ 9,000 (busiest measured 8,009), region chunks 10x9 units |
+| Static triangles in view | ≤ 9,000 counted per touched batch (M3: 8,700 worst; 22,000 in the whole scene) |
+| Static draws in view | ≤ 26 (M3: 26 worst, 18 at the teamfight's camera; TestTeamfightDraws 29 of 42) |
 | 社畜 in play | 700-950 triangles; close-up ≤ 2,200 (studio only) |
 | Minion | ≤ 160 triangles; creature ≤ 170 |
 | World layers | 3 (ground, solid, top) |
@@ -2073,12 +2274,20 @@ the sim is 5-10x slower; 7.6):
 ### 8.4 Drawing
 
 - worldgen and models: section 3.7 layer 4, plus TestDeterministic and the golden hashes,
-  TestBatchCap, TestInViewBudget (camera sweep every 2 units over the clamp box), TestFrustumNeverShowsVoid,
+  TestBatchCap, TestInViewBudget (camera sweep every 2 units over the clamp box), TestStaticDrawsInView,
+  TestPainterMatchesDepth, TestSignsCarryText, TestTextFacesTheCamera (letters only on boards
+  that face the camera), TestNoSliversNoTowersOnTheRound, TestFrustumNeverShowsVoid,
   TestTriangleBudgets, TestGLBShape (children before parents, one primitive, ≤ 2 weights, vertex
   colour names, loop flags), TestTeamVariantsOnlyRecolour, TestAllChars (14 x 2 LODs).
 - view: TestLerpNeverEntersSolid, TestPredictionMatchesPhys, TestEaseStaysFree, TestSnapRules,
   TestRenderClock (steady, 0/1/2 pictures per Update, stall, burst, duplicate tick),
-  TestEventsWaitForRenderClock, TestCamera, TestEveryAbilityHasAnFx, TestMinimapBase.
+  TestEventsWaitForRenderClock, TestCamera, TestEveryAbilityHasAnFx, TestMinimapBase,
+  TestThrownPiecesClearTheRoofs, TestACancelledCastShowsNothing, TestASeizedOwnIsStillPredicted.
+- scene3d: TestCollapseSinks also reads the drawn tower's vertices back: as many as Collapse
+  samples, and every one below ClearHeight inside the 總公司's box (a count mismatch hides the copy
+  and is counted, never drawn half-moved).
+- phys: TestPlaceLandsFree (Place itself, every foot, both layers, blocked targets and blocked
+  starts: lands where PlaceNear says, passes Check, counts a warp); FuzzPlace goes through Place.
 - scene3d (inside `ebiten.RunGame`, xvfb in CI): **TestTopDownNoUnitUnderASolid** — mask mode
   (fog and lighting off; ground, decals and overheads hidden; solids in ID colours by Source; every
   unit in its own ID colour with its real mesh in its real pose), an orthographic camera straight
@@ -2134,9 +2343,13 @@ Tests that time something with the wall clock are budgets: they assert the milli
 Mesa's software OpenGL under xvfb on 2 to 4 slow cores, where an upload job takes 10-30 ms. Deadlines
 that only stop a hung test (minutes for the world to be ready) stay on everywhere.
 
-Bench command: `go run ./games/shechu/cmd/devplay -bench -scene teamfight-worst -detail 2 -seconds 12
--warmup 3 -out /tmp/shechu-bench.json` (non-zero exit when over budget); again with `-seconds 60` and
-with `-detail 1`.
+Bench command: `go run ./games/shechu/cmd/devplay -bench -scene teamfight-worst -detail 2 -seconds 12s
+-warmup 3s -out /tmp/shechu-bench.json` (non-zero exit when over budget); again with `-seconds 60s` and
+with `-detail 1`. M3, three runs of 25 s measured at 1536x864 with vsync (Mac shared with other
+apps): render p99 5.3-5.4 ms (budget 8), draw p99 5.9-6.3 ms, frame median 9.4-9.5 ms and p99
+20.6-21.0 ms with 92-163 of about 2,550 frames over 16.7 ms (budget missed, question 13); 1v1 walking
+render p99 2.6 ms (M3 check ≤ 5 ms), frame p99 12.0 ms; upload 46-48 ms over 14 Draws, load
+270 ms.
 
 ### 8.6 Always, at every milestone
 
@@ -2244,6 +2457,12 @@ on day one of M1, so everyone builds against it.
 - Checks: worldgen class/height/budget/golden tests (TestLandmarksAreOnlyProps, the four building
   states); effect meshes under TestEffectMeshesFollowTheRule; per-ability tests for the six; long random play
   with ability spam at zero violations; `devplay -bench` walking render p99 ≤ 5 ms.
+- **Status at the end of M3 (fix pass): one budget missed.** `devplay -bench -scene teamfight-worst
+  -detail 2 -seconds 30s -warmup 5s` (1536x864, vsync, three runs): render p99 5.3-5.4 ms (budget
+  8 ms, met), but frame p99 21.1-21.7 ms (budget 10 ms) with 128-174 of about 2,500 frames over
+  16.7 ms; the plain teamfight scene misses it too at M2's HEAD (frame p99 15.1-17.4 ms) and now
+  (11.7 ms). The static world plus the crowd take 29 Tetra3D draws (TestTeamfightDraws, limit 42)
+  and all effects 2 more. The miss is open question 13, for the owner to decide.
 
 **M4 — All 14 社畜.**
 - Built: sim rows pass 2 (four ranged and support of the original ten) and pass 3 (法務, 行銷, 秘書,
@@ -2390,3 +2609,62 @@ Intel Macs; a balance tool beyond `proof` (a `cmd/balance` comes after v1 if pla
     the enemy 社畜 that hurt the victim last within the 5 s assist window (as in most MOBAs). A
     death nobody had a hand in is nobody's kill. So the top bar, the tie-break and the result card
     always agree.
+16. **Readings of design.md where it is silent or ambiguous (decided at M3, change if you like).**
+    (a) 甩鍋: the 主管 takes each hit × 0.65 *and* half of it (before the reduction) flies back as a
+    pan; the half is not taken off what he takes. (b) 跑腿 "runs 150 px … through the nearest enemy
+    within 180 px and stops behind it": it runs max(150, distance + 40) px, so a target 150-180 px
+    away is passed too. (c) Speeds design.md does not give: dashes, run-throughs and dash-aways
+    600 px/s, knockbacks and pulls 600 px/s, 列管's stamp 480 px/s. (d) 陌生開發 stops 24 px short of
+    its target (the feet meet); a pull stops beside the caster. (e) A stun ends a 社畜's own dash or
+    charge (its hits never come) but not a knockback or pull on it, since 臨時開會 pulls and stuns at
+    once. (f) 跑腿's "cooldown halved" takes half the whole cooldown off what is left. (g) 準時下班's
+    "nearest enemy" looks 300 px. (h) Cooldowns run on while dead or 去開會. (i) 突擊檢查's warp
+    point (30 px past the target) is searched from the target's own point, so where it is blocked
+    (a target against a wall) she lands beside the target rather than back toward where she stood.
+    Added in the M3 fix pass, after the rules and code reviews: (j) a displacement on a 社畜 in
+    the middle of its own dash, charge, run or blink cuts that move short where it is: its hits
+    never come, its cooldown stays spent, and its After effects run (跑腿 with no 社畜 hit still
+    halves its cooldown), as when a wall or a stun stops it; (k) a 社畜 being knocked back, pulled
+    or swapped cannot cast an ability that moves it until that ends (refused at no cost); (l) a
+    taunt landing during a wind-up does not cancel it (design.md's control rules name only stun
+    and silence as cancelling); the taunt stops new casts; (m) when several displacements land on
+    one unit in one tick the rules of 4.6 pick one without looking at the seat. And two places
+    where the code had not followed the design, now fixed: 送水來了 and 跑腿 with no target go along
+    the facing (design.md: "movement abilities always fire"; they had refused at no cost), and
+    every no-target move goes the way the 社畜 last walked or dashed (map.md 12.21), not the way its
+    last swing turned it.
+    *Recommendation: as built; each is one number or one line.*
+17. **What the ability rows cannot say yet (for M4).** The row shape holds the eight other 社畜
+    with two gaps, both small: 通宵加班's 爆肝 (−30% speed for 2 s *after* the 7 s buff) needs a
+    delayed follow-up — an `Effect.Delay` field, or a rule that an SKBurnout status starts when its
+    buff ends; and 改需求's "+2.5 s at most once per 4 s per target" is a sim rule (a hidden
+    per-target status), not data. Rules the sim adds without new fields: a zone of an aimed row
+    (改稿第 27 版, 競業禁止) is laid at the locked point; ScaleDistance reads Base 50 → Max 110 over the
+    row's Range; AreaChain's Falloff is applied per jump. The events a frame are now bounded
+    (5.5: at most 20 a frame, the rest wait for the next frames), so a 全棟停電 into a full wave
+    no longer breaks the frame budget. *Recommendation: add `Effect.Delay` with M4.*
+18. **Landmark looks bent by the hard rule and the camera (decided at M3, change if you like).**
+    map.md's 宵夜街 arches span 上路 and 下路, and the 巨無霸雞排 sign hangs over 宵夜圓環 on a gantry.
+    From the game camera (looking north at 55°) a bar or a post on a street's south side is drawn
+    reaching north across the street, so an arch bar, a gantry beam and the gantry's southern post
+    would each put a pole across the middle of a lane. As built: each arch is its name board on the
+    northern post (the southern post a short lantern pillar), and 巨無霸雞排 is a big neon board high
+    on the northern gantry post, over block ground north-east of the roundabout, readable from it.
+    Road signs moved to the curb where their front faces the camera (a sign on a south curb showed
+    only its back and hung its board over the street). *Recommendation: accept; a real arch over the
+    street can come back if you prefer the look to a clear lane.*
+19. **Balance of the melee six with abilities (measured at the M3 fix pass, for you to judge).**
+    A balance bench (`go test -tags balance -run TestBalance -v ./games/shechu/internal/sim`) duels
+    each pair with a naive driver (walk at the foe, hold attack, press every ready ability), in
+    both seat orders (always the same result). With abilities 業務 wins all 10 of his duels at
+    levels 1, 3 and 8 (and 10 of 10 with attacks only: 52 a hit every 0.9 s with 900 HP); 主管
+    wins 8; 稽核 6; 實習生 0 at level 1 and 4 at levels 3 and 8; 總務 2-4; 客服 0-2. The driver
+    spends 準時下班 running away and casts 臨時開會 and 很高興為您服務 at once, so the losers are
+    partly the driver's. Taking the red 總公司 with three level-8 attackers and waves running:
+    after 15:00 it falls in 9.9 s to 總務, 實習生 and 業務 (全棟停電 also stops it shooting for 4 s)
+    and in 57.9 s to 主管, 客服 and 稽核 (47 s and 86 s with attacks only); before 15:00, with
+    中路's 營業所 and 分公司 down and the attackers put back at its door, 210 s and 310 s (297 and
+    325 s with attacks only), the fresh waves still soaking most of it (question 14). Options:
+    lower 業務's attack (for example 46) or 應酬's lifesteal (for example 25%); and for 14, (b) or
+    (d) before M4. *Recommendation: decide 14 now; tune 業務 after a LAN playtest, since the duel
+    driver is naive.*

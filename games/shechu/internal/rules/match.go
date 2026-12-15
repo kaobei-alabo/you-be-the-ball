@@ -15,6 +15,7 @@ import (
 type match struct {
 	s     *sim.State
 	setup game.MatchSetup
+	later []Event // events past a frame's share, sent with the next frames (pace)
 }
 
 // wavePeriods are the 節奏 choices; the 選角時間 ones are pickTimes in
@@ -77,7 +78,33 @@ func (m *match) Step(inputs map[game.SeatID]Input) (Picture, []Event) {
 		}
 	}
 	evs := m.s.Step(&keys, &present)
-	return pictureOf(m.s), sent(evs)
+	return pictureOf(m.s), m.pace(sent(evs))
+}
+
+// MaxFrameEvents is the most events one frame carries (architecture 5.5):
+// with the fullest picture they keep a frame within its 1.7 KB. One area
+// ability into a crowd can make many more in a tick (an EvHit for every
+// unit it hits, with the tick's attacks and deaths), so the rest wait for
+// the following frames, in order: at 60 frames a second a burst of 60
+// shows within 50 ms, which no one sees, and no event is lost. The last
+// frame of a match carries all that is left.
+const MaxFrameEvents = 20
+
+// pace is the events this frame sends: those waiting from earlier frames
+// first, then this tick's, at most MaxFrameEvents. The slice returned is
+// the caller's.
+func (m *match) pace(evs []Event) []Event {
+	if len(m.later) == 0 && len(evs) <= MaxFrameEvents {
+		return evs
+	}
+	all := append(m.later, evs...)
+	n := MaxFrameEvents
+	if done, _ := m.s.Over(); done || len(all) <= n {
+		n = len(all)
+	}
+	out := append([]Event(nil), all[:n]...)
+	m.later = append(m.later[:0], all[n:]...)
+	return out
 }
 
 // sent drops, in place, the events no screen shows: a minion's blow on a

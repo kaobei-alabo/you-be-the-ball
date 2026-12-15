@@ -93,17 +93,5 @@ func (g *hugger) seek(at world.Pt) {
 	g.dir = best
 }
 
-// reach is how far, in px, a 社畜's foot can go from at in direction d
-// before it touches closed ground (more than hugLook if it is that free).
-func (g *hugger) reach(at world.Pt, d int) int {
-	f := world.FootOf(world.KindHero)
-	ux, uy := math.Cos(float64(d)*math.Pi/4), -math.Sin(float64(d)*math.Pi/4)
-	m := &g.w.Masks[world.LayerWalk]
-	for n := hugProbe; n <= hugLook; n += hugProbe {
-		q := at.Add(world.PX(ux*float64(n), uy*float64(n)))
-		if !m.FreeBox(f.Box(q)) {
-			return n
-		}
-	}
-	return hugLook + 1
-}
+// reach is reachPx from the hugger's world.
+func (g *hugger) reach(at world.Pt, d int) int { return reachPx(g.w, at, d) }

@@ -7,6 +7,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/view"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
 	"github.com/kaobei-alabo/you-be-the-ball/shell/ui"
 )
@@ -23,6 +24,8 @@ type HUD struct {
 	faces     map[int]*faceSet
 	bigFace   text.Face // the 3-2-1's digits, made on first use
 	order     []drawn   // DrawWorld's scratch: units far to near
+	nameBoxes []nameBox // … and the 社畜's name boxes drawn this frame
+	icons     []view.Icon
 	world     *world.World
 
 	names []string // players by seat, for the result card (SetSeats)

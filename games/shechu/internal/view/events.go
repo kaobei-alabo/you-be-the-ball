@@ -79,6 +79,9 @@ func (m *Model) play(r float64, us []Unit) {
 
 // handle turns one event into what it shows.
 func (m *Model) handle(e rules.Event, t float64, us []Unit) {
+	if m.fx.event(e, t, us, heroID(int(m.me)), m.w) {
+		return // a cast or a refused press: only an effect's
+	}
 	switch e.K {
 	case rules.EvShot:
 		m.launch(e, t, us)
@@ -187,7 +190,17 @@ func (m *Model) shots(f *Frame, r float64) {
 }
 
 // float starts a number over unit to (or at x, y when it is not drawn).
+// A hit (or heal) on a unit whose last number of the same kind began
+// less than NumberMergeSecs ago is added to that number instead: in a
+// crowd one target takes many blows a moment, and a pile of small
+// numbers on top of each other cannot be read (the look review of M3).
 func (m *Model) float(n int32, heal bool, to uint16, x, y, t float64, us []Unit) {
+	for i := len(m.floats) - 1; i >= 0; i-- {
+		if o := &m.floats[i]; o.to == to && o.heal == heal && n != 0 && o.n != 0 && t-o.t0 < NumberMergeSecs*tps {
+			o.n += n
+			return
+		}
+	}
 	if len(m.floats) >= MaxNumbers {
 		copy(m.floats, m.floats[1:])
 		m.floats = m.floats[:len(m.floats)-1]

@@ -14,7 +14,8 @@ import (
 // larger with the nearest filter (map.md section 10): the pick grid while
 // the Frame carries one; else the top bar, the bottom bar, the minimap,
 // the 15:00 train and the alert line, and in the Ending the 大樓熄燈
-// notice or the end banner, then the result card.
+// notice or the end banner, then the result card; and while X is held
+// the kit card.
 func (h *HUD) DrawScreen(dst *ebiten.Image, f *view.Frame, k int) {
 	l := h.begin(dst, k)
 	if f.Pick != nil {
@@ -28,6 +29,8 @@ func (h *HUD) DrawScreen(dst *ebiten.Image, f *view.Frame, k int) {
 	h.notices(l, f)
 	if e := f.End; e != nil && f.Phase == rules.PhaseEnding {
 		h.ending(l, f, e)
+	} else if f.HUD.Card && f.HUD.Picked {
+		h.kitCard(l, f.HUD.Char)
 	}
 	h.end(dst, l, k)
 }

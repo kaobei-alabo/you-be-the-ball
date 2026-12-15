@@ -121,16 +121,28 @@ func TestChunkOf(t *testing.T) {
 		want int
 	}{
 		{-48, -30.5, 0},
-		{-38.1, -30, 0},
-		{-37.9, -30, 1},
-		{47.9, 30.4, NChunks - 1},
-		{1000, 1000, NChunks - 1},
-		{0, 0, 3*chunkCols + 4},
+		{-37.4, -30, 0},
+		{-37.2, -30, 1},
+		{47.9, 30.4, lotCols*lotRows - 1},
+		{1000, 1000, lotCols*lotRows - 1},
+		{0, 0, 3*lotCols + 4},
 	}
 	for _, c := range cases {
 		if got := chunkOf(c.x, c.z); got != c.want {
 			t.Errorf("chunkOf(%.1f, %.1f) = %d, want %d", c.x, c.z, got, c.want)
 		}
+	}
+	props := []struct {
+		x, y float64
+		want int
+	}{{0, 0, lotCols * lotRows}, {2559, 1439, lotCols*lotRows + propCols*propRows - 1}, {1280, 100, lotCols*lotRows + 2}}
+	for _, c := range props {
+		if got := propChunkOf(c.x, c.y); got != c.want {
+			t.Errorf("propChunkOf(%.0f, %.0f) = %d, want %d", c.x, c.y, got, c.want)
+		}
+	}
+	if lotCols*lotRows+propCols*propRows > NChunks {
+		t.Errorf("%d chunks, NChunks is %d", lotCols*lotRows+propCols*propRows, NChunks)
 	}
 }
 
@@ -139,8 +151,8 @@ func TestChunkOf(t *testing.T) {
 func TestWindingFacesOut(t *testing.T) {
 	m := newMesh("w", ClassSolid, Source{})
 	m.slab(0, 0, 32, 32, 1, 2, rgb(0xffffff))
-	for _, g := range groundMeshes()[:1] {
-		m.Pos, m.Idx = append(m.Pos, g.Pos...), append(m.Idx, offsetIdx(g.Idx, len(m.Pos))...)
+	for _, g := range groundMeshes()[:1] { // its first quad
+		m.Pos, m.Idx = append(m.Pos, g.Pos[:4]...), append(m.Idx, offsetIdx(g.Idx[:6], len(m.Pos))...)
 	}
 	mid := at(16, 16, 1.5)
 	for q := 0; q < len(m.Idx); q += 3 {
@@ -164,4 +176,32 @@ func offsetIdx(idx []uint16, n int) []uint16 {
 		out[k] = i + uint16(n)
 	}
 	return out
+}
+
+// TestNoSliversNoTowersOnTheRound: no block tier is thinner than
+// TierMinThickPx (a sliver reads as a paper-thin wall with windows), and
+// nothing on 宵夜圓環's south side rises above RoundSouthMaxH, so the
+// camera looking north over the round sees the fighters on its rim.
+func TestNoSliversNoTowersOnTheRound(t *testing.T) {
+	w := world.Get()
+	g := newNorthGap(&w.Masks[world.LayerWalk])
+	round := 0
+	for i := range w.Lots {
+		p := planLot(w, i, g)
+		south := southOfRound(w, &w.Lots[i], p.poly)
+		if south {
+			round++
+		}
+		for k, tp := range p.tiers {
+			if th := thickness(tp.poly); th < TierMinThickPx {
+				t.Errorf("lot %d tier %d is %.1f px thin", i, k, th)
+			}
+			if south && tp.z1 > RoundSouthMaxH+1e-9 {
+				t.Errorf("lot %d by the round rises to %.2f units", i, tp.z1)
+			}
+		}
+	}
+	if round == 0 {
+		t.Error("no lot found south of the round")
+	}
 }

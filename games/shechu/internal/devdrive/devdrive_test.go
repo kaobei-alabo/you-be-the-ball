@@ -36,11 +36,22 @@ func TestInputsAsksEveryDriver(t *testing.T) {
 // straight from Gather to the Lineup.
 func run(t *testing.T, ds []Driver, n int, look func(p *rules.Picture)) {
 	t.Helper()
+	picks := []kit.CharID{kit.CharSales, kit.CharIntern, kit.CharService, kit.CharGeneral, kit.CharMarketing, kit.CharLegal}[:len(ds)]
+	runWith(t, picks, ds, n, func(p *rules.Picture, _ []rules.Event) {
+		if look != nil {
+			look(p)
+		}
+	})
+}
+
+// runWith is run with the seats' 社畜 given, and look seeing each frame's
+// events too.
+func runWith(t *testing.T, picks []kit.CharID, ds []Driver, n int, look func(p *rules.Picture, evs []rules.Event)) {
+	t.Helper()
 	names := make([]string, len(ds))
 	for i := range names {
 		names[i] = string(rune('a' + i))
 	}
-	picks := []kit.CharID{kit.CharSales, kit.CharIntern, kit.CharService, kit.CharGeneral, kit.CharMarketing, kit.CharLegal}[:len(ds)]
 	r := gametest.NewRealtime[rules.Picture, rules.Input, rules.Event](t, rules.New(rules.Picks(picks...)), gametest.Setup(rules.Info.ID, names, 0))
 	m := map[game.SeatID]Driver{}
 	for i, d := range ds {
@@ -48,15 +59,13 @@ func run(t *testing.T, ds []Driver, n int, look func(p *rules.Picture)) {
 	}
 	var p *rules.Picture
 	for range n {
-		r.Step(Inputs(m, p))
+		evs := r.Step(Inputs(m, p))
 		if err := rules.StateOf(r.Match).CheckSolid(); err != nil {
 			t.Fatal(err)
 		}
 		pic := r.State
 		p = &pic
-		if look != nil {
-			look(p)
-		}
+		look(p, evs)
 	}
 }
 

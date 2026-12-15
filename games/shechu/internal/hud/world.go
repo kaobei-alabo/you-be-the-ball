@@ -2,11 +2,13 @@ package hud
 
 import (
 	"fmt"
+	"image/color"
 	"math"
 	"slices"
 
 	"github.com/hajimehoshi/ebiten/v2"
 
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/rules"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/view"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
 	"github.com/kaobei-alabo/you-be-the-ball/shell/ui"
@@ -20,8 +22,9 @@ type drawn struct {
 
 // DrawWorld draws, straight on dst at scale k and snapped to dst pixels,
 // what floats over the 3D picture: padlock plates and bars over buildings,
-// head bars over 社畜 and hurt minions (far to near, so a unit behind a
-// building is still marked), and the damage numbers on top.
+// head bars over 社畜 and hurt minions with their status icons (far to
+// near, so a unit behind a building is still marked), the effects' 2D
+// stamps, and the damage numbers on top.
 func (h *HUD) DrawWorld(dst *ebiten.Image, f *view.Frame, p Projector, k int) {
 	if f.Pick != nil {
 		return // the pick screen covers the world
@@ -39,17 +42,47 @@ func (h *HUD) DrawWorld(dst *ebiten.Image, f *view.Frame, p Projector, k int) {
 	}
 	slices.SortFunc(h.order, func(a, b drawn) int { return int(a.sy - b.sy) })
 	fs := h.facesAt(k)
-	for _, d := range h.order {
-		u := &f.Units[d.i]
-		if u.Kind == world.KindHero {
-			h.heroBar(dst, u, d.sx, d.sy, k, fs)
-		} else if u.MaxHP > 0 && u.HP < u.MaxHP {
-			kk := float64(k)
-			w, hh := minionBarW*kk, minionBarH*kk
-			bar(dst, d.sx-math.Round(w/2), d.sy-hh, w, hh, kk, float64(u.HP)/float64(u.MaxHP), colTeam[min(int(u.Team), 2)], colFrame)
+	kk := float64(k)
+	for _, d := range h.order { // minions and creatures first: a 社畜's bar and name are never under theirs
+		if u := &f.Units[d.i]; u.Kind != world.KindHero {
+			if u.MaxHP > 0 && u.HP < u.MaxHP {
+				w, hh := minionBarW*kk, minionBarH*kk
+				bar(dst, d.sx-math.Round(w/2), d.sy-hh, w, hh, kk, float64(u.HP)/float64(u.MaxHP), colTeam[min(int(u.Team), 2)], colFrame)
+			}
+			h.headIcons(dst, u, d.sx, d.sy-minionBarH*kk-2*kk, kk)
 		}
 	}
+	h.nameBoxes = h.nameBoxes[:0]
+	for _, d := range h.order {
+		if u := &f.Units[d.i]; u.Kind == world.KindHero {
+			h.heroBar(dst, u, shieldOf(f, u), d.sx, d.sy, k, fs)
+			h.headIcons(dst, u, d.sx, d.sy-heroBarH*kk-2*kk-ui.LineHeight(fs.name), kk)
+		}
+	}
+	h.stamps(dst, f, p, k, fs)
 	h.numbers(dst, f, p, k, fs)
+}
+
+// nameBox is the screen box of a 社畜's head bar and name, which shouts
+// keep clear of (stamps).
+type nameBox struct{ x0, y0, x1, y1 float64 }
+
+// clearOfNames is y moved up, a line at a time (at most stampDodges), until
+// a w by lh box centred on x at y overlaps no 社畜's name or bar.
+func (h *HUD) clearOfNames(x, y, w, lh float64) float64 {
+	for range stampDodges {
+		hit := false
+		for _, b := range h.nameBoxes {
+			if x-w/2 < b.x1 && b.x0 < x+w/2 && y < b.y1 && b.y0 < y+lh {
+				y, hit = b.y0-lh-1, true
+				break
+			}
+		}
+		if !hit {
+			break
+		}
+	}
+	return y
 }
 
 // unitH is how tall a kind of unit stands, in units.
@@ -63,11 +96,19 @@ func unitH(k world.BodyKind) float64 {
 	return creatureH
 }
 
+// shieldOf is the shield 社畜 u carries, from the HUD model.
+func shieldOf(f *view.Frame, u *view.Unit) int32 {
+	if i := int(u.ID) - 1; i >= 0 && i < len(f.HUD.Shields) {
+		return f.HUD.Shields[i]
+	}
+	return 0
+}
+
 // heroBar is a 社畜's head bar with (sx, sy) its bottom centre: health in
-// the team colour (yours green in a gold frame) with ticks every 20%, the
-// level badge (square for you and allies, a diamond for enemies) and the
-// job name above.
-func (h *HUD) heroBar(dst *ebiten.Image, u *view.Unit, sx, sy float64, k int, fs *faceSet) {
+// the team colour (yours green in a gold frame) with ticks every 20%, its
+// shield as a white segment after the health, the level badge (square for
+// you and allies, a diamond for enemies) and the job name above.
+func (h *HUD) heroBar(dst *ebiten.Image, u *view.Unit, shield int32, sx, sy float64, k int, fs *faceSet) {
 	kk := float64(k)
 	w, hh := heroBarW*kk, heroBarH*kk
 	x, y := sx-math.Round(w/2), sy-hh
@@ -76,11 +117,7 @@ func (h *HUD) heroBar(dst *ebiten.Image, u *view.Unit, sx, sy float64, k int, fs
 	if u.Mine {
 		fill, frame = colHP, colGold
 	}
-	share := 0.0
-	if u.MaxHP > 0 {
-		share = float64(u.HP) / float64(u.MaxHP)
-	}
-	bar(dst, x, y, w, hh, kk, share, fill, frame)
+	shieldBar(dst, x, y, w, hh, kk, u.HP, u.MaxHP, shield, fill, frame)
 	for t := 1; t < 5; t++ { // a thin tick every 20%
 		rect(dst, x+math.Round(w*float64(t)/5), y, 1, hh, colTick)
 	}
@@ -92,6 +129,8 @@ func (h *HUD) heroBar(dst *ebiten.Image, u *view.Unit, sx, sy float64, k int, fs
 	}
 	ny := y - kk - ui.LineHeight(fs.name)
 	h.text(dst, name, sx, ny, 60*kk, ui.Style{Face: fs.name, Color: col, Align: ui.AlignCenter, Shadow: true})
+	nw := max(w, ui.Width(fs.name, name)) + 12*kk // the level badge on the left
+	h.nameBoxes = append(h.nameBoxes, nameBox{sx - nw/2, ny, sx + nw/2, y + hh})
 	if u.Mine {
 		drawArrow(dst, sx, ny, kk)
 	}
@@ -132,7 +171,7 @@ func (h *HUD) buildings(dst *ebiten.Image, f *view.Frame, p Projector, k float64
 	w := h.theWorld()
 	for i := range f.Bldg {
 		b, wb := &f.Bldg[i], &w.Buildings[i]
-		if b.Fallen() || (!b.Locked && b.HP >= 1) {
+		if !bldPlate(f, b) {
 			continue
 		}
 		top := b.Top
@@ -154,6 +193,21 @@ func (h *HUD) buildings(dst *ebiten.Image, f *view.Frame, p Projector, k float64
 	}
 }
 
+// bldPlate is whether building b shows a plate over it: the padlock while
+// it is locked, or its bar once it has really taken damage. Before the
+// fight no building can have been damaged (and a frame with no picture
+// yet holds zero records, which read as empty bars), and a ruin shows
+// nothing.
+func bldPlate(f *view.Frame, b *view.BldShow) bool {
+	switch {
+	case b.Fallen():
+		return false
+	case b.Locked:
+		return true
+	}
+	return f.Phase >= rules.PhaseFight && b.HP < 1
+}
+
 // lockPlate is the 「施工中」 plate, bottom centre at (sx, sy): a padlock
 // and the words on a yellow-edged dark plate, the look of a site sign.
 func (h *HUD) lockPlate(dst *ebiten.Image, sx, sy float64, k int) {
@@ -168,8 +222,64 @@ func (h *HUD) lockPlate(dst *ebiten.Image, sx, sy float64, k int) {
 	h.text(dst, StrBuilding, x+12*kk, y+kk, tw, ui.Style{Face: fs.name, Color: colNeutral})
 }
 
+// shieldBar is a health bar with a shield: when health and shield
+// together pass the most health the bar stands for their sum, so the
+// shield always shows whole, white, after the health.
+func shieldBar(dst *ebiten.Image, x, y, w, hh, t float64, hp, maxHP, shield int32, fill, frame color.Color) {
+	full := float64(max(maxHP, hp+max(shield, 0)))
+	if full <= 0 {
+		bar(dst, x, y, w, hh, t, 0, fill, frame)
+		return
+	}
+	bar(dst, x, y, w, hh, t, float64(max(hp, 0))/full, fill, frame)
+	if shield <= 0 {
+		return
+	}
+	x0 := x + math.Round(w*float64(max(hp, 0))/full)
+	sw := math.Max(math.Round(w*float64(shield)/full), t)
+	rect(dst, x0, y, math.Min(sw, x+w-x0), hh, colShield)
+}
+
+// stamps draws the effects' 2D text (「畫大餅！」, 「查」, 「錄音中」) centred
+// on their points, big or small as they ask, in their colour, fading.
+func (h *HUD) stamps(dst *ebiten.Image, f *view.Frame, p Projector, k int, fs *faceSet) {
+	for i := range f.Stamps {
+		s := &f.Stamps[i]
+		if s.Alpha <= 0 || s.Text == "" {
+			continue
+		}
+		sx, sy, ok := p.Project(s.X, s.Y, s.H)
+		if !ok {
+			continue
+		}
+		face := fs.name
+		switch {
+		case s.Big:
+			face = fs.title
+		case s.Small:
+			face = fs.small
+		}
+		c := fade(color.RGBA{s.Col.R, s.Col.G, s.Col.B, 0xff}, s.Alpha)
+		lh := ui.LineHeight(face)
+		y := sy - lh/2
+		if !s.Small { // a shout: the names stay readable, the shout moves up …
+			w := ui.Width(face, s.Text)
+			y = h.clearOfNames(sx, y, w, lh)
+			h.nameBoxes = append(h.nameBoxes, nameBox{sx - w/2, y, sx + w/2, y + lh}) // … and the numbers keep off it
+		}
+		h.text(dst, s.Text, math.Round(sx), math.Round(y), 220*float64(k),
+			ui.Style{Face: face, Color: c, Align: ui.AlignCenter, Shadow: !s.Small})
+	}
+}
+
+// fade is c premultiplied to alpha a (0..1), as the text drawing wants.
+func fade(c color.RGBA, a float32) color.RGBA {
+	a = max(0, min(a, 1))
+	return color.RGBA{uint8(float32(c.R) * a), uint8(float32(c.G) * a), uint8(float32(c.B) * a), uint8(255 * a)}
+}
+
 // numbers draws the floating damage and heal numbers, each centred on its
-// point: white damage, green heals with a plus, and the grey 0 of a hit on
+// point (moved up clear of any 社畜's name and bar): white damage, green heals with a plus, and the grey 0 of a hit on
 // a locked building.
 func (h *HUD) numbers(dst *ebiten.Image, f *view.Frame, p Projector, k int, fs *faceSet) {
 	for i := range f.Numbers {
@@ -190,6 +300,8 @@ func (h *HUD) numbers(dst *ebiten.Image, f *view.Frame, p Projector, k int, fs *
 		}
 		c.A = uint8(255 * max(0, min(n.Alpha, 1)))
 		c.R, c.G, c.B = uint8(int(c.R)*int(c.A)/255), uint8(int(c.G)*int(c.A)/255), uint8(int(c.B)*int(c.A)/255)
-		h.text(dst, s, math.Round(sx), math.Round(sy-ui.LineHeight(fs.name)/2), 60*float64(k), ui.Style{Face: fs.name, Color: c, Align: ui.AlignCenter, Shadow: true})
+		lh := ui.LineHeight(fs.name)
+		y := h.clearOfNames(sx, sy-lh/2, ui.Width(fs.name, s), lh) // a number never sits on a 社畜's name
+		h.text(dst, s, math.Round(sx), math.Round(y), 60*float64(k), ui.Style{Face: fs.name, Color: c, Align: ui.AlignCenter, Shadow: true})
 	}
 }

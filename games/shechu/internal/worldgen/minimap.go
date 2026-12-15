@@ -13,15 +13,17 @@ import (
 // HUD draws dots and the view outline over it.
 
 var (
-	miniBlock = rgb(0x24232c)
-	miniKind  = map[world.ShapeKind]color.NRGBA{
+	// miniHalf tints the blocks by half: cool on blue's, warm on red's,
+	// never the team colours themselves (they mean the buildings).
+	miniHalf = [3]color.NRGBA{rgb(0x222634), rgb(0x2e2426), rgb(0x26242c)}
+	miniKind = map[world.ShapeKind]color.NRGBA{
 		world.ShapePlaza:       rgb(0x8a8ca2),
 		world.ShapeStreet:      rgb(0x9c9caa),
 		world.ShapeRamp:        rgb(0x9c9caa),
 		world.ShapeClearing:    rgb(0x6c7a66),
 		world.ShapeAlley:       rgb(0x6a6674),
-		world.ShapeMarket:      rgb(0xa8786a),
-		world.ShapeMarketPlaza: rgb(0xa8809a),
+		world.ShapeMarket:      rgb(0xb89a5a),
+		world.ShapeMarketPlaza: rgb(0xb89a62),
 		world.ShapeRoundabout:  rgb(0xb0a8c8),
 	}
 )
@@ -42,7 +44,7 @@ func paintMinimap(w *world.World, c *cellLooks) *image.NRGBA {
 					}
 				}
 			}
-			col := miniBlock
+			col := miniHalf[min(int(c.half[(my*sy+sy/2)*world.MaskW+mx*sx+sx/2]), 2)]
 			if 2*open >= sx*sy {
 				best := 0
 				for k := range count {

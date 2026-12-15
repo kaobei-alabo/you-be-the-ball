@@ -11,6 +11,7 @@ import (
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/models"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/worldgen"
+	"github.com/kaobei-alabo/you-be-the-ball/shell/ui"
 )
 
 // Assets are the generated world and models, CPU side, before upload.
@@ -81,7 +82,8 @@ func (p *Pending) generate() {
 	p.mu.Unlock()
 
 	t1 := time.Now()
-	sc, err := worldgen.Build(w, worldgen.Options{Level: 1, Workers: MaxWorkers})
+	font, _ := ui.Fonts.ReadFile(ui.FontFile) // sign text; without it the signs are plain boards
+	sc, err := worldgen.Build(w, worldgen.Options{Font12: font, Level: 1, Workers: MaxWorkers})
 	if err != nil {
 		p.finish(nil, fmt.Errorf("scene3d: world: %w", err))
 		return

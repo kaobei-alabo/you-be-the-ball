@@ -9,8 +9,9 @@ import (
 // held, each 社畜 in play whose attack is ready strikes the nearest valid
 // enemy in reach (design.md "Keys": held, it keeps attacking). A melee
 // swing lands at once; a ranged attack is a missile that homes in. With
-// nothing in reach nothing happens and the attack stays ready. Seats are
-// taken 0..5.
+// nothing in reach nothing happens and the attack stays ready. A stunned
+// or seized 社畜 does not attack; a taunted one attacks its taunter when
+// in reach, held key or not, and nothing else. Seats are taken 0..5.
 func (s *State) heroAttacks() {
 	for i := range s.NHeroes {
 		h := &s.Heroes[i]
@@ -22,19 +23,43 @@ func (s *State) heroAttacks() {
 				h.Act = ActIdle
 			}
 		}
-		if !h.inPlay() || h.Keys&KeyAttack == 0 || h.AtkT > 0 {
+		if !h.inPlay() || h.AtkT > 0 || h.St.stunned() || h.St.seized() {
 			continue
 		}
 		c := kit.Get(h.Char)
-		if to := s.attackTarget(h.Team, h.Body.Pos(), c.Atk.Reach); to != 0 {
+		if t := h.St.taunter(); t != 0 {
+			if s.live(t) && s.distTo(t, h.Body.Pos()) <= s.reach(h) {
+				s.swing(h, c, t)
+			}
+			continue
+		}
+		if h.Keys&KeyAttack == 0 {
+			continue
+		}
+		if to := s.attackTarget(h.Team, h.Body.Pos(), s.reach(h)); to != 0 {
 			s.swing(h, c, to)
 		}
 	}
 }
 
-// swing is one normal attack of h on to.
+// reach is h's attack reach now: the kit's plus any reach buff (通宵加班).
+func (s *State) reach(h *Hero) float64 {
+	return kit.Get(h.Char).Atk.Reach + h.St.strongest(SKReach)
+}
+
+// interval is h's attack interval now in ticks: the kit's × every
+// attack-interval factor (they multiply: 應酬's 0.8), never under
+// AtkIntervalFloor (architecture 4.6).
+func (h *Hero) interval(c *kit.Char) int32 {
+	f := float64(c.Atk.Interval) * h.St.product(SKAtkInterval)
+	return max(1, Ticks(kit.Sec(max(f, float64(AtkIntervalFloor)))))
+}
+
+// swing is one normal attack of h on to: its damage with the riders, the
+// next-attack bonus (準時下班's +60%, used up) and h's damage-dealt
+// modifiers.
 func (s *State) swing(h *Hero, c *kit.Char, to UnitID) {
-	h.AtkT = max(1, Ticks(c.Atk.Interval))
+	h.AtkT = h.interval(c)
 	h.Act, h.ActT = ActAttack, Ticks(AttackAnim)
 	if h.Keys.Dir() == DirNone {
 		if p, ok := s.pointOf(to, h.Body.Pos()); ok && p != h.Body.Pos() {
@@ -42,6 +67,10 @@ func (s *State) swing(h *Hero, c *kit.Char, to UnitID) {
 		}
 	}
 	dmg, ride := s.riders(h, c, to)
+	if st, ok := h.St.take(SKNextAttack, 0); ok {
+		dmg *= 1 + st.Mag
+	}
+	dmg *= h.St.factor(SKDmgDealt, SKDmgDealt)
 	if c.Melee {
 		s.queueHit(Hit{From: h.ID, Seat: h.Seat, Team: h.Team, To: to, Dmg: dmg, Kind: HitMelee, Ride: ride})
 		return
@@ -99,7 +128,8 @@ func (s *State) riderApplies(h *Hero, p *kit.Passive, to UnitID) bool {
 		c := s.coreOf(to)
 		return c != nil && (c.St.has(SKRoot) || c.St.has(SKSilence) || c.St.has(SKSeize))
 	case kit.CondInZone:
-		return false // no zones before M3 (競業禁止 is M4)
+		at, ok := s.pointOf(to, h.Body.Pos())
+		return ok && s.inZone(at, h.Team, p.InZone, p.ZoneAb)
 	case kit.CondIsolated:
 		return s.isolated(to, isolatedR(p))
 	}

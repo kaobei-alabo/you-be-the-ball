@@ -47,7 +47,8 @@ func (s *State) heroDies(v *Hero, by UnitID) {
 	v.Dead, v.Respawn, v.HP, v.Regen = true, Ticks(t), 0, 0 // no regeneration while dead
 	v.Act, v.ActT, v.AtkT = ActIdle, 0, 0
 	v.Combo.Target, v.Combo.N = 0, 0
-	v.St.clear()
+	s.refunds(&v.Core)
+	s.leavePlay(v)
 	s.Space.Despawn(&v.Body)
 	v.Stats.Deaths++
 	s.emit(Event{K: EvDeath, A: v.ID, B: by, X: x, Y: y, T: uint8(UnitHero)})
@@ -75,7 +76,7 @@ func (s *State) respawns() {
 		h.Hurt = 0
 		s.Space.Spawn(&h.Body, world.KindHero, world.LayerWalk, s.homeOf(i), s.Tick)
 		h.Meeting = h.Away
-		h.Facing = homeFacing[h.Team]
+		h.Facing, h.Walked = homeFacing[h.Team], homeFacing[h.Team]
 		x, y := pxOf(h.Body.Pos())
 		s.emit(Event{K: EvRespawn, A: h.ID, X: x, Y: y})
 	}
@@ -222,5 +223,36 @@ func (s *State) giveXP(h *Hero, xp float64) {
 		h.MaxHP += c.HPLvl
 		h.HP += c.HPLvl
 		s.emit(Event{K: EvLevel, A: h.ID, N: int16(h.Level)})
+	}
+}
+
+// leavePlay ends what a 社畜 had going when it dies or goes 去開會: its
+// statuses, its wind-up, its forced move, its own flag and every flag on
+// it (design.md: the flag ends when its target dies or is 去開會). A zone
+// that follows it ends on the next zone tick.
+func (s *State) leavePlay(v *Hero) {
+	v.St.clear()
+	v.Cast, v.Forced = CastJob{}, Forced{}
+	s.unflag(v)
+	for i := range s.NHeroes {
+		if o := &s.Heroes[i]; o.Flag.On == v.ID {
+			s.unflag(o)
+		}
+	}
+}
+
+// refunds pays 轉正機會's refund (SKRefund) for a unit dying with one on
+// it: the caster gets that share of the ability's cooldown back.
+func (s *State) refunds(c *Core) {
+	for i := range int(c.St.N) {
+		st := &c.St.A[i]
+		if st.Kind != SKRefund {
+			continue
+		}
+		if h := s.heroOf(st.Src); h != nil {
+			k := int8(st.Abil)
+			back := int32(math.Round(st.Mag * float64(Ticks(kit.Get(h.Char).Ab[k].CD))))
+			h.CD[k] = max(0, h.CD[k]-back)
+		}
 	}
 }

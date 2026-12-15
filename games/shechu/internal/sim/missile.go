@@ -11,9 +11,11 @@ import (
 type ShotKind uint8
 
 const (
-	ShotHero   ShotKind = iota // a 社畜's normal attack; the shooter's char says which
-	ShotBldg                   // a building's shot (drawn as an arc over the roofs)
-	ShotMinion                 // a 工讀生's throw
+	ShotHero    ShotKind = iota // a 社畜's normal attack; the shooter's char says which
+	ShotBldg                    // a building's shot (drawn as an arc over the roofs)
+	ShotMinion                  // a 工讀生's throw
+	ShotAbility                 // an ability's flying thing (稽核's 「查」 stamp); the shooter's char and Event.N say which
+	ShotPan                     // a frying pan 甩鍋 throws back; it lands next tick
 )
 
 // Missile is a shot in flight. It homes in on its target's point and
@@ -31,6 +33,7 @@ type Missile struct {
 	Kind  ShotKind
 	Hit   HitKind
 	Ride  []kit.Effect // riders that land with it
+	Ab    int8         // an ability's (slot+1): its row's hits land with it; 0 for an attack
 }
 
 // launch puts a missile in the air and tells every screen with an EvShot
@@ -59,7 +62,11 @@ func (s *State) flights() {
 		step := m.Speed / TPS
 		d := world.DistPx(m.At, goal)
 		if d <= step {
-			s.queueHit(Hit{From: m.From, Seat: m.Seat, Team: m.Team, To: m.To, Dmg: m.Dmg, Kind: m.Hit, Ride: m.Ride})
+			if m.Ab > 0 {
+				s.missileLands(&m)
+			} else {
+				s.queueHit(Hit{From: m.From, Seat: m.Seat, Team: m.Team, To: m.To, Dmg: m.Dmg, Kind: m.Hit, Ride: m.Ride})
+			}
 			continue
 		}
 		f := step / d
