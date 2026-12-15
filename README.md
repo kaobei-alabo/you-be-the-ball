@@ -137,6 +137,7 @@ To change the defaults, create `~/.you-be-the-ball/config.json` with only the fi
 | `shell` | Where a game meets the app: `Register`, the screen interfaces, and the `Scene` that runs a match with the ESC menu every game shares. A real-time view that implements `Detailed` (such as a 3D scene) draws on a screen twice 768x432; the app's menu, notices and Tab cards stay 768x432, scaled up crisply (`Overlay`). |
 | `games/counter` | The test game, with one option (a target to count to); `games/counter/screen` is its screen. |
 | `games/dodgeball` | The dodgeball game (see below). |
+| `games/shechu` | 社畜亂打, a 3D lane-pushing team game (see below). |
 | `cmd/party` | The party app: rooms on the LAN, every registered game. `-profile` picks another identity, to play two on one computer. |
 | `cmd/you-be-the-ball` | The CLI. `cmd/demo` is the offline demo. |
 
@@ -164,3 +165,11 @@ go test -short ./...    # the game's long AI matches are skipped with -short
 - **Code:** game packages live under `games/dodgeball/internal/` (`sim` is the deterministic rules at 60 TPS, `ai`, `render`, `view`, `art`, `audio`, …). `rules` and `screen` are dodgeball on the framework's interfaces (`game.RealtimeGame` and `shell.RealtimeView`), and `games/dodgeball.Game` is what the party app registers; its sounds go through the app's audio output (`shell/sound`). Its tools are in `games/dodgeball/cmd/`: `avatar` regenerates dodgeball's sprite sheets in `assets/sprites` with the shared drawing layer (`characters/avatar`), from the cast (`characters/characters.json`) and the boss, a shared extra (`characters/extras.json`); `balance` plays AI-vs-AI matches to tune difficulty; `courtpreview` renders the court.
 - **Licence note:** the sound effects and music (`shell/sound/synth`, `shell/sound/music`) are ported from a PolyForm Noncommercial project, so the app and its games must stay non-commercial; see `shell/sound/CREDITS.md`.
 - **Tests:** `go test -race ./...` also runs the game's sprite, audio and AI suites, which are slow under `-race`. Run on a busy machine, the `lan` timing tests (e.g. `TestThirtyTwoPlayersMoveAtOnce`) can then miss their deadlines; they pass when run alone (`go test -race ./framework/...`).
+
+## 社畜亂打
+
+`games/shechu` is 社畜亂打, a team game in the style of lane-pushing games: two companies' office workers (社畜) push minion waves down three streets of a night-time office district and try to bring down the other company's headquarters. It is for 2, 4 or 6 people (1v1, 2v2 or 3v3, people only, an even number), drawn in 3D with [Tetra3D](https://github.com/solarlune/tetra3d) on a picture larger than the app's 768x432, and made for Apple Silicon Macs. The room picks it like any game; the game splits the teams itself and everyone picks a 社畜 inside the match. Arrows or WASD move, Space attacks, J K L (or Q E R) are the three abilities, and holding X shows your kit card and the big map; abilities and attacks always aim at the nearest target. Rules are in [`games/shechu/docs/spec.md`](games/shechu/docs/spec.md) (Chinese) and licences in [`games/shechu/CREDITS.md`](games/shechu/CREDITS.md). To try a match on one machine, run the developer tool: you are seat 0, and the other seats are real network guests in the same process pressing scripted keys (not computer players):
+
+```sh
+go run ./games/shechu/cmd/devplay -seats 6 -drive lane -pick 業務
+```
