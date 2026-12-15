@@ -9,6 +9,13 @@ import (
 const (
 	// UploadBudget is the most GPU upload work one Draw does.
 	UploadBudget = 4 * time.Millisecond
+	// UploadWork is the most one Draw hands the GPU, in bytes: one ground
+	// tile (1280x720 RGBA, 3.7 MB) fits, two do not. Unlike the time it
+	// is the same on every machine, so CI can hold it exactly.
+	UploadWork = 4 << 20
+	// uploadVertexBytes estimates a static vertex on the GPU: position,
+	// normal, UV and two colour channels as float32s (upload.go).
+	uploadVertexBytes = 4 * (3 + 3 + 2 + 4 + 4)
 	// MinRenderGap: a 3D pass is skipped if less than this has passed since
 	// the last, so 120 Hz screens still pay 60 renders.
 	MinRenderGap = 14700 * time.Microsecond

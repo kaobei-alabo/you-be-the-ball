@@ -54,8 +54,14 @@ func twoSeats() shell.Match {
 }
 
 // TestNewIsQuick: New returns at once from a goroutine that is not the
-// game's (as on a guest), with the assets not ready; Draw then shows
-// 載入中 until the upload is done, each Draw doing one slice (6.1, 8.4).
+// game's (as on a guest), with the assets not ready and no renderer or
+// model made; Draw then shows 載入中 until the upload is done, each Draw
+// doing one slice (6.1, 8.4). That a slice is small is held by work on
+// every machine: the upload is spread over several Draws and none hands
+// the GPU more than scene3d.UploadWork. The times (New under 5 ms, an
+// uploading Draw near scene3d.UploadBudget) are budgets, asserted only
+// with SHECHU_BUDGET=1 (architecture 8.5): CI's software OpenGL is far
+// slower than the Mac they are set for.
 func TestNewIsQuick(t *testing.T) {
 	res := NewResources()
 	type made struct {
@@ -72,15 +78,12 @@ func TestNewIsQuick(t *testing.T) {
 		ch <- made{v, time.Since(t0)}
 	}()
 	m := <-ch
-	if m.took > 5*time.Millisecond && !raceOn {
-		t.Errorf("New took %v, want under 5 ms", m.took)
-	}
 	if m.v.rend != nil || m.v.model != nil {
 		t.Error("New made the renderer or the model: it must leave that to Update and Draw")
 	}
 	dst := ebiten.NewImage(ui.ScreenW, ui.ScreenH)
 	r := gametest.NewRealtime[rules.Picture, rules.Input, rules.Event](t, rules.New(), twoSeats().Setup)
-	draws, slowest := 0, time.Duration(0)
+	draws, uploading, slowest := 0, 0, time.Duration(0)
 	for end := time.Now().Add(2 * time.Minute); !m.v.ready; draws++ {
 		if time.Now().After(end) {
 			t.Fatal("the 3D world was not ready in 2 minutes")
@@ -92,16 +95,37 @@ func TestNewIsQuick(t *testing.T) {
 		if m.v.rend != nil && !m.v.ready {
 			slowest = max(slowest, time.Since(t0))
 		}
+		if m.v.rend != nil {
+			uploading++
+		}
 		if !m.v.ready && !m.v.pending.Ready() {
 			time.Sleep(2 * time.Millisecond) // the generation runs on its own
 		}
 	}
 	defer m.v.Close()
-	t.Logf("ready after %d draws; the slowest uploading Draw took %v", draws, slowest)
-	if slowest > 2*scene3d.UploadBudget+6*time.Millisecond && !raceOn { // the race detector is 5-10x slower
+	most := m.v.rend.UploadMostWork()
+	t.Logf("New took %v; ready after %d draws, %d of them uploading; the slowest uploading Draw took %v; the most work in a Draw %d bytes",
+		m.took, draws, uploading, slowest, most)
+	if uploading < 2 {
+		t.Errorf("the upload took %d Draw(s): it is not sliced", uploading)
+	}
+	if most <= 0 || most > scene3d.UploadWork {
+		t.Errorf("one Draw handed the GPU %d bytes (most %d)", most, scene3d.UploadWork)
+	}
+	if !budgets() || raceOn { // the race detector is 5-10x slower
+		return
+	}
+	if m.took > 5*time.Millisecond {
+		t.Errorf("New took %v, want under 5 ms", m.took)
+	}
+	if slowest > 2*scene3d.UploadBudget+6*time.Millisecond {
 		t.Errorf("an uploading Draw took %v (budget %v of upload)", slowest, scene3d.UploadBudget)
 	}
 }
+
+// budgets is whether the wall-clock budgets are asserted (SHECHU_BUDGET=1,
+// as for the sim and view benchmarks).
+func budgets() bool { return os.Getenv("SHECHU_BUDGET") == "1" }
 
 // TestInputKeys: arrows or WASD, Space or Enter, J/Q K/E L/R are sent; X
 // never is (5.1).

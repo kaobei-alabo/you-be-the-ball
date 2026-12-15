@@ -2,9 +2,11 @@ package main
 
 import (
 	"encoding/json"
+	"flag"
 	"fmt"
 	"math"
 	"os"
+	"runtime/pprof"
 	"slices"
 	"time"
 
@@ -21,6 +23,11 @@ const (
 	budgetUpload    = 300 * time.Millisecond
 	budgetOver16    = 3 // frames over 16.7 ms in a 60 s run
 )
+
+// cpuProfile is where -bench writes a CPU profile of the measured part,
+// to see where a slow frame's time goes outside the 3D pass (Ebitengine's
+// flush and present run on the same goroutine).
+var cpuProfile = flag.String("cpuprofile", "", "with -bench: write a CPU profile of the measured part here")
 
 // bench measures the window's 3D passes once the world is drawn: -warmup
 // is thrown away, the rest of -seconds is kept.
@@ -39,6 +46,25 @@ type bench struct {
 	sumM      int
 	nIn       int
 	updates   []time.Duration // CPU time of each Update (every seat's frame: the host's Step, the guests')
+	prof      *os.File        // -cpuprofile, while measuring
+}
+
+// startProfile starts -cpuprofile, if asked for.
+func (b *bench) startProfile() {
+	if *cpuProfile == "" || b.prof != nil {
+		return
+	}
+	f, err := os.Create(*cpuProfile)
+	if err != nil {
+		fmt.Println("devplay -bench:", err)
+		return
+	}
+	if err := pprof.StartCPUProfile(f); err != nil {
+		fmt.Println("devplay -bench:", err)
+		_ = f.Close()
+		return
+	}
+	b.prof = f
 }
 
 // update records one Update's time.
@@ -98,6 +124,7 @@ func (b *bench) step(v *screen.View) bool {
 	if !b.measuring && el >= b.o.warmup {
 		b.perf.Reset()
 		b.frames, b.measuring, b.last = b.frames[:0], true, time.Time{}
+		b.startProfile()
 		b.updates = b.updates[:0]
 	}
 	return el >= b.o.seconds
@@ -162,6 +189,10 @@ type result struct {
 // report prints the result, writes -out and is the exit code: 4 when a
 // budget is missed.
 func (b *bench) report() int {
+	if b.prof != nil {
+		pprof.StopCPUProfile()
+		_ = b.prof.Close()
+	}
 	if b.perf == nil {
 		fmt.Println("devplay -bench: the 3D world was never drawn")
 		return 4

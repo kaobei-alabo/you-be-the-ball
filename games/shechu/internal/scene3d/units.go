@@ -16,10 +16,12 @@ import (
 
 // template is one loaded model: a node tree to clone per unit and its clips.
 type template struct {
-	name  string
-	proto tetra3d.INode
-	clips map[string]*tetra3d.Animation
-	idle  *tetra3d.Animation
+	name   string
+	proto  tetra3d.INode
+	clips  map[string]*tetra3d.Animation
+	idle   *tetra3d.Animation
+	height float32 // units, the tallest of any pose (models.Model), for bodyRect
+	radius float32 // units, the widest horizontal reach of any pose
 }
 
 // loadTemplate loads a .glb from models as its own Library: Tetra3D
@@ -49,7 +51,7 @@ func loadTemplate(s models.Spec, m models.Model) (*template, error) {
 	if proto == nil {
 		return nil, fmt.Errorf("scene3d: %s has no model node", s.Name())
 	}
-	t := &template{name: s.Name(), proto: proto, clips: map[string]*tetra3d.Animation{}}
+	t := &template{name: s.Name(), proto: proto, clips: map[string]*tetra3d.Animation{}, height: m.Height, radius: m.Radius}
 	for _, a := range lib.Animations {
 		// The playhead is set from the view's clip time every frame, so
 		// the loader's loop mode never advances anything; looping clips
@@ -113,6 +115,7 @@ func ringOf(u *view.Unit) ringStyle {
 
 // inst is one unit drawn: its own node tree, animation player and markers.
 type inst struct {
+	id     uint16 // the unit's, for a fixed layer order (bodyLayers)
 	spec   models.Spec
 	tmpl   *template
 	node   tetra3d.INode
@@ -128,9 +131,9 @@ type inst struct {
 
 // newInst clones t for one unit and puts a blob shadow and a team ring
 // under it, each drawn through its batch (markBatch).
-func newInst(s models.Spec, t *template, mk *markers, mb *markBatch) *inst {
+func newInst(id uint16, s models.Spec, t *template, mk *markers, mb *markBatch) *inst {
 	n := t.proto.Clone()
-	in := &inst{spec: s, tmpl: t, node: n, ap: n.AnimationPlayer(), marks: mk}
+	in := &inst{id: id, spec: s, tmpl: t, node: n, ap: n.AnimationPlayer(), marks: mk}
 	in.ap.SetRoot(n)
 	n.ForEachChild(true, func(c tetra3d.INode, _ int) bool {
 		if m, ok := c.(*tetra3d.Model); ok && m.Mesh() != nil {
@@ -210,9 +213,9 @@ func specOf(u *view.Unit) models.Spec {
 // (Tetra3D's dynamic batching). Drawn one by one, each blended marker costs
 // Tetra3D several full-picture passes (its depth and colour intermediates),
 // which at 60 units and 1536x672 was most of the frame on the GPU. The
-// bodies stay one draw each: batched, Tetra3D draws them in one call with
-// no depth test between their triangles, and the picture test then finds
-// unit pixels lost behind props beside them (TestTopDownNoUnitUnderASolid).
+// bodies are not simply batched: one batch has no depth test between its
+// bodies and, past 21,845 triangles, wraps its indices. They are drawn in
+// layers of bodies that do not overlap on the screen instead (bodies.go).
 type markBatch struct {
 	blobs, rings *tetra3d.Model
 }

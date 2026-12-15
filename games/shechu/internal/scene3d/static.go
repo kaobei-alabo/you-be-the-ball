@@ -12,7 +12,7 @@ import (
 
 // The static world is worldgen's meshes merged into batches, one Tetra3D
 // model per (chunk, group, texture), so Tetra3D culls a region at a time and
-// each batch is one draw (architecture 6.6). Buildings are one model each,
+// each batch is one draw (architecture 6.6); the ground is one per tile. Buildings are one model each,
 // so a fallen one can later swap to its ruin without touching the rest.
 
 // group is how a batch is drawn.
@@ -39,6 +39,10 @@ func groupOf(m *worldgen.Mesh) group {
 	return groupSolid
 }
 
+// groundChunk is the chunk of every ground batch: the ground is batched
+// per tile over the whole map (batchesOf).
+const groundChunk = -1
+
 // batchKey identifies one static batch.
 type batchKey struct {
 	chunk int
@@ -62,7 +66,12 @@ func batchesOf(s *worldgen.Scene) []batch {
 		m := &s.Meshes[i]
 		k := batchKey{chunk: m.Chunk, g: groupOf(m), tex: -1}
 		if k.g == groupGround {
-			k.tex = int(m.Src.Index)
+			// One batch per ground tile, not per chunk: the ground is a
+			// few flat quads at Y = 0 that never overlap, so merged they
+			// draw the same, and each Tetra3D draw is three render passes
+			// (bodies.go), which 20 chunk pieces in view made a third of
+			// the frame's. Culling them saved nothing (2 triangles each).
+			k.chunk, k.tex = groundChunk, int(m.Src.Index)
 		}
 		b := byKey[k]
 		if b == nil {

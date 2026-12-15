@@ -820,11 +820,11 @@ prop ≥ 60% of its size. Building the cast for 6 seats takes about 80 ms on one
 
 Files: assets.go, static.go, batch.go, units.go, decals.go, fx3d.go, camera.go, render.go,
 studio.go, portraits.go, mask.go. Since M1: assets.go, static.go (worldgen meshes merged into one
-Tetra3D model per (chunk, group, texture); a model per building), upload.go (the run's upload,
-cached in the package for rematches, a job a slice), units.go (one cloned node tree per unit,
-blob shadow and team ring under it), camera.go, render.go, mask.go, world.go (World, Heights,
-Progress) and studio.go; since M2 buildings.go (the damage state and tint per building) and
-fx3d.go (pooled shots); batch.go, decals.go and portraits.go arrive with M3-M7.
+Tetra3D model per (chunk, group, texture), the flat ground one per tile; a model per building),
+upload.go (the run's upload, cached in the package for rematches, a job a slice), units.go (one
+cloned node tree per unit, blob shadow and team ring under it), camera.go, render.go, mask.go,
+world.go (World, Heights, Progress) and studio.go; since M2 buildings.go (the damage state and
+tint per building), fx3d.go (pooled shots) and bodies.go (the bodies drawn in layers); batch.go, decals.go and portraits.go arrive with M3-M7.
 
 ```go
 type Assets struct{ World *worldgen.Scene; Models map[models.Spec]models.Model; Specs []models.Spec; ModelsTook, WorldTook time.Duration }
@@ -869,8 +869,15 @@ pose (a downed unit stays down), `idle` and `walk` wrap. Rings by relation: your
 an ally's whole in the team colour, an enemy's with `RingGaps` (6) segments left out; a `Down`
 unit has no ring. Every blob is drawn in one dynamic batch and every ring in another (one by one,
 each blended marker cost Tetra3D several full-picture passes: at 60 units most of the frame);
-the bodies stay one draw each, because batched they lose the depth order against props beside
-them (TestTopDownNoUnitUnderASolid fails). Each building is uploaded in its four worldgen states
+the bodies are drawn in layers (bodies.go): each layer is one dynamic batch of bodies whose
+conservative screen rectangles (a box of the model's Height and Radius round the foot) do not
+overlap, under 20,000 triangles, so a layer draws what its bodies drawn one by one would
+(TestLayersDrawLikeSingles: 0 pixels differ on the Mac; on Linux's software OpenGL 5 pixels of a
+picture-test tile differ where two bodies stand on one spot with surfaces about 0.0001 units apart,
+z-fighting the layers' draw order decides, so the test allows such ties between two bodies only). One batch of every body is wrong twice over
+(TestOneBatchFails): Tetra3D does not depth-test the bodies of one batch against each other, and
+its uint16 indices wrap past 21,845 triangles (DynamicBatchAdd's cap is ebiten.MaxVertexCount/3,
+about 1.4 billion in Ebitengine v2.10). Each building is uploaded in its four worldgen states
 (`building%02d`, `_hurt`, `_low`, `_ruin`) and shows the one `Frame.Bldg[i].State` names, tinted
 grey while locked and dark while `Dark`. Shots are pooled octahedra (8 triangles: paper in the team
 colour for a 社畜's or 工讀生's, an orange bundle for a building's), tumbling, never below 0.5
@@ -2087,14 +2094,23 @@ the sim is 5-10x slower; 7.6):
   building with its 「施工中」 plate and a 0 number, a flagged target's 「查」 arrow, the minimap hit
   ring, Dead, 去開會, Ending per reason at 2 s and at 7 s with the result card, Result): no panic,
   ≥ 30% of the world view not the clear colour, text in the bars; TestNewIsQuick (screen.New
-  returns in < 5 ms with assets not ready, from a goroutine other than the game's, and makes no
-  ebiten image; Draw then shows 載入中 until `Upload` is done, each Draw's Upload ≤ 4 ms);
+  returns with assets not ready, from a goroutine other than the game's, and makes no renderer or
+  model; Draw then shows 載入中 until `Upload` is done, over several Draws, each handing the GPU
+  at most `UploadWork` bytes; New < 5 ms and each uploading Draw near `UploadBudget` are budgets, 8.5);
   TestDetailSizes; TestHUDScalesPixelForPixel;
   TestMenuOverlayAt2x; TestAutoFallback; TestInputKeys (letters; X never sent);
   TestAMatchInTheShell (shell.HostMatch with Loopback, pause and resume, result, Confirm; -short skips).
 - audio: every Cue has a recipe; repeat and voice limits; skipped without an audio device.
 - If Tetra3D cannot run under CI's xvfb/llvmpipe, the 3D picture tests `t.Skip` when `CI` is set and
-  a one-frame probe fails; they then become a required local check before every merge.
+  a one-frame probe fails; they then become a required local check before every merge. The probe
+  runs once, right after the upload, and puts the renderer back as it found it; every test gets the
+  shared renderer in its default state (follow camera, no mask, k = 1). (At M2 the probe left the
+  top-down mask camera on whenever `CI` was set, so TestProjectMatchesThePicture and
+  TestBuildingStatesShowOne failed on Linux CI only; it was the test, not OpenGL.)
+- The upload is sliced by work as well as by time (`UploadWork`, 4 MiB: one ground tile, a batch's
+  vertices estimated at `uploadVertexBytes`, a model's .glb bytes). TestUploadIsSliced holds that no
+  job and no Draw is over it and that the upload takes several Draws, on every machine; its times are
+  budgets (8.5).
 
 ### 8.5 Budgets and where they are enforced
 
@@ -2109,6 +2125,14 @@ the sim is 5-10x slower; 7.6):
 | view Frame ≤ 0.3 ms for 76 units | Mac, BenchmarkFrameModel |
 | shechu `-race -short` step ≤ 3 min on CI's 2-vCPU runner (measured at M1, then every milestone) | CI timing |
 | Load with GOMAXPROCS=1 ≤ 3 s | Mac, BenchmarkWorldgenBuild (`-cpu 1,2`) |
+| One upload job ≤ 2 x `UploadBudget` (8 ms); the whole upload ≤ 300 ms (not under -short) | Mac, scene3d TestUploadIsSliced, `SHECHU_BUDGET=1` |
+| screen.New < 5 ms; an uploading Draw ≤ 2 x `UploadBudget` + 6 ms | Mac, screen TestNewIsQuick, `SHECHU_BUDGET=1` |
+
+Tests that time something with the wall clock are budgets: they assert the milliseconds only with
+`SHECHU_BUDGET=1` (and never under -race), and always assert what does not depend on the machine
+(work counted in bytes or vertices, how many Draws, allocations). CI's Linux runner draws through
+Mesa's software OpenGL under xvfb on 2 to 4 slow cores, where an upload job takes 10-30 ms. Deadlines
+that only stop a hung test (minutes for the world to be ready) stay on everywhere.
 
 Bench command: `go run ./games/shechu/cmd/devplay -bench -scene teamfight-worst -detail 2 -seconds 12
 -warmup 3 -out /tmp/shechu-bench.json` (non-zero exit when over budget); again with `-seconds 60` and
@@ -2339,6 +2363,17 @@ Intel Macs; a balance tool beyond `proof` (a `cmd/balance` comes after v1 if pla
     bodies (for example the minions of one team and kind in one depth-correct batch, which needs a
     Tetra3D change), or (c) accept about 40 fps in the worst fight and keep 10 ms for ordinary play.
     *Recommendation: (c) for v1, (a) at M7 if LAN tests show it matters.*
+    *Update after M2:* the reverted batch failed through Tetra3D's uint16 index wrap past 21,845
+    triangles over the picture test's crowded tiles, not through props' depth. The bodies are now
+    drawn in layers that never overlap on the screen (bodies.go, pixel-identical to one draw per
+    body) and the ground is one draw per tile: the teamfight melee takes 38 Tetra3D draws at
+    1536x864 (TestTeamfightDraws; 108 at M2), each about three render passes. On the Mac the
+    teamfight's frame p99 without vsync went from 13.2 ms to 8.9 ms. With vsync (3 runs of 30 s
+    each, shared Mac): teamfight 1536x864 render p99 4.8-4.9 ms, frame p99 11.8-18.9 ms, 3-223
+    frames over 16.7 ms; 768x432 frame p99 11.1-11.3 ms, 3-6 over; 1v1 render p99 3.0-3.2 ms,
+    frame p99 11.6-12.2 ms, 1-5 over. So render is inside 8 ms, but the 10 ms frame p99 and "no
+    frame over 16.7 ms" are not met even in 1v1; what is left is Tetra3D's per-draw design (a
+    full-picture depth clear and copy per draw), its CPU skinning, and the machine's other load.
 14. **A 總公司 cannot be taken while its waves spawn at its door (raised at M2).** The waves leave
     from d = 100-128 px of each 總公司's centre, beside its box, and a normal attack aims at the
     nearest enemy (design.md "Aim rules"), so a 社畜 at the 總公司 hits each fresh wave first. In

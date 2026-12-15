@@ -25,14 +25,26 @@ type gpuWorld struct {
 	tmpls   map[models.Spec]*template
 	names   []string // every static model's name
 
-	jobs    []func() error // the upload, a slice at a time
+	jobs    []job // the upload, a slice at a time
 	next    int
 	done    bool
 	err     error
 	took    time.Duration // upload time so far
 	slowest time.Duration // the longest single job
+	slowJob string        // its name, for the test's log
+	most    int           // the most work one run did
 	frames  int           // Upload calls that did work
 	owner   *Renderer     // whose units are shown
+}
+
+// job is one piece of the upload. work is what it hands the GPU, in bytes
+// (estimated for meshes): run caps a Draw's slice by it as well as by time,
+// because a texture's real upload happens when Ebitengine flushes, after
+// run's timer has stopped, so the time alone does not see it.
+type job struct {
+	name string
+	work int
+	do   func() error
 }
 
 // gpu is the run's upload, nil until the first Renderer uploads.
@@ -44,40 +56,78 @@ func gpuFor(a *Assets) *gpuWorld {
 		return gpu
 	}
 	g := &gpuWorld{assets: a, tmpls: map[models.Spec]*template{}}
-	g.jobs = append(g.jobs, g.setup)
-	for i := range a.World.Ground {
-		g.jobs = append(g.jobs, func() error { return g.groundTile(i) })
+	g.add("setup", 0, g.setup)
+	for i, img := range a.World.Ground {
+		g.add(fmt.Sprintf("ground%d", i), imageWork(img), func() error { return g.groundTile(i) })
 	}
 	for _, b := range batchesOf(a.World) {
-		g.jobs = append(g.jobs, func() error { return g.addBatch(b) })
+		g.add(b.name, batchWork(b), func() error { return g.addBatch(b) })
 	}
 	for i := range a.World.Buildings {
-		g.jobs = append(g.jobs, func() error { return g.addBuilding(i) })
+		w := 0
+		for st := range g.bldg[i] {
+			w += batchWork(buildingBatch(a.World, i, st))
+		}
+		g.add(fmt.Sprintf("building%02d", i), w, func() error { return g.addBuilding(i) })
 	}
 	for _, s := range a.Specs {
-		g.jobs = append(g.jobs, func() error { return g.addTemplate(s) })
+		g.add(s.Name(), len(a.Models[s].GLB), func() error { return g.addTemplate(s) })
 	}
-	g.jobs = append(g.jobs, g.dropCPU)
+	g.add("dropCPU", 0, g.dropCPU)
 	gpu = g
 	return g
 }
 
-// run does jobs until budget is spent or all are done.
+// add queues a job; the queue runs in the order given, every run the same.
+func (g *gpuWorld) add(name string, work int, do func() error) {
+	g.jobs = append(g.jobs, job{name: name, work: work, do: do})
+}
+
+// imageWork is the bytes an image's upload hands the GPU.
+func imageWork(img *image.NRGBA) int {
+	if img == nil {
+		return 0
+	}
+	return len(img.Pix)
+}
+
+// batchWork estimates the bytes a batch's model hands the GPU.
+func batchWork(b batch) int {
+	n := 0
+	for _, m := range b.meshes {
+		n += len(m.Pos)*uploadVertexBytes + 2*len(m.Idx)
+	}
+	return n
+}
+
+// run does jobs until budget is spent, the next job would take the slice
+// over UploadWork, or all are done. It always does at least one job, so
+// the upload ends even on a machine slower than the budget (a job is never
+// over UploadWork: TestUploadIsSliced).
 func (g *gpuWorld) run(budget time.Duration) (bool, error) {
 	if g.done || g.err != nil {
 		return g.done, g.err
 	}
 	t0 := time.Now()
-	for g.next < len(g.jobs) && time.Since(t0) < budget {
+	work := 0
+	for g.next < len(g.jobs) {
+		j := g.jobs[g.next]
+		if work > 0 && (time.Since(t0) >= budget || work+j.work > UploadWork) {
+			break
+		}
 		tj := time.Now()
-		if err := g.jobs[g.next](); err != nil {
+		if err := j.do(); err != nil {
 			g.err = err
 			return false, err
 		}
-		g.slowest = max(g.slowest, time.Since(tj))
+		if d := time.Since(tj); d > g.slowest {
+			g.slowest, g.slowJob = d, j.name
+		}
+		work += max(j.work, 1)
 		g.next++
 	}
 	g.took += time.Since(t0)
+	g.most = max(g.most, work)
 	g.frames++
 	g.done = g.next == len(g.jobs)
 	return g.done, nil
@@ -173,4 +223,13 @@ func (g *gpuWorld) setMask(on, noSolids bool) {
 		}
 	}
 	g.scene.World.LightingOn = !on
+}
+
+// UploadMostWork is the most bytes one Upload call handed the GPU so far
+// (never over UploadWork), for the screen's test.
+func (r *Renderer) UploadMostWork() int {
+	if r.g == nil {
+		return 0
+	}
+	return r.g.most
 }

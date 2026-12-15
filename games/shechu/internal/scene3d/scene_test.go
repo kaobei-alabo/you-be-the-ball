@@ -67,23 +67,35 @@ func TestSceneOnlyFromMeshes(t *testing.T) {
 	}
 }
 
-// TestUploadIsSliced: the upload is done a slice at a time: each job is
-// small, so a Draw does about UploadBudget of it, and all of it is within
-// the 300 ms of architecture 6.6. (The longest Upload call is logged; it
-// also holds what the machine was doing besides.)
+// TestUploadIsSliced: the upload is done a slice at a time, a Draw's
+// slice bounded by work (UploadWork bytes, one ground tile) as well as by
+// time: no job is over UploadWork, no Draw did more, and the upload took
+// several Draws. Those hold on any machine. With SHECHU_BUDGET=1 it is
+// also a budget: each job is small enough for a Draw to keep to about
+// UploadBudget, and all of it is within the 300 ms of architecture 6.6
+// (the longest Upload call is logged; it also holds what the machine was
+// doing besides).
 func TestUploadIsSliced(t *testing.T) {
 	r := testRenderer(t)
 	p := r.Perf()
-	t.Logf("upload %v over %d calls (%d jobs); the longest call %v, the longest job %v",
-		p.Upload, uploadN, len(r.g.jobs), uploadMax, r.g.slowest)
-	if raceOn {
-		return // the race detector is 5-10x slower
+	t.Logf("upload %v over %d calls (%d jobs); the longest call %v, the longest job %v (%s); the most work in a call %d bytes",
+		p.Upload, uploadN, len(r.g.jobs), uploadMax, r.g.slowest, r.g.slowJob, r.g.most)
+	for _, j := range r.g.jobs {
+		if j.work > UploadWork {
+			t.Errorf("job %s hands the GPU %d bytes, over the %d of one Draw", j.name, j.work, UploadWork)
+		}
+	}
+	if r.g.most > UploadWork {
+		t.Errorf("one Draw handed the GPU %d bytes, over its %d", r.g.most, UploadWork)
+	}
+	if uploadN < 2 || p.UploadDraw != uploadN {
+		t.Errorf("the upload took %d call(s) (%d counted): it is not sliced", uploadN, p.UploadDraw)
+	}
+	if !budgets() || raceOn { // the race detector is 5-10x slower
+		return
 	}
 	if r.g.slowest > 2*UploadBudget {
-		t.Errorf("one upload job took %v: a Draw could not keep to its %v", r.g.slowest, UploadBudget)
-	}
-	if uploadN < 2 {
-		t.Errorf("the upload took %d call(s): it is not sliced", uploadN)
+		t.Errorf("one upload job (%s) took %v: a Draw could not keep to its %v", r.g.slowJob, r.g.slowest, UploadBudget)
 	}
 	if !testing.Short() && p.Upload > 300*time.Millisecond {
 		t.Errorf("the upload took %v, over 300 ms", p.Upload)
