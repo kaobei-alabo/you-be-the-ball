@@ -15,6 +15,8 @@
 > - **Nothing walks through anything (hard rule).** No 社畜, minion or creature may ever pass
 >   through or stand inside a building, a city block or any solid structure. What is drawn solid
 >   and what blocks movement must come from one definition of the world, and tests must hold it.
+> - **Health regeneration:** every 社畜 has a small regeneration attribute (see the section
+>   "Health regeneration"). It is part of each 社畜's base stats.
 > - Measured budgets: drawing must stay at or under 8 ms a frame at the 99th percentile on an
 >   M3 Pro with the worst fight on screen; a 社畜 in play about 700-950 triangles, a minion
 >   130-160, a creature about 150, the map in view about 8,000.
@@ -102,6 +104,43 @@ Existing games (dodgeball, counter) are not modified. The host already picks the
 - Each level: more HP and attack (per 社畜), ability damage/heal per the kit. No skill points.
 - Abilities 1 and 2 from level 1. Ability 3 (the big one, 38-45 s cooldown) unlocks at level 3.
 - Death: respawn at a fixed point in front of own 總公司 after 6 s + 2 s per level.
+
+## Health regeneration (owner's decision, 2026-12-15)
+
+Every 社畜 slowly regains health by itself. It is an attribute of the character, like health or
+attack, and it is deliberately small and slow so that it tidies up chip damage between fights
+without deciding a fight: about 0.4% to 0.55% of maximum health a second, so a full bar takes
+three to four minutes of regeneration alone.
+
+| 社畜 | Regeneration at level 1 (HP/s) | Per level |
+|---|---|---|
+| 主管 | 6.0 | +0.6 |
+| 客服 | 5.5 | +0.5 |
+| 總務 | 5.0 | +0.5 |
+| 業務 | 4.5 | +0.45 |
+| 稽核 | 3.5 | +0.35 |
+| 實習生 | 3.2 | +0.3 |
+| 行銷 | 2.8 | +0.3 |
+| 人資 | 2.8 | +0.3 |
+| 專案經理 | 2.8 | +0.3 |
+| 秘書 | 2.7 | +0.3 |
+| 工程師 | 2.6 | +0.25 |
+| 法務 | 2.6 | +0.25 |
+| 會計 | 2.5 | +0.25 |
+| 設計師 | 2.4 | +0.25 |
+
+Rules:
+- It runs all the time while the 社畜 is alive, in or out of a fight, and never goes above
+  maximum health. It does not run while dead.
+- It is a kit stat (one number and its growth per level), applied every step in fixed point so
+  that fractions are not lost.
+- It stacks with other healing: standing by your own 總公司 (8% a second), 人資's aura, heals and
+  life steal.
+- Only 社畜 regenerate. Minions, buildings and neutral creatures do not (camps keep their own
+  reset rule).
+- The health bar simply fills; there are no floating numbers for it.
+- These are starting values: tanks regenerate most, ranged damage dealers least. A possible
+  later lever, not in now: a multiplier after several seconds without taking damage.
 
 ## Flow
 - Lobby: host picks 社畜亂打; options 分隊 (輪流 / 前後 / 隨機), 選角時間 (20 / 30 / 45 秒),
