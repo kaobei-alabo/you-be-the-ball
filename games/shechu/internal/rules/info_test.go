@@ -16,8 +16,35 @@ func TestInfo(t *testing.T) {
 	if err := Info.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if Info.PlayerStep != 2 || Info.Bots || New().TPS() != 60 {
-		t.Errorf("Info %+v, TPS %d: want PlayerStep 2, no bots, 60 TPS", Info, New().TPS())
+	if Info.PlayerStep != 2 || !Info.Bots || New().TPS() != 60 {
+		t.Errorf("Info %+v, TPS %d: want PlayerStep 2, computer seats, 60 TPS", Info, New().TPS())
+	}
+}
+
+// TestPracticeCounts: the seat counts the room makes from people and its
+// 電腦補位 (framework/session's matchSetup: computer seats fill up to
+// MinPlayers on their own, then the total must fit and be even) let one
+// person start, and keep 2 to 6 people with or without computer seats.
+func TestPracticeCounts(t *testing.T) {
+	cases := []struct {
+		people, bots, seats int // seats 0: the room refuses to start
+	}{
+		{1, 0, 2}, {1, 1, 2}, {1, 3, 4}, {1, 5, 6}, {1, 2, 0}, {1, 6, 0},
+		{2, 0, 2}, {2, 4, 6}, {3, 0, 0}, {3, 1, 4}, {3, 3, 6},
+		{4, 0, 4}, {5, 1, 6}, {6, 0, 6}, {6, 2, 0},
+	}
+	for _, c := range cases {
+		n := c.people + c.bots
+		if Info.Bots && n < Info.MinPlayers {
+			n = Info.MinPlayers
+		}
+		got := n
+		if !Info.Fits(n) {
+			got = 0
+		}
+		if got != c.seats {
+			t.Errorf("%d people, 電腦補位 %d: %d seats, want %d", c.people, c.bots, got, c.seats)
+		}
 	}
 }
 

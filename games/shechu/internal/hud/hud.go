@@ -31,8 +31,9 @@ type HUD struct {
 	studio    *ebiten.Image // the studio picture for this frame's stage (SetStudio)
 	world     *world.World
 
-	names []string // players by seat, for the result card (SetSeats)
-	me    int
+	names    []string // players by seat, for the result card (SetSeats)
+	me       int
+	practice string // how hard the computer seats play (SetPractice), "" none
 
 	log *[]textRec // tests: every piece of text drawn, and where it had to fit
 }
@@ -50,6 +51,12 @@ func (h *HUD) SetPortraits(p map[kit.CharID]*ebiten.Image) { h.portraits = p }
 // SetSeats gives the HUD the players' names by seat and your seat, for the
 // result card that DrawResult draws from a bare rules.Result.
 func (h *HUD) SetSeats(names []string, me int) { h.names, h.me = names, me }
+
+// SetPractice gives the HUD the line that says how hard the room's
+// computer players play (「對手電腦：簡單　隊友電腦：普通」), shown on the
+// line-up and the result card so a practice match's screenshot says what
+// was beaten; "" (no computer seats) shows nothing.
+func (h *HUD) SetPractice(line string) { h.practice = line }
 
 // SetMinimap gives the HUD the minimap's static picture (worldgen's
 // MinimapW x MinimapH image of the Walk mask, blocks and buildings). It is

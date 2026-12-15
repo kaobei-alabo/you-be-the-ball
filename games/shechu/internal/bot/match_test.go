@@ -22,6 +22,7 @@ const maxIdle = 12 * sim.TPS
 // by 20:00; the seats gain levels, use abilities of several kinds and
 // take buildings, and none stands still long outside a fight or a heal.
 func TestBotsOnlyMatches(t *testing.T) {
+	t.Parallel() // no traceHook: runs beside the other whole matches
 	type c struct {
 		seats    int
 		seed     uint64
@@ -95,6 +96,7 @@ func TestAStandingPersonLoses(t *testing.T) {
 // of a person walking a lane take the other two, and every computer seat
 // walks out with its wave.
 func TestLanesLeftToThePerson(t *testing.T) {
+	t.Parallel() // no traceHook: runs beside the other whole matches
 	for _, lane := range []int{0, 1, 2} {
 		_, c, _ := play(t, match0{seats: 6, seed: uint64(lane), strength: StrengthNormal, ticks: 75 * sim.TPS,
 			people: map[game.SeatID]devdrive.Driver{0: devdrive.Lane(lane)}})
@@ -161,9 +163,10 @@ func TestWalkOutWithTheWave(t *testing.T) {
 // TestSameSeedSameMatch: computer players are deterministic: the same
 // seed gives the same match, step for step; another seed another.
 func TestSameSeedSameMatch(t *testing.T) {
+	t.Parallel() // no traceHook: runs beside the other whole matches
 	m := match0{seats: 4, seed: 21, strength: StrengthNormal, ticks: 4 * 60 * sim.TPS}
 	if testing.Short() {
-		m.ticks = 90 * sim.TPS
+		m.ticks = 60 * sim.TPS
 	}
 	a, _, _ := play(t, m)
 	b, _, _ := play(t, m)

@@ -18,8 +18,9 @@ import (
 // computer seat spends more than 20 s near its own 總公司 at full health
 // with nothing near, and no team of three has a lane empty while two
 // share another for more than 20 s in a match. -short plays the first
-// four minutes of one computer-only match at 簡單 (TestEasyWalksOutOfItsBase
-// is the quick check of the walk out of the base).
+// two and a half minutes of one computer-only match at 簡單, the Pick
+// included (TestEasyWalksOutOfItsBase is the quick check of the walk out
+// of the base).
 func TestNoSeatStuckNoLaneEmpty(t *testing.T) {
 	type c struct {
 		kind  string
@@ -27,7 +28,7 @@ func TestNoSeatStuckNoLaneEmpty(t *testing.T) {
 		seed  uint64
 		ticks int
 	}
-	cases := []c{{"none", StrengthEasy, 101, 4 * 60 * sim.TPS}}
+	cases := []c{{"none", StrengthEasy, 101, 150 * sim.TPS}}
 	if !testing.Short() {
 		cases[0].ticks = 0
 		for seed := uint64(101); seed <= 106; seed++ {

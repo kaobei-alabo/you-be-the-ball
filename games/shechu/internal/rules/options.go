@@ -12,6 +12,9 @@ const (
 	OptTeams = "teams" // 分隊
 	OptPick  = "pick"  // 選角時間
 	OptPace  = "pace"  // 節奏
+	// OptStrength is 電腦強度, read by package bot (its OptStrength, which
+	// a bot test checks against this one); the rules themselves ignore it.
+	OptStrength = "strength"
 )
 
 // The choices of OptTeams, in order.
@@ -39,5 +42,6 @@ func options() []game.Option {
 		{Key: OptTeams, Label: "分隊", Choices: []string{"輪流", "前後", "隨機"}},
 		{Key: OptPick, Label: "選角時間", Choices: pickLabels()},
 		{Key: OptPace, Label: "節奏", Choices: []string{"標準", "加班"}},
+		{Key: OptStrength, Label: "電腦強度", Choices: []string{"簡單", "普通"}}, // default 0: 簡單
 	}
 }

@@ -110,9 +110,9 @@ func surveyOf(t *testing.T, kind string, str int, seed uint64, ticks int, picks 
 	case "caster":
 		person = devdrive.Caster(seed)
 	case "botlike":
-		person = NewCrew(setup, StrengthOf(str), 0).Driver(0)
+		person = standIn(setup, str)
 	case "good":
-		person = NewCrew(setup, StrengthOf(StrengthNormal), 0).Driver(0)
+		person = standIn(setup, StrengthNormal)
 	}
 	if person != nil {
 		m.people = map[game.SeatID]devdrive.Driver{0: person}
@@ -136,6 +136,16 @@ func surveyOf(t *testing.T, kind string, str int, seed uint64, ticks int, picks 
 		}
 	}
 	return sv
+}
+
+// standIn is seat 0 played by a crew of its own at strength str, as a
+// stand-in person. Its crew takes the real computer seats for people, so
+// it must not call them for help nor answer theirs: each would stand by
+// the other.
+func standIn(setup game.MatchSetup, str int) devdrive.Driver {
+	c := NewCrew(setup, StrengthOf(str), 0)
+	c.plan.quiet = true
+	return c.Driver(0)
 }
 
 func ticksToS(v []int) []int {

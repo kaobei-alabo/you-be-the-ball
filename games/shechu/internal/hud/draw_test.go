@@ -101,6 +101,15 @@ var (
 			h.SetStudio(fakeStudio(lineupStageR, k))
 			h.DrawPick(d, sampleLineup(long), k)
 		}, []image.Rectangle{lineupStageR, lineupR}},
+		{"lineup-practice", true, func(t *testing.T, h *HUD, d *ebiten.Image, k int, long bool) {
+			h.SetPractice(fmt.Sprintf(StrPracticeMateFmt, "簡單", "普通"))
+			h.DrawPick(d, sampleLineup(long), k)
+		}, []image.Rectangle{lineupStageR, lineupR}},
+		{"result-practice", true, func(t *testing.T, h *HUD, d *ebiten.Image, k int, long bool) {
+			h.SetSeats(sampleNames(long), 0)
+			h.SetPractice(fmt.Sprintf(StrPracticeMateFmt, "簡單", "普通"))
+			h.DrawResult(d, sampleResult(t), k)
+		}, []image.Rectangle{cardR}},
 		{"countdown", true, func(t *testing.T, h *HUD, d *ebiten.Image, k int, long bool) {
 			h.DrawScreen(d, sampleCountdown(long), k)
 		}, []image.Rectangle{countPanel, bigMapR, topR, bottomR}},

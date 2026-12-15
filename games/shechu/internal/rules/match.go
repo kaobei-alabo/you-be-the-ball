@@ -28,7 +28,7 @@ func newMatch(c config, setup game.MatchSetup) (*match, error) {
 	}
 	for _, seat := range setup.Seats {
 		if seat.Bot {
-			return nil, fmt.Errorf("shechu: seat %d is a computer's; 社畜亂打 has no computer players", seat.ID)
+			return nil, fmt.Errorf("shechu: seat %d is a computer's; the rules play no computer seat (bot.Wrap does)", seat.ID)
 		}
 	}
 	if err := checkPicks(c.picks, len(setup.Seats)); err != nil {

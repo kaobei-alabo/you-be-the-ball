@@ -81,8 +81,8 @@ var strengths = [2]Strength{
 		RetreatAt: 0.15, HomeAt: 0.15, HealedAt: 0.8, HealAt: 0.35, HealMiss: 1.0,
 		Engage: 40, Leash: 140, TowerPad: 0, Mates: StrengthNormal},
 	StrengthNormal: {React: 8, Jitter: 10, Think: 1, UseChance: 0.9, Farm: true, Siege: true,
-		RetreatAt: 0.35, HomeAt: 0.28, HealedAt: 0.95, HealAt: 0.55, HealMiss: 0.6,
-		Engage: 110, Leash: 240, TowerPad: 24, Mates: StrengthNormal},
+		RetreatAt: 0.25, HomeAt: 0.2, HealedAt: 0.95, HealAt: 0.55, HealMiss: 0.6,
+		Engage: 160, Leash: 260, TowerPad: 24, Mates: StrengthNormal},
 }
 
 // StrengthOf is the preset of choice i (out of range: Easy).
@@ -136,7 +136,9 @@ const (
 	lowR        = 220.0 // allies this near are looked at for a heal or a shield …
 	heldR       = 200.0 // … and this near for a cleanse
 	losingPad   = 0.25  // losing a fight, a seat backs off this far above RetreatAt already
-	chasePad    = 0.1   // it goes after a foe only this far above RetreatAt
+	chasePad    = 0.1   // it goes after a foe only this far above RetreatAt (unless it is winning)
+	finishShare = 0.3   // a foe under this share of its health is followed …
+	finishLeash = 2.0   // … this many times as far from its place by the wave
 	coverPad    = 0.1   // this far above HomeAt it may stand in a building's range behind its minions
 	outPad      = 20.0  // out of a building's range it stops this far before the stretch …
 	outStep     = 40.0  // … and at least this far back from where it stands
@@ -180,6 +182,18 @@ const (
 	// first minute, when everyone is still near the base).
 	switchNear  = 500.0
 	switchUntil = 600
+)
+
+// A call for help (help.go), from helpFrom on: a person under helpAt of its health with an
+// enemy 社畜 in sight, or just fallen, on a lane brings one computer
+// teammate there for helpSecs, standing helpBack px behind the person; no
+// new call for helpRest seconds after one ends.
+const (
+	helpAt   = 0.5
+	helpFrom = 2 * 60 * 10 // Picture.Clock: the first two minutes are the lanes' own
+	helpSecs = 120
+	helpRest = 45
+	helpBack = 40.0
 )
 
 // When abilities are used (cast.go), px and shares.

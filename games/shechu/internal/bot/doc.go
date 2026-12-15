@@ -25,7 +25,8 @@
 // match is running: the map's paths are worked out once per process.
 //
 // Files: wrap.go (the wrapper), crew.go (all computer seats of a match),
-// pick.go (the Pick phase), plan.go (who takes which lane), sight.go (the
+// pick.go (the Pick phase), plan.go (who takes which lane), help.go (a
+// teammate called to a person losing a fight), sight.go (the
 // picture read once a tick), nav.go and lanes.go (getting around),
 // traits.go (what an ability row is for), play.go and fight.go (one
 // seat's decisions), cast.go (when to press an ability), config.go (every

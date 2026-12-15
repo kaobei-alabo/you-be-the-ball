@@ -2,11 +2,14 @@
 // stand-alone window hosts the match through shell.HostMatch on a loopback
 // listener on 127.0.0.1; seat 0 is you, and seats 1..N-1 are real
 // realtime.Join guests in the same process, each holding keys from a
-// devdrive Driver (scripted keys, not computer players; never in the app).
+// devdrive Driver (scripted keys; never in the app). With -bots N the last
+// N seats are instead computer players (package bot, as in the app's
+// practice mode), played on the host through the same keys.
 //
 //	go run ./games/shechu/cmd/devplay -seats 6 -drive lane -pick 業務
 //	go run ./games/shechu/cmd/devplay -self duel -drive duel -until-over -speed 8
 //	go run ./games/shechu/cmd/devplay -self wallhug -run 20s -shots /tmp/shots -shot-at pick+3s,fight+40s,result
+//	go run ./games/shechu/cmd/devplay -seats 6 -bots 5 -self fighter -until-over -speed 8
 //	go run ./games/shechu/cmd/devplay -bench -scene teamfight -seats 6 -seconds 12 -warmup 3 -detail 2
 //
 // Every scripted seat picks its 社畜 on the real pick screen (-pick names
@@ -60,6 +63,8 @@ type opts struct {
 	untilOver  bool
 	scene      string
 	dropAt     string
+	bots       int          // the last this many seats are computer players
+	strength   string       // their 電腦強度: 簡單 or 普通
 	cast       []kit.CharID // every seat's 社畜, from -pick
 	shotList   []shotAt
 }
@@ -67,6 +72,8 @@ type opts struct {
 func parse() opts {
 	var o opts
 	flag.IntVar(&o.seats, "seats", 2, "seats in the match: 2, 4 or 6")
+	flag.IntVar(&o.bots, "bots", 0, "the last this many seats are computer players (package bot, as the lobby's 電腦補位 makes them), not scripted guests: -seats 6 -bots 5 is the practice mode")
+	flag.StringVar(&o.strength, "strength", "簡單", "the computer players' 電腦強度: 簡單 or 普通")
 	flag.StringVar(&o.drive, "drive", "stand", "what the other seats hold: stand, lane, duel (seat pairs fight down a lane), mid, wave (walks with its own wave), push (blue waves 中路, red stands), centre (holds a spot at 宵夜圓環), caster (fights the nearest enemy 社畜, casting on cooldown), bully (casts to put enemies into walls), centre-caster (centre, casting on cooldown), fighter (each 社畜 as its kind plays: walks 中路 with its wave, then melee close in, ranged keep at reach, supports keep by a teammate, all casting on cooldown), jungler (clears its half's camps), kiter (opens a camp and walks out of its leash until it resets), camp-caster (holds a spot at blue's 八卦馬克杯, casting on cooldown), chaos, wallhug")
 	flag.StringVar(&o.self, "self", "keys", "what seat 0 holds: keys (the keyboard) or a driver: stand, lane, duel, mid, wave, push, centre, caster, bully, centre-caster, fighter, jungler, kiter, camp-caster, showcase, campshow, chaos, wallhug, walk, hq")
 	flag.StringVar(&o.pick, "pick", "", "the 社畜 the scripted seats pick, in seat order, by job name or number (業務,工程師); the rest take the M2 six")
@@ -121,6 +128,9 @@ func main() {
 func run(o opts) (int, error) {
 	if o.seats < 2 || o.seats > 6 || o.seats%2 != 0 {
 		return 2, errors.New("-seats must be 2, 4 or 6")
+	}
+	if err := checkBots(o); err != nil {
+		return 2, err
 	}
 	if o.as != "host" && o.as != "guest" {
 		return 2, errors.New("-as must be host or guest")
@@ -190,4 +200,20 @@ func parseTimes(o opts) ([]shotAt, error) {
 		out = append(out, s)
 	}
 	return out, nil
+}
+
+// checkBots: -bots leaves seat 0 (and seat 1 with -as guest) a person,
+// and -strength is one of 電腦強度's choices.
+func checkBots(o opts) error {
+	people := 1
+	if o.as == "guest" {
+		people = 2
+	}
+	if o.bots < 0 || o.bots > o.seats-people {
+		return fmt.Errorf("-bots must be 0 to %d with -seats %d (the shown seat is a person)", o.seats-people, o.seats)
+	}
+	if strengthOf(o.strength) < 0 {
+		return errors.New("-strength must be 簡單 or 普通")
+	}
+	return nil
 }

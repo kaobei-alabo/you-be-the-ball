@@ -41,6 +41,11 @@ type seat struct {
 	// and a way held for Think would overshoot a turn and walk back and
 	// forth across it, so there the seat decides every tick.
 	steady bool
+	// helping: it answers its team's call to come to a person (help.go);
+	// near is where on its lane that person stands, nearOK whether they do.
+	helping bool
+	near    float64
+	nearOK  bool
 	// flow: it is following a flow field to its lane's gate, and keeps to
 	// it until well on the street (flowLeave), so the field and the lane
 	// steering never hand it back and forth at the street's edge.
@@ -104,6 +109,10 @@ func (b *seat) next(c *Crew) rules.Input {
 	if b.canSwitch(s) {
 		b.takePending()
 	}
+	b.nearOK = false
+	if b.helping && b.pending < 0 {
+		b.near, b.nearOK = c.nearPerson(b)
+	}
 	sit := b.see(s, me)
 	b.goHomeOrNot(me, &sit)
 	d := b.lastDir
@@ -121,7 +130,7 @@ func (b *seat) next(c *Crew) rules.Input {
 }
 
 // goHomeOrNot decides whether the seat walks home to heal: when low
-// (unless it is finishing a foe lower still), when hurt and losing a
+// (unless it is winning the fight it is in), when hurt and losing a
 // fight, or when it has been half hurt for a while with no foe near (it
 // would only stand about at half health, unable to go into a building's
 // range); and back out once healed.
@@ -132,7 +141,7 @@ func (b *seat) goHomeOrNot(me *heroSeen, sit *situation) {
 		b.lowFor = 0
 	}
 	switch {
-	case me.share < b.str.HomeAt && !(sit.fight && sit.foeShare < me.share/2),
+	case me.share < b.str.HomeAt && !(sit.fight && sit.winning),
 		me.share < b.str.HomeAt+homeHurt && sit.danger,
 		b.lowFor > limboTicks && !sit.fight:
 		b.home = true
@@ -160,7 +169,7 @@ func (b *seat) move(s *sight, me *heroSeen, sit *situation) int {
 	l := b.lane
 	prog := b.progress(me)
 	switch {
-	case b.home:
+	case b.home, b.helping && b.pending >= 0 && !sit.fight: // called to a person's lane: by way of its base
 		return b.goHome(me)
 	case sit.danger:
 		return b.laneTo(me, l, max(gateProg, prog-backOff))

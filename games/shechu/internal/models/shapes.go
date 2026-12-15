@@ -132,12 +132,16 @@ func tubeFrame(d, prevW v3, first bool) (u, w v3) {
 // sphere is an ellipsoid round c with radii r, its vertices at the given
 // azimuths (0 = +Z, towards +X) and polar angles (0 = top, π = bottom;
 // both ends are poles). k, if not nil, scales the radius per direction:
-// how hair gets its volume without a shell over the scalp.
+// how hair gets its volume without a shell over the scalp. k is given the
+// azimuth in (-π, π], as headDir paints by, whatever range around uses
+// (mirrored and even run to 2π): a haircut's |az| must mean the same on
+// both sides, or the 社畜's right half of the face takes the side hair's
+// volume and bulges over its own hair and glasses.
 func (m *mesh) sphere(c, r v3, around, polar []float64, w weights, k func(az, pol float64) float64, p paint) {
 	at := func(az, pol float64) v3 {
 		s := 1.0
 		if k != nil {
-			s = k(az, pol)
+			s = k(math.Remainder(az, 2*math.Pi), pol)
 		}
 		d := v3{math.Sin(pol) * math.Sin(az), math.Cos(pol), math.Sin(pol) * math.Cos(az)}
 		return c.add(v3{d[0] * r[0] * s, d[1] * r[1] * s, d[2] * r[2] * s})

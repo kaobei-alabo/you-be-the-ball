@@ -1,6 +1,7 @@
 package screen
 
 import (
+	"fmt"
 	"image"
 	"os"
 	"strings"
@@ -8,6 +9,8 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 
+	"github.com/kaobei-alabo/you-be-the-ball/framework/game"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/bot"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/hud"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/rules"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/scene3d"
@@ -69,19 +72,30 @@ func New(m shell.Match, r *Resources) (*View, error) {
 	v.readEnv()
 	r.quality.NewClock() // this View's times start at 0
 	v.hud.SetSeats(seatNames(m), int(m.Me))
+	v.hud.SetPractice(practiceLine(m.Setup))
 	return v, nil
 }
 
-// seatNames is the players' names by seat, as the room shows them.
-func seatNames(m shell.Match) []string {
-	out := make([]string, len(m.Setup.Seats))
-	for _, s := range m.Setup.Seats {
-		if int(s.ID) >= 0 && int(s.ID) < len(out) {
-			out[s.ID] = s.Name
-		}
+// practiceLine is how hard the room's computer players play, as the
+// line-up and the result card say it: the room's 電腦強度, and the
+// teammates' too when they play another (a lone person's teammates play
+// 普通 even at 簡單); "" with no computer seats.
+func practiceLine(setup game.MatchSetup) string {
+	foes, mates, has := bot.Strengths(setup)
+	switch {
+	case !has:
+		return ""
+	case foes != mates:
+		return fmt.Sprintf(hud.StrPracticeMateFmt, bot.StrengthChoices[foes], bot.StrengthChoices[mates])
 	}
-	return out
+	return fmt.Sprintf(hud.StrPracticeFmt, bot.StrengthChoices[foes])
 }
+
+// seatNames is the names by seat, as the room shows them: a person's
+// nickname, a computer seat 「電腦 1」, 「電腦 2」 … (bot.Names), on the
+// pick screen, the line-up and the result card alike (over the heads the
+// 社畜's job is shown, for people and computer seats alike).
+func seatNames(m shell.Match) []string { return bot.Names(m.Setup) }
 
 // readEnv applies SHECHU_DETAIL=1|2 and SHECHU_DEBUG=walls,feet.
 func (v *View) readEnv() {

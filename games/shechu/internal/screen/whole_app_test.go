@@ -12,7 +12,6 @@ import (
 	"github.com/kaobei-alabo/you-be-the-ball/framework/session"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/rules"
-	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/view"
 	"github.com/kaobei-alabo/you-be-the-ball/shell"
 	"github.com/kaobei-alabo/you-be-the-ball/shell/party"
 	"github.com/kaobei-alabo/you-be-the-ball/shell/ui"
@@ -55,17 +54,11 @@ func appView(i int) *View {
 }
 
 func init() {
-	res := NewResources()
-	shell.Register(shell.Realtime[rules.Picture, rules.Input, rules.Event](rules.Info, rules.New(),
-		func(m shell.Match) (shell.RealtimeView[rules.Picture, rules.Input, rules.Event], error) {
-			v, err := New(m, res)
-			if err == nil {
-				appMu.Lock()
-				appViews = append(appViews, v)
-				appMu.Unlock()
-			}
-			return v, err
-		}))
+	shell.Register(newGame(NewResources(), solidChecked{rules.New()}, func(v *View) { // the app's game, computer players included
+		appMu.Lock()
+		appViews = append(appViews, v)
+		appMu.Unlock()
+	}))
 }
 
 func newPartyApp(t *testing.T, clip party.Clipboard, cast []characters.Character) *party.App {
@@ -169,7 +162,7 @@ func TestShechuInTheApp(t *testing.T) {
 	}, apps...)
 
 	chooseShechu(t, host, apps)
-	startMatch(t, host, apps)
+	startMatch(t, host, apps, 0, 2)
 	playIntoTheFight(t, apps)
 	// End it as the room's 結束對局 does, so both screens are closed (an
 	// open view left behind blanks the 2D draws of later tests).
@@ -200,24 +193,38 @@ func chooseShechu(t *testing.T, host *party.App, apps []*party.App) {
 		}
 		press(t, host, ui.Press(ui.Up))
 	}
-	until(t, 3*time.Second, "both see 社畜亂打 chosen", nil, func() bool {
-		return host.Room().State().Game == rules.Info.ID && apps[1].Room().State().Game == rules.Info.ID
+	until(t, 3*time.Second, "everyone sees 社畜亂打 chosen", nil, func() bool {
+		for _, a := range apps {
+			if a.Room().State().Game != rules.Info.ID {
+				return false
+			}
+		}
+		return true
 	}, apps...)
 }
 
-// startMatch moves down from 遊戲 past its options, 參加者 and (with no
-// computer seats for this game) the disabled 電腦補位, to 開始, and presses it.
-func startMatch(t *testing.T, host *party.App, apps []*party.App) {
+// startMatch moves down from 遊戲 past its options and 參加者 to 電腦補位,
+// sets it to bots with →, moves on to 開始 and presses it; the match must
+// have seats seats.
+func startMatch(t *testing.T, host *party.App, apps []*party.App, bots, seats int) {
 	t.Helper()
 	for range len(rules.Info.Options) + 2 {
 		press(t, host, ui.Press(ui.Down))
 	}
+	for range bots {
+		press(t, host, ui.Press(ui.Right))
+		settle(t, apps)
+	}
+	if got := host.Room().State().Bots; got != bots {
+		t.Fatalf("電腦補位 is %d, want %d", got, bots)
+	}
+	press(t, host, ui.Press(ui.Down))
 	press(t, host, ui.Press(ui.Confirm))
-	until(t, 10*time.Second, "both get the 社畜亂打 screen", nil, func() bool {
-		return host.Room().State().Match != nil && appView(1) != nil
+	until(t, 10*time.Second, "everyone gets the 社畜亂打 screen", nil, func() bool {
+		return host.Room().State().Match != nil && appView(len(apps)-1) != nil
 	}, apps...)
-	if seats := host.Room().State().Match.Setup.Seats; len(seats) != 2 {
-		t.Fatalf("the match has %d seats, want 2", len(seats))
+	if got := host.Room().State().Match.Setup.Seats; len(got) != seats {
+		t.Fatalf("the match has %d seats, want %d", len(got), seats)
 	}
 }
 
@@ -257,9 +264,7 @@ func playIntoTheFight(t *testing.T, apps []*party.App) {
 			t.Errorf("view %d has not drawn the 3D world after the 3-2-1", i)
 		}
 	}
-	if _, bad := view.GuardCount(); bad > 0 || view.DrawnCount() > 0 {
-		t.Errorf("%d pictured and %d drawn points inside a solid", bad, view.DrawnCount())
-	}
+	checkSolids(t)
 }
 
 // phaseOf is the phase of the i-th app view's newest picture.

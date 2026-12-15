@@ -17,6 +17,16 @@
 >   and what blocks movement must come from one definition of the world, and tests must hold it.
 > - **Health regeneration:** every 社畜 has a small regeneration attribute (see the section
 >   "Health regeneration"). It is part of each 社畜's base stats.
+> - **Practice mode (owner, 2026-12-16): "only one is real player, and the rest 5 players are
+>   simulated".** The framework's computer seats are on for this game (`Info.Bots`), so the
+>   lobby's 「電腦補位」 lets one person fill the room with computer players (package
+>   `internal/bot`, through `bot.Wrap`; no shared code changed). Seat counts include computer seats
+>   (2, 4 or 6, even); a lone host with 電腦補位 at 0 gets a 1v1 against one computer. A new room
+>   option 「電腦強度」 (簡單 default, 普通) sets how hard the computer seats are; when people are on
+>   one side only, their computer teammates always play 普通. Computer seats are never away, so a
+>   team with computer seats never forfeits and plays on if a person leaves. A computer player sees
+>   only the Picture and holds only a person's keys, so the hard rule holds for it unchanged. This
+>   replaces "people only" and "no computer players" below.
 > - Measured budgets: drawing must stay at or under 8 ms a frame at the 99th percentile on an
 >   M3 Pro with the worst fight on screen; a 社畜 in play about 700-950 triangles, a minion
 >   130-160, a creature about 150, the map in view about 8,000.
@@ -29,7 +39,8 @@
 > rules, displacement against walls, tick rate, state size).
 
 Game ID `shechu`, name 「社畜亂打」. Real-time, 60 TPS, host-authoritative on the existing
-real-time framework (same as dodgeball). 2, 4 or 6 people (1v1, 2v2, 3v3), no computer players.
+real-time framework (same as dodgeball). 2, 4 or 6 seats (1v1, 2v2, 3v3); seats the people do not fill can be computer players
+(the practice mode, decision above).
 Existing games (dodgeball, counter) are not modified. The host already picks the game in the lobby.
 
 ## Owner's fixed decisions
@@ -37,7 +48,7 @@ Existing games (dodgeball, counter) are not modified. The host already picks the
   match. 14 of them: the first ten, plus 法務, 行銷, 秘書 and 稽核 added by the owner (2026-12-14).
 - Minion waves and XP/levels. No gold, no items, no shop.
 - Arrows and WASD both move. Abilities/attack on keys that do not clash.
-- People only; even number of players.
+- Even number of seats (people only at first; computer seats since the practice mode, 2026-12-16).
 - Always auto-aim at the nearest target. Each ability unique. Melee and ranged; tank, hitter, support.
 - Goal: push and destroy the opponent's tower. Towers look like office buildings.
 

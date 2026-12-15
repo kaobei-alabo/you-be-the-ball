@@ -6,7 +6,8 @@ import (
 
 // plan is how a team's computer seats share the lanes. They spread over
 // the three (中路 first, the shortest, then the side streets in an order
-// chosen by the seed), keep off a lane a
+// chosen by the seed, the same for both teams so that lane opponents
+// meet), keep off a lane a
 // person of their team has been on for a few seconds when another lane is
 // empty, leave a lane whose enemy buildings have held for stallSecs for a
 // free one, and from 15:00 all go for the lane with the fewest enemy
@@ -22,16 +23,30 @@ type plan struct {
 	// lane that has not given way for stallSecs is left for a free one.
 	hp    [2][3]int
 	since [2][3]int
+	// help is each team's call for a teammate to come to a person
+	// (help.go); wasIn and lastLane are each person's last look: in play,
+	// and the lane it was last seen on (-1 none).
+	help     [2]help
+	wasIn    [maxSeats]bool
+	lastLane [maxSeats]int
+	quiet    bool // never calls for help (a test's stand-in person)
 }
 
-// init chooses each team's lane order from the crew's generator.
+// init chooses the lane order from the crew's generator. Both teams get
+// the same one: the lanes are shared streets, so with one computer seat
+// on a side street per team (a 2v2 with the person on 中路) the two meet
+// instead of each pushing an empty street.
 func (p *plan) init(c *Crew) {
+	side := int(world.LaneTop)
+	if c.rng.IntN(2) == 1 {
+		side = int(world.LaneBot)
+	}
 	for t := range p.order {
-		side := int(world.LaneTop)
-		if c.rng.IntN(2) == 1 {
-			side = int(world.LaneBot)
-		}
 		p.order[t] = [3]int{int(world.LaneMid), side, int(world.LaneTop+world.LaneBot) - side}
+		p.help[t].lane = -1
+	}
+	for i := range p.lastLane {
+		p.lastLane[i] = -1
 	}
 }
 
@@ -59,8 +74,13 @@ func (p *plan) update(c *Crew) {
 		}
 	}
 	for t := range world.Team(2) {
+		p.call(c, t)
 		p.watchLanes(c, t)
+		p.answer(c, t)
 		p.assign(c, t)
+	}
+	for i := range min(s.nHeroes, len(p.wasIn)) {
+		p.wasIn[i] = s.heroes[i].in
 	}
 }
 
@@ -107,9 +127,12 @@ func (p *plan) assign(c *Crew, t world.Team) {
 		}
 		cur := b.want()
 		l := cur
+		hl, helping := p.helper(b)
 		switch {
 		case late:
 			l = weak
+		case helping:
+			l = hl
 		case cur < 0 || taken[cur]:
 			l = p.firstFree(t, taken, c.heldBy(b, taken), cur)
 		case p.since[t][cur] >= stallSecs && b.canSwitch(&c.sight):

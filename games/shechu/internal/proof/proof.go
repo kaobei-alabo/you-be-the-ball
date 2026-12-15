@@ -38,7 +38,21 @@ type RunConfig struct {
 	// guest's link goes and when it claims its seat again; an away seat
 	// sends no input.
 	Drops func(frame int) (away, back []game.SeatID)
+	// Bots is how many of the last seats are computer seats, as the
+	// lobby's 電腦補位 makes them, and Wrap the rules that play them
+	// (bot.Wrap: proof may not import bot, whose tests import proof).
+	// Drivers is asked only for the people's seats; the host state is
+	// found behind the wrapper's match (its Unwrap), and the hard rule
+	// is checked as for any run. The strength is Options' 電腦強度.
+	Bots int
+	Wrap func(Game) Game
 }
+
+// Game is the rules as Run plays them.
+type Game = game.RealtimeGame[rules.Picture, rules.Input, rules.Event]
+
+// Match is one match as Run plays it.
+type Match = game.RealtimeMatch[rules.Picture, rules.Input, rules.Event]
 
 // Report is what a run measured.
 type Report struct {
@@ -59,16 +73,9 @@ type Report struct {
 // once the match is over.
 func Run(t testing.TB, c RunConfig) Report {
 	t.Helper()
-	setup := gametest.Setup(rules.Info.ID, seatNames(c.Seats), 0)
-	setup.Seed, setup.Options = c.Seed, c.Options
-	opts := []rules.Option{rules.StartAt(c.Start)}
-	if c.Picks != nil {
-		opts = append(opts, rules.Picks(c.Picks...))
-	}
-	r := gametest.NewRealtime[rules.Picture, rules.Input, rules.Event](t, rules.New(opts...), setup)
-	s := rules.StateOf(r.Match)
+	r, s := start(t, c)
 	ds := map[game.SeatID]devdrive.Driver{}
-	for i := range c.Seats {
+	for i := range c.Seats - c.Bots {
 		var d devdrive.Driver
 		if c.Drivers != nil {
 			d = c.Drivers(game.SeatID(i))
@@ -108,6 +115,35 @@ func Run(t testing.TB, c RunConfig) Report {
 	}
 	rep.MaxFrameBytes, rep.MeanFrameBytes = meter.max, meter.mean()
 	return rep
+}
+
+// start makes c's match through the framework helper, the rules wrapped
+// by c.Wrap when c has computer seats, and finds the host state.
+func start(t testing.TB, c RunConfig) (*gametest.Realtime[rules.Picture, rules.Input, rules.Event], *sim.State) {
+	t.Helper()
+	setup := gametest.Setup(rules.Info.ID, seatNames(c.Seats-c.Bots), c.Bots)
+	setup.Seed, setup.Options = c.Seed, c.Options
+	opts := []rules.Option{rules.StartAt(c.Start)}
+	if c.Picks != nil {
+		opts = append(opts, rules.Picks(c.Picks...))
+	}
+	var g Game = rules.New(opts...)
+	if c.Bots > 0 {
+		if c.Wrap == nil {
+			t.Fatal("proof: computer seats need RunConfig.Wrap (bot.Wrap)")
+		}
+		g = c.Wrap(g)
+	}
+	r := gametest.NewRealtime[rules.Picture, rules.Input, rules.Event](t, g, setup)
+	m := r.Match
+	if u, ok := m.(interface{ Unwrap() Match }); ok {
+		m = u.Unwrap()
+	}
+	s := rules.StateOf(m)
+	if s == nil {
+		t.Fatal("proof: no host state behind the match")
+	}
+	return r, s
 }
 
 // drop tells m which seats dropped and came back before frame (Drops),

@@ -76,8 +76,12 @@ const (
 	StrLineupTitle = "今日出勤"
 	StrVersus      = "VS"
 	StrLineupHint  = "人都到齊了，準備開工"
-	StrCountHint   = "看清楚你在地圖的哪裡"
-	StrCountKeys   = "方向鍵移動　空白鍵普攻　J K L 放技能"
+	// How hard the computer players play (SetPractice): the room's
+	// strength, and the teammates' when they play another.
+	StrPracticeFmt     = "電腦強度：%s"
+	StrPracticeMateFmt = "對手電腦：%s　隊友電腦：%s"
+	StrCountHint       = "看清楚你在地圖的哪裡"
+	StrCountKeys       = "方向鍵移動　空白鍵普攻　J K L 放技能"
 )
 
 // The ability slots, the status row and the kit card (M3).

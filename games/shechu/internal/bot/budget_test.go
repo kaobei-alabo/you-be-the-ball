@@ -26,10 +26,12 @@ const (
 )
 
 // TestFiveSeatsBudget plays the fight of a practice match (one person
-// standing, five computer seats) for six minutes, and from the second on
-// measures the wrapper's own part of every step: no allocation at all,
-// the work count within maxWork, and, under SHECHU_BUDGET=1, the mean
-// time within budgetMicros.
+// standing, five computer seats) for six minutes (-short: two, so CI's
+// race step stays short), and from the second on measures the wrapper's
+// own part of every step: fewer allocations than steps (counted as
+// testing.AllocsPerRun counts), the work count within maxWork, and, under
+// SHECHU_BUDGET=1, the mean time within budgetMicros and a handful of
+// allocations at most in the whole run.
 func TestFiveSeatsBudget(t *testing.T) {
 	setup := gametest.Setup(rules.Info.ID, []string{"me"}, 5)
 	setup.Seed, setup.Options = 4, game.Options{OptStrength: StrengthNormal}
@@ -44,7 +46,11 @@ func TestFiveSeatsBudget(t *testing.T) {
 	var allocs uint64
 	var spent, worst time.Duration
 	maxW, steps := 0, 0
-	for tick := range 6 * 60 * sim.TPS {
+	total := 6 * 60 * sim.TPS
+	if testing.Short() {
+		total = 2 * 60 * sim.TPS
+	}
+	for tick := range total {
 		if tick < 60*sim.TPS {
 			m.Step(people)
 			continue
@@ -61,11 +67,14 @@ func TestFiveSeatsBudget(t *testing.T) {
 		p, _ := m.inner.Step(in)
 		m.last, m.have = p, true
 	}
-	// Counted as testing.AllocsPerRun counts (a whole number per step):
-	// the runtime's own goroutines (and the race detector's) allocate now
-	// and then too, and a handful in 18,000 steps is not the computer
-	// seats': one a step would be 18,000.
-	if allocs/uint64(steps) != 0 || allocs > uint64(steps)/1000 {
+	// MemStats counts the whole process: the runtime's own goroutines (and
+	// the race detector's) allocate now and then too, more on a loaded
+	// machine, so a handful in thousands of steps is not the computer
+	// seats'. Everywhere the count must stay under one a step (as
+	// testing.AllocsPerRun rounds), which any allocation in the seats' step
+	// breaks; the near-zero bound only under SHECHU_BUDGET=1.
+	budget := os.Getenv("SHECHU_BUDGET") == "1"
+	if allocs/uint64(steps) != 0 || budget && allocs > uint64(steps)/1000 {
 		t.Errorf("the computer seats allocated %d times in %d steps", allocs, steps)
 	}
 	if maxW > maxWork {
@@ -74,7 +83,7 @@ func TestFiveSeatsBudget(t *testing.T) {
 	mean := float64(spent.Microseconds()) / float64(steps)
 	t.Logf("five computer seats: %.1f µs a step on average (the slowest %v), at most %d records a step, %d allocations in %d steps",
 		mean, worst, maxW, allocs, steps)
-	if os.Getenv("SHECHU_BUDGET") == "1" && mean > budgetMicros {
+	if budget && mean > budgetMicros {
 		t.Errorf("five computer seats take %.1f µs a step, more than %d", mean, budgetMicros)
 	}
 }

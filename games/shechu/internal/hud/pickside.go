@@ -131,33 +131,54 @@ func (h *HUD) lineupScreen(l *ebiten.Image, p *view.PickModel) {
 	for t := world.TeamBlue; t <= world.TeamRed; t++ {
 		h.lineup(l, p, t, me)
 	}
-	h.text(l, StrLineupHint, ui.ScreenW/2, ui.ScreenH-20, ui.ScreenW-32, ui.Style{Color: ui.ColDim, Align: ui.AlignCenter})
+	hint := StrLineupHint
+	if h.practice != "" {
+		hint += "　" + h.practice
+	}
+	h.text(l, hint, ui.ScreenW/2, ui.ScreenH-20, ui.ScreenW-32, ui.Style{Color: ui.ColDim, Align: ui.AlignCenter})
 }
 
 // lineupFaces stands in for the studio's line-up: each locked 社畜's face
-// at twice its size, blue's left of the middle and red's right, each team
+// (lineupFaceRects), blue's left of the middle and red's right, each team
 // in seat order from left to right as the panels under it list them (and
 // as the studio stands them).
 func (h *HUD) lineupFaces(l *ebiten.Image, p *view.PickModel) {
+	rects := lineupFaceRects(p.Seats)
+	for i, seat := range p.Seats {
+		if !rects[i].Empty() {
+			h.face(l, kit.CharID(seat.Char), rects[i], colTeam[seat.Team], false)
+		}
+	}
+}
+
+// lineupFaceRects is where each locked seat's face goes on the line-up
+// stage (empty for the others): twice the face size, or smaller when a
+// team of three would not fit its half of the stage, so the outermost
+// faces never run off the panel.
+func lineupFaceRects(seats []view.PickSeat) []image.Rectangle {
+	const mid, gap = 30, 12 // px from the middle (VS) to the first face; between faces
 	var at, n [2]int
-	for _, seat := range p.Seats {
+	for _, seat := range seats {
 		if seat.Team <= world.TeamRed && seat.Char >= 0 {
 			n[seat.Team]++
 		}
 	}
-	s := 2 * faceSz
+	most := max(n[0], n[1], 1)
+	s := min(2*faceSz, (lineupStageR.Dx()/2-mid-gap)/most-gap, lineupStageR.Dy())
 	cy := lineupStageR.Min.Y + (lineupStageR.Dy()-s)/2
-	mid := lineupStageR.Min.X + lineupStageR.Dx()/2
-	for _, seat := range p.Seats {
+	cx := lineupStageR.Min.X + lineupStageR.Dx()/2
+	out := make([]image.Rectangle, len(seats))
+	for j, seat := range seats {
 		if seat.Team > world.TeamRed || seat.Char < 0 {
 			continue
 		}
 		i := at[seat.Team]
 		at[seat.Team]++
-		x := mid + 30 + i*(s+12)
+		x := cx + mid + i*(s+gap)
 		if seat.Team == world.TeamBlue {
-			x = mid - 30 - s - (n[seat.Team]-1-i)*(s+12)
+			x = cx - mid - s - (n[seat.Team]-1-i)*(s+gap)
 		}
-		h.face(l, kit.CharID(seat.Char), image.Rect(x, cy, x+s, cy+s), colTeam[seat.Team], false)
+		out[j] = image.Rect(x, cy, x+s, cy+s)
 	}
+	return out
 }

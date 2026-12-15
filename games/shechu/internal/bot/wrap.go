@@ -6,6 +6,7 @@ import (
 
 	"github.com/kaobei-alabo/you-be-the-ball/framework/game"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/rules"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
 )
 
 // Rules is the game's rules as the framework runs them.
@@ -172,4 +173,28 @@ func Names(setup game.MatchSetup) []string {
 		}
 	}
 	return out
+}
+
+// Strengths is how hard setup's computer seats play, for the screens to
+// say: foes is the room's 電腦強度 (an OptStrength index), mates the one
+// the computer seats beside the people play at (the preset's Mates when
+// only one side has people, else foes too); has is whether there are
+// computer seats at all.
+func Strengths(setup game.MatchSetup) (foes, mates int, has bool) {
+	foes = setup.Options[OptStrength]
+	if foes < 0 || foes >= len(strengths) {
+		foes = StrengthEasy
+	}
+	mates = foes
+	for _, s := range setup.Seats {
+		has = has || s.Bot
+	}
+	c := Crew{teams: rules.TeamsOf(setup), human: make([]bool, len(setup.Seats))}
+	for i, s := range setup.Seats {
+		c.human[i] = !s.Bot
+	}
+	if c.peopleSide() <= world.TeamRed {
+		mates = strengths[foes].Mates
+	}
+	return foes, mates, has
 }

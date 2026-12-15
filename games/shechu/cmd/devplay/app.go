@@ -92,10 +92,10 @@ func newApp(o opts, shotAt []shotAt) (*app, error) {
 	case "campfight":
 		g.fill = campfightFiller()
 	}
-	a := &app{o: o, tps: rules.New().TPS(), setup: setupFor(o.seats, o.seed), ghosts: g, cardClock: showClock{first: -1},
+	a := &app{o: o, tps: rules.New().TPS(), setup: withStrength(setupFor(o.seats, o.bots, o.seed), o.strength), ghosts: g, cardClock: showClock{first: -1},
 		links: &links{ln: ln, lag: o.lag, jitter: o.jitter, seed: o.seed}, shotAt: shotAt, joinCh: make(chan *driven, 8)}
 	screen.Debug.Walls, screen.Debug.Feet = o.walls, o.feet
-	if a.drop, err = parseDrop(o.dropAt, o.seats); err != nil {
+	if a.drop, err = parseDrop(o.dropAt, o.seats-o.bots); err != nil {
 		_ = ln.Close()
 		return nil, err
 	}
@@ -135,8 +135,7 @@ func (a *app) start() error {
 			return err
 		}
 	} else {
-		g := checked{Game: rules.New(rulesOpts(a.o)...), g: a.ghosts}
-		if a.host, err = realtime.NewHost(a.links.Listen(), g, a.setup, wireOpts()); err != nil {
+		if a.host, err = realtime.NewHost(a.links.Listen(), hostRules(a.o, a.ghosts), a.setup, wireOpts()); err != nil {
 			return err
 		}
 		if a.hostDrv, err = a.driver(a.o.drive, 0); err != nil {
@@ -149,8 +148,8 @@ func (a *app) start() error {
 		}()
 	}
 	for _, s := range a.setup.Seats {
-		if s.ID == 0 || s.ID == a.shownSeat() {
-			continue
+		if s.ID == 0 || s.ID == a.shownSeat() || s.Bot {
+			continue // the host's, the window's, or the computer's (bot.Wrap plays it on the host)
 		}
 		d, err := a.driver(a.o.drive, s.ID)
 		if err != nil {

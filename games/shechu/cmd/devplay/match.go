@@ -2,9 +2,11 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"sync"
 
 	"github.com/kaobei-alabo/you-be-the-ball/framework/game"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/bot"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/devdrive"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/rules"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/screen"
@@ -122,22 +124,45 @@ func (g *ghosts) found() (error, int) {
 	return g.first, g.ticks
 }
 
-// setupFor is a match of n seats, everyone a person (the rules refuse
-// computer seats); seat i's peer is "seat<i>".
-func setupFor(n int, seed uint64) game.MatchSetup {
+// setupFor is a match of n seats whose last bots are computer seats (no
+// peer, Bot set, as the room makes them); person i's peer is "seat<i>".
+func setupFor(n, bots int, seed uint64) game.MatchSetup {
 	s := game.MatchSetup{Game: rules.Info.ID, Seed: seed}
 	for i := range n {
-		s.Seats = append(s.Seats, game.Seat{ID: game.SeatID(i), Peer: fmt.Sprintf("seat%d", i), Name: fmt.Sprintf("座位%d", i+1)})
+		seat := game.Seat{ID: game.SeatID(i), Peer: fmt.Sprintf("seat%d", i), Name: fmt.Sprintf("座位%d", i+1)}
+		if i >= n-bots {
+			seat.Peer, seat.Name, seat.Bot = "", "", true
+		}
+		s.Seats = append(s.Seats, seat)
 	}
 	return s
+}
+
+// withStrength is s with the room option 電腦強度 set to -strength, as
+// the lobby would set it, so the screens say the strength the computer
+// players play at (they get it from bot.WithStrength in hostRules too).
+func withStrength(s game.MatchSetup, name string) game.MatchSetup {
+	s.Options = game.Options{bot.OptStrength: max(0, strengthOf(name))}
+	return s
+}
+
+// strengthOf is -strength as bot's strength index, or -1.
+func strengthOf(name string) int {
+	return slices.Index(bot.StrengthChoices, name)
+}
+
+// hostRules are the rules the host runs: the ghost check right round the
+// rules' own match (so it sees the host state), and the computer players
+// outside it, as the app's screen wraps them.
+func hostRules(o opts, g *ghosts) bot.Rules {
+	return bot.Wrap(checked{Game: rules.New(rulesOpts(o)...), g: g}, bot.WithStrength(max(0, strengthOf(o.strength))))
 }
 
 // gameFor is the registered game with the ghost check, whose screens are
 // recorded in views so the window can measure and shoot them.
 func gameFor(o opts, g *ghosts, views *[]*screen.View) shell.Game {
-	ropts := rulesOpts(o)
 	res := screen.NewResources()
-	return shell.Realtime[rules.Picture, rules.Input, rules.Event](rules.Info, checked{Game: rules.New(ropts...), g: g},
+	return shell.Realtime[rules.Picture, rules.Input, rules.Event](rules.Info, hostRules(o, g),
 		func(m shell.Match) (shell.RealtimeView[rules.Picture, rules.Input, rules.Event], error) {
 			v, err := screen.New(m, res)
 			if err != nil {

@@ -16,6 +16,7 @@ type situation struct {
 	foePow, allyPow float64
 	fight, chase    bool // a foe near enough to fight; and to go after
 	danger          bool // losing the fight
+	winning         bool // its side is at least as strong and its foe is no healthier than it
 	exposed         int  // the enemy building that would shoot the seat where it stands, -1 none
 	low             int  // the ally (or itself) with the least health share, -1 none
 	lowD, lowShare  float64
@@ -42,7 +43,7 @@ func (b *seat) see(s *sight, me *heroSeen) situation {
 		d := world.DistPx(me.at, h.at)
 		pow := h.share * (1 + lvlWeight*float64(h.lvl))
 		if h.team != b.team {
-			if d < sit.foeD {
+			if b.better(&sit, d, h.share) {
 				sit.foe, sit.foeD, sit.foeShare, sit.foeAt = j, d, h.share, h.at
 			}
 			if d <= sightR {
@@ -69,12 +70,36 @@ func (b *seat) see(s *sight, me *heroSeen) situation {
 	return sit
 }
 
+// better is whether an enemy 社畜 d px away with share of its health is
+// a better foe than the one sit has: the nearest, except that among those
+// in the seat's striking distance the weakest is gone after, so teammates
+// close on the same wounded foe instead of each on whoever is nearest.
+func (b *seat) better(sit *situation, d, share float64) bool {
+	if sit.foe < 0 {
+		return true
+	}
+	strike := b.reach + b.str.Engage
+	switch in, cur := d <= strike, sit.foeD <= strike; {
+	case in && cur:
+		return share < sit.foeShare || share == sit.foeShare && d < sit.foeD
+	case in != cur:
+		return in
+	}
+	return d < sit.foeD
+}
+
 // judge decides from the counts whether the seat fights, chases, backs
-// off or is exposed.
+// off or is exposed. A seat that is winning (its side at least as strong
+// and its foe no healthier than it) does not back off for being low: if
+// both sides of an even fight walked away at a third of their health,
+// nobody would ever fall. It backs off when low only in a fight it is not
+// winning, and early when the fight is plainly lost.
 func (b *seat) judge(s *sight, me *heroSeen, sit *situation) {
 	str := &b.str
-	sit.danger = sit.foesNear > 0 && (me.share < str.RetreatAt ||
-		sit.foePow > sit.allyPow*dangerMul && me.share < str.RetreatAt+losingPad)
+	lost := sit.foePow > sit.allyPow*dangerMul
+	sit.winning = sit.foe >= 0 && sit.foeD <= sightR && sit.foePow <= sit.allyPow && sit.foeShare <= me.share
+	sit.danger = sit.foesNear > 0 && (me.share < str.RetreatAt && !sit.winning ||
+		lost && me.share < str.RetreatAt+losingPad)
 	sit.exposed, sit.towerAt = b.exposedAt(s, me.at, me.share)
 	sit.siege = b.siegeOf(s, me, sit)
 	if sit.foe < 0 {
@@ -83,12 +108,16 @@ func (b *seat) judge(s *sight, me *heroSeen, sit *situation) {
 	foe := &s.heroes[sit.foe]
 	sit.foeSafe = !b.underFoeTower(s, foe.at)
 	sit.fight = sit.foeD <= b.reach+str.Engage
-	if !sit.fight || !sit.foeSafe || sit.danger || me.share < str.RetreatAt+chasePad {
+	if !sit.fight || !sit.foeSafe || sit.danger || me.share < str.RetreatAt+chasePad && !sit.winning {
 		return
+	}
+	leash := str.Leash
+	if sit.foeShare < finishShare {
+		leash *= finishLeash // a foe this low is worth following further
 	}
 	d, dist := lineDist(&world.Get().Lanes[b.lane], foe.at)
 	away := progOf(b.team, b.lane, d) - sit.anchor
-	sit.chase = away < str.Leash && away > -2*str.Leash && dist < laneBand
+	sit.chase = away < leash && away > -2*leash && dist < laneBand
 }
 
 // underFoeTower is whether p is inside the range of an enemy building
@@ -160,6 +189,9 @@ func (b *seat) anchor(s *sight, me *heroSeen) float64 {
 		a = wait
 	default:
 		a = b.meetWave(s, me, wait)
+	}
+	if b.nearOK {
+		a = b.near // come to help a person: by them, not with the wave
 	}
 	a = b.defend(s, a)
 	a = b.safeLimit(s, a, b.progress(me), me.share)

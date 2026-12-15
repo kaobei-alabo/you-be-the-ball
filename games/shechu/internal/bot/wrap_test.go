@@ -254,15 +254,12 @@ func TestStrengthFromTheRoom(t *testing.T) {
 
 // TestTheOptionKeyAgrees: the rules' room option under OptStrength has
 // the label and choices here, so the wrapper reads what the room set; and
-// once the rules take computer seats (Info.Bots) the option must be there,
-// or Info.Resolve would drop the key and every match would play 簡單.
+// the rules take computer seats (Info.Bots) with the option there, or
+// Info.Resolve would drop the key and every match would play 簡單.
 func TestTheOptionKeyAgrees(t *testing.T) {
 	o, ok := rules.Info.Option(OptStrength)
-	switch {
-	case !ok && rules.Info.Bots:
-		t.Fatalf("rules.Info takes computer seats but has no option %q", OptStrength)
-	case !ok:
-		t.Skipf("rules.Info has no option %q yet (the wiring is not done)", OptStrength)
+	if !ok || !rules.Info.Bots {
+		t.Fatalf("rules.Info: computer seats %v, option %q present %v; want both", rules.Info.Bots, OptStrength, ok)
 	}
 	if o.Label != StrengthLabel || !slices.Equal(o.Choices, StrengthChoices) || o.Default != StrengthEasy {
 		t.Errorf("the rules' %q is %q %v (default %d), the wrapper reads %q %v (default %d)",
@@ -312,5 +309,30 @@ func TestAPeerNameCannotClash(t *testing.T) {
 	}
 	if in.Seats[1].Peer == "computer-1" || in.Seats[1].Bot || !setup.Seats[1].Bot {
 		t.Errorf("seats %+v (the setup's %+v)", in.Seats, setup.Seats)
+	}
+}
+
+// TestStrengthsForTheScreens: the strengths the screens show, from the
+// room's option and who sits where.
+func TestStrengthsForTheScreens(t *testing.T) {
+	cases := []struct {
+		name              string
+		people, bots, opt int
+		foes, mates       int
+		has               bool
+	}{
+		{"practice at 簡單: teammates 普通", 1, 5, StrengthEasy, StrengthEasy, StrengthNormal, true},
+		{"practice at 普通", 1, 5, StrengthNormal, StrengthNormal, StrengthNormal, true},
+		{"people on both sides at 簡單", 2, 4, StrengthEasy, StrengthEasy, StrengthEasy, true},
+		{"no computer seats", 2, 0, StrengthEasy, StrengthEasy, StrengthEasy, false},
+	}
+	for _, k := range cases {
+		names := []string{"a", "b", "c"}[:k.people]
+		s := gametest.Setup(rules.Info.ID, names, k.bots)
+		s.Options = game.Options{OptStrength: k.opt}
+		foes, mates, has := Strengths(s)
+		if foes != k.foes || mates != k.mates || has != k.has {
+			t.Errorf("%s: %d %d %v, want %d %d %v", k.name, foes, mates, has, k.foes, k.mates, k.has)
+		}
 	}
 }

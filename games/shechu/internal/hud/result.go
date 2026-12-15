@@ -69,6 +69,9 @@ func (h *HUD) card(l *ebiten.Image, c *view.ResultCard, footer string) {
 	for t := world.TeamBlue; t <= world.TeamRed; t++ {
 		y = h.cardTeam(l, c, t, y)
 	}
+	if h.practice != "" {
+		h.text(l, h.practice, cx, float64(b.Max.Y-42), w, ui.Style{Color: ui.ColDim, Align: ui.AlignCenter})
+	}
 	h.text(l, footer, cx, float64(b.Max.Y-24), w, ui.Style{Color: ui.ColDim, Align: ui.AlignCenter})
 	h.mvpPanel(l, c)
 }
