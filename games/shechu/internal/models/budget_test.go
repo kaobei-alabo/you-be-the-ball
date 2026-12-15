@@ -2,6 +2,7 @@ package models
 
 import (
 	"bytes"
+	"os"
 	"testing"
 	"time"
 
@@ -174,7 +175,9 @@ func TestNeeded(t *testing.T) {
 // TestBuildIsQuick: building a 6-seat match's whole cast is a small part
 // of the load budget (1.5 s on 2 workers, 3 s on one, 6.6). The full 14
 // is measured too, as the worst a match can need, and the 14 close-ups the
-// studio may build.
+// studio may build. The times are budgets (8.5): asserted only with
+// SHECHU_BUDGET=1 and never under -race; what does not depend on the
+// machine, the bytes the cast hands the upload, is asserted everywhere.
 func TestBuildIsQuick(t *testing.T) {
 	all := make([]kit.CharID, kit.NChars)
 	for i := range all {
@@ -184,14 +187,16 @@ func TestBuildIsQuick(t *testing.T) {
 	for _, c := range all {
 		close = append(close, Spec{Kind: world.KindHero, Char: c, LOD: LODClose, Team: world.TeamNeutral})
 	}
+	budget := os.Getenv("SHECHU_BUDGET") == "1" && !raceOn
 	for _, tc := range []struct {
 		name   string
 		specs  []Spec
 		budget time.Duration
+		maxKB  int
 	}{
-		{"6 seats", Needed(all[:6]), 150 * time.Millisecond},
-		{"all 14", Needed(all), 300 * time.Millisecond},
-		{"14 close-ups", close, 300 * time.Millisecond},
+		{"6 seats", Needed(all[:6]), 150 * time.Millisecond, 2048},
+		{"all 14", Needed(all), 300 * time.Millisecond, 4096},
+		{"14 close-ups", close, 300 * time.Millisecond, 3072},
 	} {
 		start := time.Now()
 		bytesOut := 0
@@ -204,7 +209,10 @@ func TestBuildIsQuick(t *testing.T) {
 		}
 		took := time.Since(start)
 		t.Logf("%s: %d models, %d KB, %v (race %v)", tc.name, len(tc.specs), bytesOut/1024, took, raceOn)
-		if !raceOn && !testing.Short() && took > tc.budget {
+		if bytesOut > tc.maxKB*1024 {
+			t.Errorf("%s: %d KB of models, at most %d KB", tc.name, bytesOut/1024, tc.maxKB)
+		}
+		if budget && took > tc.budget {
 			t.Errorf("%s took %v, budget %v", tc.name, took, tc.budget)
 		}
 	}

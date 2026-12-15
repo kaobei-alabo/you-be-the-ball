@@ -83,3 +83,27 @@ func TestMeleeSoak(t *testing.T) {
 		}
 	}
 }
+
+// TestAllFourteenSoak: every 社畜 of the 14 (CastOf rotates the cast with
+// the seed) in 1v1, 2v2 and 3v3 with Bully, Caster, WallHug and Chaos
+// drivers, through the framework, gathered into a fight every 20 s: the
+// hard rule on the host and on every picture as a guest draws it, frames
+// within 1.7 KB and the events a frame within rules.MaxFrameEvents. 30 s a
+// run under -short (seeds 0..2), 6 minutes otherwise (seeds 0..6).
+func TestAllFourteenSoak(t *testing.T) {
+	ticks, seeds := 6*60*sim.TPS, uint64(7)
+	if testing.Short() {
+		ticks, seeds = 30*sim.TPS, 3
+	}
+	for _, seats := range []int{2, 4, 6} {
+		for seed := range seeds {
+			rep := Run(t, RunConfig{Seats: seats, Picks: CastOf(seed, seats), Seed: seed, Ticks: ticks + 400,
+				Drivers: bullies(seed + 7*uint64(seats)), Scene: gatherings(seed)})
+			t.Logf("%d seats, seed %d %v: %d casts, %d forced, frames mean %d B, max %d B, up to %d events", seats, seed,
+				CastOf(seed, seats), rep.Casts, rep.Forced, rep.MeanFrameBytes, rep.MaxFrameBytes, rep.MaxEvents)
+			if rep.MaxFrameBytes > 1700 || rep.Casts == 0 || rep.MaxEvents > rules.MaxFrameEvents {
+				t.Errorf("a frame of %d B with %d events; %d casts", rep.MaxFrameBytes, rep.MaxEvents, rep.Casts)
+			}
+		}
+	}
+}

@@ -28,8 +28,14 @@ func (s *State) abilityTarget(h *Hero, a *kit.Ability) UnitID {
 	case kit.AimAllyHeal:
 		return s.allyTarget(h, a.Range, func(o *Hero) bool { return o.HP < o.MaxHP })
 	case kit.AimAllyCleanse:
-		if id := s.allyTarget(h, a.Range, func(o *Hero) bool { return needsCleanse(&o.St) }); id != 0 {
+		// A held teammate first, then herself if she is held, then the
+		// nearest teammate (design.md 秘書 1 puts herself last; a held
+		// secretary is not passed over for a teammate who is not).
+		if id := s.allyTarget(h, a.Range, func(o *Hero) bool { return o != h && needsCleanse(&o.St) }); id != 0 {
 			return id
+		}
+		if needsCleanse(&h.St) {
+			return h.ID
 		}
 		return s.allyTarget(h, a.Range, func(o *Hero) bool { return o != h })
 	case kit.AimFlagged:
@@ -41,10 +47,13 @@ func (s *State) abilityTarget(h *Hero, a *kit.Ability) UnitID {
 }
 
 // needsCleanse is whether a 社畜 is under something 老闆的咖啡 frees it of.
-func needsCleanse(ss *Statuses) bool { return ss.controlled() || ss.has(SKSlow) }
+func needsCleanse(ss *Statuses) bool {
+	return ss.controlled() || ss.has(SKSlow) || ss.has(SKBurnout)
+}
 
-// foeTarget is the nearest enemy for an enemy-aimed ability: a 社畜 first;
-// a minion only if the row may fall back. Line and Movable filter both.
+// foeTarget is the nearest enemy for an enemy-aimed ability: a 社畜 (or
+// the decoy, which counts as one) first; a minion only if the row may
+// fall back. Line and Movable filter both.
 func (s *State) foeTarget(h *Hero, a *kit.Ability) UnitID {
 	at := h.Body.Pos()
 	ok := func(c *Core) bool {
@@ -63,6 +72,9 @@ func (s *State) foeTarget(h *Hero, a *kit.Ability) UnitID {
 		if d := world.DistPx(at, o.Body.Pos()); d <= a.Range && ok(&o.Core) {
 			p.offer(cand{id: o.ID, d: d, hp: share(o.HP, o.MaxHP), index: uint32(i)})
 		}
+	}
+	if d := &s.Decoy[foe]; d.Body.Live() && d.HP > 0 && ok(&d.Core) {
+		s.offerDecoy(&p, foe, at, a.Range) // it counts as an enemy 社畜, for "enemy 社畜" rows too
 	}
 	if p.ok || a.Aim == kit.AimEnemyHero {
 		return p.id()

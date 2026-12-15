@@ -50,6 +50,7 @@ const (
 	walkLength   = 0.8 // s, one full stride (two steps)
 	attackLength = 0.5 // s, a normal attack, wind-up to recovery
 	dieLength    = 0.9 // s, down and staying down
+	castLength   = 0.6 // s, an ability's gesture (a 社畜's only)
 	minionWalk   = 0.6 // s, a minion's stride is quicker
 	minionAttack = 0.5
 )
@@ -87,6 +88,9 @@ const (
 	lanyardY  = 1.25 // the company lanyard on the collar, above this
 	beltY     = 0.85 // trousers below this
 	shortsHem = 0.62
+	skirtHem  = 0.56 // a skirt's hem; a coat's tails reach lower
+	hatHair   = 0.10 // rad of hair below a hat's edge, at least
+	hairWrap  = 2.4  // how much long hair down the back curves forward at its sides, 1/unit
 	// glassesOff and badgeProud keep thin parts off the surfaces under
 	// them by more than Tetra3D's sorting can confuse (about 1 cm).
 	glassesOff = 0.018

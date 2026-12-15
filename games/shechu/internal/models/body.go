@@ -256,16 +256,21 @@ func (b *body) shoe(x float64, lo int) {
 
 // skirt is a short cone from the waist; its hem is weighted a little to
 // each leg so a walking stride does not poke through it.
-func (b *body) skirt() {
+func (b *body) skirt() { b.flare(skirtHem, b.p.c(b.l.pants)) }
+
+// flare is a cone from the waist down to hem (raw height) in slot col: a
+// skirt, or the tails of a coat over trousers. The lower it reaches, the
+// more of it is weighted to the legs, so a stride carries the hem along.
+func (b *body) flare(hem float64, col slot) {
 	start := len(b.m.v)
 	bd := b.l.build
 	rs := []ring{
 		{c: v3{0, 0.90, 0.004}, rx: bd.waist + 0.016, rz: 0.118, w: one(hHips)},
-		{c: v3{0, 0.56, 0.008}, rx: bd.hip + 0.060, rz: 0.150, w: one(hHips)},
+		{c: v3{0, hem, 0.008}, rx: bd.hip + 0.060, rz: 0.150, w: one(hHips)},
 	}
-	b.m.tube(rs, b.d.skirt, -1, -1, false, solid(b.p.c(b.l.pants)))
+	b.m.tube(rs, b.d.skirt, -1, -1, false, solid(col))
 	b.m.mapVerts(start, func(v *vert) {
-		t := smooth(0.80, 0.56, v.p[1])
+		t := smooth(0.80, hem, v.p[1])
 		leg := hUpperLegL
 		if v.p[0] < 0 {
 			leg = hUpperLegR

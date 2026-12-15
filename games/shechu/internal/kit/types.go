@@ -91,6 +91,7 @@ type Passive struct {
 	Every   int    // every Nth hit; 0 for every hit
 	Row     bool   // count Every over hits in a row on the same target, not all hits
 	If      Cond   // when the target qualifies
+	Or      Cond   // … or this second condition holds (CondAlways: none); the rider still counts once
 	InZone  CharID // with If == CondInZone: a zone of this 社畜 …
 	ZoneAb  int8   // … and this ability slot (法務/3)
 	Effects []Effect

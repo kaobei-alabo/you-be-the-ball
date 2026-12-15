@@ -10,8 +10,9 @@ import (
 
 // look is one 社畜 as data: colours, shape, haircut, face, how the torso
 // is painted, the props and how the prop is held and swung. The six
-// lifted 社畜 are in heroes_a.go and heroes_b.go, the other eight in
-// heroes_c.go.
+// lifted 社畜 are in heroes_a.go and heroes_b.go, the other eight (M4) in
+// heroes_c.go and heroes_d.go, with the hair, hats and worn things they
+// share in hair.go.
 type look struct {
 	skin, hair, top, pants, shoes rgb
 	cuff                          rgb // shirt cuff at the wrist; zero: none
@@ -56,9 +57,14 @@ var looks = sync.OnceValue(func() [kit.NChars]*look {
 	l[kit.CharService] = lookService()
 	l[kit.CharAccount] = lookAccountant()
 	l[kit.CharIntern] = lookIntern()
-	for c, p := range placeholders() {
-		l[c] = p
-	}
+	l[kit.CharGeneral] = lookGeneral()
+	l[kit.CharAuditor] = lookAuditor()
+	l[kit.CharDesigner] = lookDesigner()
+	l[kit.CharHR] = lookHR()
+	l[kit.CharPM] = lookPM()
+	l[kit.CharLegal] = lookLegal()
+	l[kit.CharMarketing] = lookMarketing()
+	l[kit.CharSecretary] = lookSecretary()
 	return l
 })
 

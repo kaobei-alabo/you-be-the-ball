@@ -162,7 +162,7 @@ func rigFor(s Spec) (*rigged, error) {
 	case world.KindDispatch, world.KindTemp:
 		return buildMinion(s.Kind), nil
 	case world.KindDecoy:
-		return buildFigure(s.Kind), nil
+		return buildDecoy(), nil
 	}
 	return buildCreature(s.Kind), nil
 }

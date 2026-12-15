@@ -48,24 +48,43 @@ func TestFxPoseIsApply(t *testing.T) {
 	}
 }
 
-// TestThrownStaysUp: a pan or seal the sim throws, tumbling any way, keeps
-// every point above the flying height (the effect-mesh rule).
+// TestThrownStaysUp: every shot the sim throws as a piece (a pan or seal
+// tumbling any way, 觸及率's post at its largest, each ranged attack),
+// down at the lowest a shot is drawn, keeps every point above the flying
+// height (the effect-mesh rule).
 func TestThrownStaysUp(t *testing.T) {
-	for _, id := range []view.MeshID{view.MeshPan, view.MeshSeal} {
-		far := 0.0
-		for _, v := range view.Meshes()[id].Pos {
-			far = max(far, math.Sqrt(float64(v.X*v.X+v.Y*v.Y+v.Z*v.Z)))
+	kinds := []struct {
+		kind uint8
+		char int8
+	}{{view.ShotFromPan, -1}, {view.ShotFromAbility, int8(kit.CharAuditor)}, {view.ShotFromAbility, int8(kit.CharMarketing)}}
+	for c := range int8(kit.NChars) {
+		kinds = append(kinds, struct {
+			kind uint8
+			char int8
+		}{view.ShotFromHero, c})
+	}
+	for _, k := range kinds {
+		id := view.ShotMesh(k.kind, k.char)
+		if id == view.MeshNone {
+			continue
 		}
-		if low := thrownMinH - far*thrownScale; low < view.FxFlyMinH {
-			t.Errorf("mesh %d tumbling reaches down to %.2f units", id, low)
+		for _, st := range []float32{0, 0.2, 0.4, 0.7, 1.5} {
+			s := view.Shot{Kind: k.kind, Char: k.char, X: 1000, Y: 700, H: 0, TX: 1100, TY: 640, T: st}
+			q := thrownPose(&s, id)
+			for _, v := range view.Meshes()[id].Pos {
+				far := float32(math.Sqrt(float64(v.X*v.X + v.Y*v.Y + v.Z*v.Z)))
+				if low := float32(q.H) - far*max(q.SX, q.SY, q.SZ); low < view.FxFlyMinH {
+					t.Fatalf("shot %d of 社畜 %d as mesh %d reaches down to %.2f units", k.kind, k.char, id, low)
+				}
+			}
 		}
 	}
 }
 
-// busyFx is one frame holding every melee ability's look at once.
+// busyFx is one frame holding every ability's look at once.
 func busyFx() *view.Frame {
 	f := view.SampleCast(kit.CharManager, 0, view.CastGo, 0.3)
-	for _, c := range []kit.CharID{kit.CharManager, kit.CharService, kit.CharSales, kit.CharGeneral, kit.CharIntern, kit.CharAuditor} {
+	for c := range kit.CharID(kit.NChars) {
 		for slot := range 3 {
 			stages, at := view.SampleStages(c, slot)
 			for i, st := range stages {
@@ -78,8 +97,8 @@ func busyFx() *view.Frame {
 	return f
 }
 
-// TestFxDrawsFew: every melee ability's look on screen at once adds at
-// most two Tetra3D draws (the flying batch and the ground batch) at
+// TestFxDrawsFew: every ability's look on screen at once adds at most two
+// Tetra3D draws (the flying batch and the ground batch) at
 // 1536x672, each about three render passes whatever it holds.
 func TestFxDrawsFew(t *testing.T) {
 	r := testRenderer(t)
@@ -99,16 +118,16 @@ func TestFxDrawsFew(t *testing.T) {
 	}
 }
 
-// TestEveryFxDraws draws each stage of each melee ability at its sample
-// moment at both picture sizes: no panic, and the effects change the
-// picture round the fight. With SHECHU_FX_DIR set it writes each picture
-// there with the HUD over it, as the game shows it.
+// TestEveryFxDraws draws each stage of each of the 42 abilities at its
+// sample moment at both picture sizes: no panic, and the effects change
+// the picture round the fight. With SHECHU_FX_DIR set it writes each
+// picture there with the HUD over it, as the game shows it.
 func TestEveryFxDraws(t *testing.T) {
 	r := testRenderer(t)
 	defer r.SetDetail(1)
 	dir := os.Getenv("SHECHU_FX_DIR")
 	h := hud.New(nil)
-	for _, c := range []kit.CharID{kit.CharManager, kit.CharService, kit.CharSales, kit.CharGeneral, kit.CharIntern, kit.CharAuditor} {
+	for c := range kit.CharID(kit.NChars) {
 		for slot := range 3 {
 			stages, at := view.SampleStages(c, slot)
 			for i, st := range stages {

@@ -111,6 +111,9 @@ func (s *Smoother) carry(sh, old *shot) {
 		if j >= 0 {
 			o := &old.units[j]
 			u.swing = o.swing
+			if u.kind == world.KindDecoy {
+				u.max = max(u.max, o.max) // its full health, as first seen
+			}
 			if o.down && u.down {
 				u.downAt = o.downAt
 			}
@@ -143,7 +146,7 @@ func (s *Smoother) collect(p *rules.Picture, dst []snap) []snap {
 	for i := range p.NCreatures() {
 		dst = append(dst, recSnap(p.Creature(i)))
 	}
-	return dst
+	return s.decoys(p, dst)
 }
 
 // recSnap is a minion or creature record as a snap. Its HP is a fraction
@@ -186,7 +189,9 @@ func (s *Smoother) note(sh *shot, prev bool) {
 // whose time is up, is dropped.
 func (s *Smoother) bury(sh, old *shot) {
 	for i, u := range old.units {
-		if u.kind != world.KindHero && find(sh.units, u.id, i) < 0 {
+		// A fallen 董事長立牌 leaves no corpse: it has no die clip (a flat
+		// card falling would leave its foot), the effects lay it flat.
+		if u.kind != world.KindHero && u.kind != world.KindDecoy && find(sh.units, u.id, i) < 0 {
 			u.down = true
 			s.dead = append(s.dead, corpse{u: u, at: int64(sh.tick)})
 		}
@@ -283,7 +288,7 @@ func (s *Smoother) unit(r float64, a *shot, j int, ub snap, u float64, gapSnap b
 		moving = pa != p
 		far := math.Hypot(float64(ub.x-ua.x), float64(ub.y-ua.y)) > SnapJumpPx
 		switch {
-		case ua.warp != ub.warp || far || gapSnap || world.FixedKind(ub.kind):
+		case ua.warp != ub.warp || far || gapSnap || world.FixedKind(ub.kind) || ub.kind == world.KindDecoy:
 			if u < 0.5 { // snap to the nearer picture in time; both are free
 				p = pa
 			}

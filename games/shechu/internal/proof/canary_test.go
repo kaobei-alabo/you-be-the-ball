@@ -80,6 +80,21 @@ func TestRunCatchesAPicturedPointInASolid(t *testing.T) {
 	}
 }
 
+// TestRunCatchesADecoyPicturedInASolid: a decoy record inside the blue
+// 總公司 fails Run, naming the tick (the guard reads Picture.Zones too).
+func TestRunCatchesADecoyPicturedInASolid(t *testing.T) {
+	box := world.Get().Buildings[world.HQ(world.TeamBlue)].Box
+	msg := runBroken(t, nil, func(tick int, p *rules.Picture) {
+		if tick == breakAt {
+			p.Zones = append(p.Zones, rules.ZonePic{Kind: rules.ZoneKindDecoy, Owner: 0,
+				X: int16((box.X0 + box.X1) / 2 / world.Sub), Y: int16((box.Y0 + box.Y1) / 2 / world.Sub), HP: 350})
+		}
+	})
+	if want := fmt.Sprintf("tick %d: decoy of seat 0 pictured", breakAt+1); !strings.Contains(msg, want) {
+		t.Errorf("Run's message %q does not say %q", msg, want)
+	}
+}
+
 // TestRunCatchesALerpThroughASolid: two pictures in a row, each point
 // free, whose straight line crosses the blue 總公司 (what a guest would
 // lerp through) fail Run with the tick and the seat.

@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"runtime"
 	"runtime/pprof"
 	"slices"
+	"syscall"
 	"time"
 
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/rules"
@@ -21,7 +23,8 @@ const (
 	budgetFrameP99  = 10 * time.Millisecond
 	budgetLoad      = 1500 * time.Millisecond
 	budgetUpload    = 300 * time.Millisecond
-	budgetOver16    = 3 // frames over 16.7 ms in a 60 s run
+	budgetOver16    = 3   // frames over 16.7 ms in a 60 s run
+	budgetRSSMB     = 900 // while playing (architecture 6.6)
 )
 
 // cpuProfile is where -bench writes a CPU profile of the measured part,
@@ -183,6 +186,8 @@ type result struct {
 	MinionsInView   int
 	HeroesMean      float64 // … and on average
 	MinionsMean     float64
+	RSSMB           float64 // the process's peak resident set (getrusage), MB
+	HeapMB          float64 // Go heap in use at the end, MB
 	Fits            bool
 }
 
@@ -203,6 +208,7 @@ func (b *bench) report() int {
 		UploadMs: ms(b.perf.Upload), UploadDraws: b.perf.UploadDraws,
 		ModelsMs: ms(b.perf.ModelsTook), WorldMs: ms(b.perf.WorldTook), FirstFrameMs: ms(b.perf.FirstFrame),
 		Scene: b.o.scene, HeroesInView: b.heroes, MinionsInView: b.minions}
+	r.RSSMB, r.HeapMB = memMB()
 	if b.nIn > 0 {
 		r.HeroesMean, r.MinionsMean = float64(b.sumH)/float64(b.nIn), float64(b.sumM)/float64(b.nIn)
 	}
@@ -224,6 +230,7 @@ func (b *bench) report() int {
 	fmt.Printf("  update  median %.3f ms  p99 %.3f  (every seat's frame in this one process: the host's Step and Picture, %d guests)\n", r.Update.Median, r.Update.P99, r.Seats-1)
 	fmt.Printf("  frame   median %.3f ms  p99 %.3f  over 16.7 ms: %d of %d (frame p99 budget %v, vsync %v)\n", r.Frame.Median, r.Frame.P99, r.FramesOver16ms, r.Frame.N, budgetFrameP99, b.o.vsync)
 	fmt.Printf("  load    models %.1f ms + world %.1f ms; upload %.1f ms over %d draws; first 3D frame %.0f ms after New\n", r.ModelsMs, r.WorldMs, r.UploadMs, r.UploadDraws, r.FirstFrameMs)
+	fmt.Printf("  memory  peak RSS %.0f MB (budget %d), Go heap in use %.0f MB\n", r.RSSMB, budgetRSSMB, r.HeapMB)
 	if b.o.out != "" {
 		j, _ := json.MarshalIndent(r, "", "  ")
 		if err := os.WriteFile(b.o.out, append(j, '\n'), 0o644); err != nil {
@@ -258,6 +265,9 @@ func (r *result) misses() []string {
 	if r.UploadMs > ms(budgetUpload) {
 		out = append(out, fmt.Sprintf("upload %.1f ms > %v", r.UploadMs, budgetUpload))
 	}
+	if r.RSSMB > budgetRSSMB {
+		out = append(out, fmt.Sprintf("peak RSS %.0f MB > %d MB", r.RSSMB, budgetRSSMB))
+	}
 	if r.ModelsMs+r.WorldMs > ms(budgetLoad) {
 		out = append(out, fmt.Sprintf("load %.1f ms > %v", r.ModelsMs+r.WorldMs, budgetLoad))
 	}
@@ -265,3 +275,19 @@ func (r *result) misses() []string {
 }
 
 func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
+
+// memMB is the process's peak resident set and the Go heap in use, in MB.
+// The peak is the whole devplay process: the host, every guest and the
+// window's match together, so it is an upper bound on one player's.
+func memMB() (rss, heap float64) {
+	var ru syscall.Rusage
+	if syscall.Getrusage(syscall.RUSAGE_SELF, &ru) == nil {
+		rss = float64(ru.Maxrss) / (1 << 20) // bytes on darwin
+		if runtime.GOOS == "linux" {
+			rss = float64(ru.Maxrss) / (1 << 10) // kilobytes there
+		}
+	}
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	return rss, float64(m.HeapInuse) / (1 << 20)
+}

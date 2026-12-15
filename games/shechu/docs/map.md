@@ -363,9 +363,19 @@ draft.
   it.
 - Then one wave every 20 s, or every 14 s with 節奏 加班.
 
-**Spawn points** are at d = 100 along each lane:
-- Blue: 上路 (176,1164), 中路 (247,1193), 下路 (276,1264).
-- Red: 上路 (2284,176), 中路 (2313,247), 下路 (2384,276).
+**Spawn points** (decided at M4, architecture question 14) are at d = 293 along each lane
+for the 工讀生 and d = 321 for the two 派遣人員:
+- Blue 工讀生: 上路 (176,971), 中路 (383,1057), 下路 (469,1264); the 派遣人員 28 px further on at
+  ±20 px across: 上路 (156,943) and (196,943), 中路 (389,1023) and (417,1051), 下路 (497,1244) and
+  (497,1284).
+- Red: the half-turn twins: 工讀生 上路 (2091,176), 中路 (2177,383), 下路 (2384,469).
+- Why so far out: at d = 100 a fresh wave stood beside its own 總公司 box, and because an attack aims
+  at the nearest enemy, attackers at a 總公司 hit every new wave before the building; before 15:00 a
+  總公司 was nearly impossible to take. The slots moved along the lanes by the smallest whole
+  distance (193 px) that puts every slot more than the longest 社畜 reach (190 px, 工程師 under
+  通宵加班) from anyone standing at the box (`world.WaveShift`, `TestWavesAppearOutOfReach`). The
+  lanes, the meeting points and the mirror are unchanged; the 總公司 (range 210) still covers where
+  its waves appear.
 - Formation: the two 派遣人員 walk side by side at ±20 px across the lane, and the 工讀生 walks 28 px
   behind.
 
@@ -401,10 +411,13 @@ building; the next tick it walks back onto its line.
   spawn index. A test: a match in which nobody moves must hold all three lanes at 宵夜街 for 20
   minutes.
 
-**First contact** (from d = 100 at 60 px/s; they start trading about 1 s earlier at 工讀生 reach):
-- 中路: 1379 px = 23.0 s, so contact at about 0:33 at 宵夜圓環.
-- 上路 and 下路: 1548 px = 25.8 s, so contact at about 0:36 at the two arches.
-- All three meeting points lie on 宵夜街.
+**First contact** (from the 工讀生's d = 293 at 60 px/s; they start trading about 1 s earlier at
+工讀生 reach):
+- 中路: 1187 px = 19.8 s, so contact at about 0:30 at 宵夜圓環 (as built: first throw 0:28.0, first
+  swing 0:28.3, the 派遣人員 leading by 28 px and cutting the bends).
+- 上路 and 下路: 1355 px = 22.6 s, so contact at about 0:33 at the two arches (as built: first swing
+  0:31.6).
+- All three meeting points lie on 宵夜街, and both teams' waves get there on the same tick.
 
 **Steady state.**
 - Two equal waves (800 HP and 56 dps per side at 0:00) wipe each other in about 14 s (800 / 56 =
@@ -598,7 +611,7 @@ defenders, the only comeback the map has besides the level cap.
 
 **First contact.**
 - Players reach the near meeting points at 0:09-0:14, and the far side lane at about 0:19.
-- Minions meet at 0:33 in 中路 and 0:36 on the side lanes.
+- Minions meet at about 0:30 in 中路 and 0:33 on the side lanes (section 5).
 - Camps appear at 1:00.
 
 **Respawn** is at the fixed points (296,1144) blue and (2264,296) red, 83 px from the 總公司 box, so
@@ -975,7 +988,7 @@ Each item quotes the current draft and gives its replacement.
 13. **Minions section:** replaced by section 5. In particular:
     - "At most 12 alive per team." → "At most 9 alive per lane per team (27)."
     - "Both teams' waves leave at the same moment and walk at 60 px/s, so they meet in the middle." →
-      "...waves go down all three lanes from 0:10 and meet on 宵夜街 (中路 0:33, sides 0:36)."
+      "...waves go down all three lanes from 0:10 and meet on 宵夜街 (中路 about 0:30, sides about 0:33)."
     - "Target: nearest enemy minion or 社畜 within 150 px, else the next enemy building." → "...within
       150 px and within 140 px of its lane's centreline, else the next enemy building of its lane;
       minions stay in their band and ignore creatures."

@@ -31,8 +31,8 @@ func TestGrowth(t *testing.T) {
 		hp, dmg float64
 	}{
 		{CharManager, 1, 1100, 40}, {CharManager, 2, 1220, 44}, {CharManager, 8, 1100 + 7*120, 40 + 7*4},
-		{CharIntern, 5, 640 + 4*62, 56 + 4*6}, {CharSecretary, 3, 680 + 2*60, 32 + 2*3},
-		{CharAuditor, 0, 700, 56}, // below 1 counts as 1
+		{CharIntern, 5, 640 + 4*62, 56 + 4*6}, {CharSecretary, 3, 800 + 2*60, 42 + 2*3},
+		{CharAuditor, 0, 640, 56}, // below 1 counts as 1
 	} {
 		c := Get(tc.c)
 		if hp, dmg := c.HPAt(tc.lvl), c.Atk.DmgAt(tc.lvl); hp != tc.hp || dmg != tc.dmg {
@@ -45,14 +45,13 @@ func TestGrowth(t *testing.T) {
 func TestRiders(t *testing.T) {
 	pct := func(p float64) []Effect { return []Effect{{Op: OpDamage, Pct: p}} }
 	want := map[CharID][]Passive{
-		CharSales:    {{Every: 3, Effects: []Effect{{Op: OpDamage, Base: 20, Lvl: 3}}}},
-		CharGeneral:  {{If: CondMinion, Effects: pct(0.30)}},
-		CharEngineer: {{Every: 4, Effects: []Effect{{Op: OpDoT, Class: ClassDebuff, Base: 24, Dur: 2}}}},
-		CharPM:       {{Every: 3, Row: true, Effects: []Effect{{Op: OpSlow, Class: ClassSlow, Pct: 0.20, Dur: 1}}}},
-		CharLegal: {{If: CondControlled, Effects: pct(0.30)},
-			{If: CondInZone, InZone: CharLegal, ZoneAb: 2, Effects: pct(0.30)}},
+		CharSales:     {{Every: 3, Effects: []Effect{{Op: OpDamage, Base: 20, Lvl: 3}}}},
+		CharGeneral:   {{If: CondMinion, Effects: pct(0.30)}},
+		CharEngineer:  {{Every: 4, Effects: []Effect{{Op: OpDoT, Class: ClassDebuff, Base: 24, Dur: 2}}}},
+		CharPM:        {{Every: 3, Row: true, Effects: []Effect{{Op: OpSlow, Class: ClassSlow, Pct: 0.20, Dur: 1}}}},
+		CharLegal:     {{If: CondControlled, Or: CondInZone, InZone: CharLegal, ZoneAb: 2, Effects: pct(0.30)}},
 		CharMarketing: {{Effects: []Effect{{Op: OpDamage, Pct: 0.05, Scale: ScaleCombo, Max: 0.25}}}},
-		CharAuditor:   {{If: CondIsolated, Effects: []Effect{{Op: OpDamage, Pct: 0.25, R: 120}}}},
+		CharAuditor:   {{If: CondIsolated, Effects: []Effect{{Op: OpDamage, Pct: 0.15, R: 120}}}},
 	}
 	for _, c := range All() {
 		if got := c.Atk.Passive; !reflect.DeepEqual(got, want[c.ID]) {

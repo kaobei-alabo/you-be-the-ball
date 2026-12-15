@@ -10,8 +10,8 @@ import (
 // atk is seat 0 holding Attack, everyone else nothing.
 var atk = [6]Keys{KeyAttack}
 
-// TestMeleeAttack: 業務 holding Attack beside a 主管 hits at once for 52,
-// again every 0.9 s (54 ticks), the third hit with the business card's
+// TestMeleeAttack: 業務 holding Attack beside a 主管 hits at once for 48,
+// again every 1.0 s (60 ticks), the third hit with the business card's
 // +20 (design.md); one px beyond his 36 px reach nothing happens.
 func TestMeleeAttack(t *testing.T) {
 	s := fightT(t, 0, kit.CharSales, kit.CharManager)
@@ -19,17 +19,17 @@ func TestMeleeAttack(t *testing.T) {
 	put(t, s, 1, px(centre, 36, 0))
 	v := &s.Heroes[1]
 	evs := hold(t, s, atk, 1)
-	if hits := of(evs, EvHit); len(hits) != 1 || hits[0].N != 52 || hits[0].A != HeroID(0) || hits[0].B != HeroID(1) || v.HP != 1100-52 {
+	if hits := of(evs, EvHit); len(hits) != 1 || hits[0].N != 48 || hits[0].A != HeroID(0) || hits[0].B != HeroID(1) || v.HP != 1100-48 {
 		t.Fatalf("first swing: HP %v, hits %+v", v.HP, hits)
 	}
 	if got := s.Heroes[0].Act; got != ActAttack {
 		t.Errorf("act %d while swinging", got)
 	}
-	for n, want := range []float64{1100 - 52, 1100 - 104, 1100 - 156 - 20} {
+	for n, want := range []float64{1100 - 48, 1100 - 96, 1100 - 144 - 20} {
 		if v.HP != want {
 			t.Fatalf("hit %d: HP %v, want %v", n+1, v.HP, want)
 		}
-		hold(t, s, atk, int(Ticks(0.9)))
+		hold(t, s, atk, int(Ticks(1.0)))
 	}
 	s2 := fightT(t, 0, kit.CharSales, kit.CharManager)
 	put(t, s2, 0, centre)
@@ -107,12 +107,12 @@ func TestRiders(t *testing.T) {
 			t.Errorf("HP %v, want %v", s.Heroes[1].HP, 1100-320)
 		}
 	})
-	t.Run("稽核 +25% to a 社畜 alone", func(t *testing.T) {
+	t.Run("稽核 +15% to a 社畜 alone", func(t *testing.T) {
 		s := fightT(t, 0, kit.CharAuditor, kit.CharManager, kit.CharSales, kit.CharService)
 		put(t, s, 0, centre)
 		put(t, s, 1, px(centre, 30, 0))
-		if evs := hold(t, s, atk, 1); of(evs, EvHit)[0].N != 70 {
-			t.Errorf("alone: %+v, want 70", of(evs, EvHit))
+		if evs := hold(t, s, atk, 1); of(evs, EvHit)[0].N != 64 { // 56 × 1.15 = 64.4
+			t.Errorf("alone: %+v, want 64", of(evs, EvHit))
 		}
 		put(t, s, 3, px(centre, 140, 0)) // a teammate 110 px from it
 		hold(t, s, [6]Keys{}, int(Ticks(0.9)))
@@ -125,13 +125,13 @@ func TestRiders(t *testing.T) {
 		put(t, s, 0, centre)
 		put(t, s, 1, px(centre, 30, 0))
 		evs := stepTo(t, s, atk, 30, func() bool { return s.Heroes[1].HP < 1100 })
-		if s.Heroes[1].HP != 1100-40 {
+		if s.Heroes[1].HP != 1100-46 {
 			t.Fatalf("plain envelope: HP %v, events %v", s.Heroes[1].HP, kinds(evs))
 		}
 		s.Heroes[1].St.add(Status{Kind: SKRoot, Class: kit.ClassControl, Src: HeroID(0), Left: 10 * TPS})
-		stepTo(t, s, atk, 90, func() bool { return s.Heroes[1].HP < 1100-40 })
-		if !near(s.Heroes[1].HP, 1100-40-52) {
-			t.Errorf("rooted: HP %v, want %v", s.Heroes[1].HP, 1100-40-52)
+		stepTo(t, s, atk, 90, func() bool { return s.Heroes[1].HP < 1100-46 })
+		if !near(s.Heroes[1].HP, 1100-46-46*1.3) {
+			t.Errorf("rooted: HP %v, want %v", s.Heroes[1].HP, 1100-46-46*1.3)
 		}
 	})
 }
@@ -143,7 +143,7 @@ func TestRidersThatLand(t *testing.T) {
 		s := fightT(t, 0, kit.CharEngineer, kit.CharManager)
 		put(t, s, 0, centre)
 		put(t, s, 1, px(centre, 30, 0))
-		evs := hold(t, s, atk, 3*TPS+1)                    // four bugs: at 0, 1, 2 and 3 s
+		evs := hold(t, s, atk, 3*int(Ticks(1.1))+1)        // four bugs: at 0, 1.1, 2.2 and 3.3 s
 		evs = append(evs, hold(t, s, [6]Keys{}, 3*TPS)...) // the DoT runs out
 		var dots []int16
 		for _, e := range of(evs, EvHit) {

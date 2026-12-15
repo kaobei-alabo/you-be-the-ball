@@ -1,6 +1,7 @@
 package hud
 
 import (
+	"fmt"
 	"image"
 	"strings"
 	"testing"
@@ -19,7 +20,9 @@ func TestKitCardFits(t *testing.T) {
 			var log []textRec
 			h := New(nil)
 			h.log = &log
-			h.DrawScreen(plain(k), view.SampleEarly(false, c, true), k)
+			dst := plain(k)
+			h.DrawScreen(dst, view.SampleEarly(false, c, true), k)
+			dump(t, fmt.Sprintf("kit-%02d-%s-k%d", c, kit.Get(c).Key, k), dst)
 			in := 0
 			for _, r := range log {
 				if !r.box.In(kitCardR) {
@@ -42,8 +45,8 @@ func TestKitCardFits(t *testing.T) {
 	}
 }
 
-// TestSlotNamesFit: the melee 社畜's ability names are never cut under
-// their slots, and the slots keep inside the slots' place, apart.
+// TestSlotNamesFit: no 社畜's ability names are cut under their slots,
+// and the slots keep inside the slots' place, apart.
 func TestSlotNamesFit(t *testing.T) {
 	for k := range 3 {
 		r := slotRect(k)
@@ -51,7 +54,7 @@ func TestSlotNamesFit(t *testing.T) {
 			t.Errorf("slot %d %v is not in %v, %d px from the last", k, r, slotsR, slotGap)
 		}
 	}
-	for _, c := range []kit.CharID{kit.CharManager, kit.CharService, kit.CharSales, kit.CharGeneral, kit.CharIntern, kit.CharAuditor} {
+	for c := range kit.CharID(kit.NChars) {
 		var log []textRec
 		h := New(nil)
 		h.log = &log
@@ -88,6 +91,67 @@ func TestCooldownText(t *testing.T) {
 	}{{6.3, "7"}, {1, "1"}, {0.4, "0.4"}, {12, "12"}} {
 		if got := cdText(c.cd); got != c.want {
 			t.Errorf("cdText(%v) = %q, want %q", c.cd, got, c.want)
+		}
+	}
+}
+
+// TestEveryAbilityHasAnIcon: each of the 42 abilities has its own drawn
+// icon (no stand-in letter), and each draws something in its box.
+func TestEveryAbilityHasAnIcon(t *testing.T) {
+	h := New(nil)
+	sheet := plain(2) // every icon at 2x, a 社畜 a row, for the PNGs
+	defer dump(t, "icons-k2", sheet)
+	for c := range kit.CharID(kit.NChars) {
+		for slot := range 3 {
+			h.abilityIcon(sheet, c, slot, float64(40+slot*72), float64(28+int(c)*58), 2)
+			if iconArt[[2]int{int(c), slot}] == nil {
+				t.Errorf("%s: no icon", kit.Get(c).Ab[slot].Name)
+				continue
+			}
+			img := plain(1)
+			h.abilityIcon(img, c, slot, 32, 32, 1)
+			if got := changed(pixels(img), image.Rect(16, 16, 48, 48), 1); got < 0.15 {
+				t.Errorf("%s: the icon paints %.0f%% of its box", kit.Get(c).Ab[slot].Name, 100*got)
+			}
+		}
+	}
+}
+
+// TestSlotsShowReturnAndFreeCast: a 限時動態 slot whose press is the
+// return says 「回到標記」 (not its cooldown); a slot with a free cast
+// waiting says 「免冷卻」; both inside their box.
+func TestSlotsShowReturnAndFreeCast(t *testing.T) {
+	for _, k := range []int{1, 2} {
+		f := view.SampleEarly(false, kit.CharMarketing, false)
+		f.HUD.Slots[0].CD, f.HUD.Slots[0].Free, f.HUD.Slots[0].NoTarget = 0, true, 0
+		f.HUD.Slots[1].CD, f.HUD.Slots[1].Recast = 9, true
+		var log []textRec
+		h := New(nil)
+		h.log = &log
+		dst := plain(k)
+		h.DrawScreen(dst, f, k)
+		dump(t, fmt.Sprintf("slots-recast-k%d", k), dst)
+		want := map[string]image.Rectangle{StrFreeCast: slotRect(0), StrRecast: slotRect(1)}
+		for word, box := range want {
+			found := false
+			for _, r := range log {
+				if r.s == word && r.box.In(box) {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("k%d: %q is not shown inside its slot %v", k, word, box)
+			}
+			for _, r := range log {
+				if r.s == word && float64(r.box.Dy()) < ui.LineHeight(ui.Font()) {
+					t.Errorf("k%d: %q is in a font %d px high, smaller than the 12 px label font (unreadable at 1x)", k, word, r.box.Dy())
+				}
+			}
+		}
+		for _, r := range log {
+			if r.s == cdText(9) && r.box.In(slotRect(1)) {
+				t.Errorf("k%d: the return slot shows its cooldown", k)
+			}
 		}
 	}
 }

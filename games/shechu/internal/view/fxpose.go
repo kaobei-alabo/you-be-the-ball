@@ -20,6 +20,8 @@ type fxEnds struct {
 	ax, ay   float64
 	from, to [2]float64
 	hg       *worldgen.HeightGrid
+	yaw      float32 // an AtAim strip's way
+	far      float32 // how far the cast reached, a share of FarPx, for Far parts
 }
 
 // fxPiece is a posed part: a decal, a flying piece or a stamp.
@@ -49,12 +51,18 @@ func (p *FxPart) at(t float64, e fxEnds) (fxPiece, bool) {
 		fade = min(1, (life-t)/float64(p.Fade))
 	}
 	size := p.size(t)
+	if p.Far != 0 {
+		size *= 1 + p.Far*(2*min(max(e.far, 0), 1)-1)
+	}
 	x, y := e.ax, e.ay
 	if p.Orbit > 0 {
 		a := 2 * math.Pi * float64(p.Rate) * t
 		x, y = x+float64(p.Orbit)*math.Cos(a), y-float64(p.Orbit)*math.Sin(a)
 	}
 	out := fxPiece{mesh: p.Mesh, col: p.Col, stamp: p.Stamp}
+	if p.Col2.A != 0 && life > 0 {
+		out.col = lerpCol(p.Col, p.Col2, t/life)
+	}
 	switch {
 	case p.Mesh == MeshNone:
 		h := float64(p.H) + float64(p.Rise)*t
@@ -99,7 +107,14 @@ func (p *FxPart) decal(t, x, y float64, size float32, fade float64, e fxEnds) (F
 		alpha = 1
 	}
 	alpha *= float32(fade)
-	if p.At == AtPath || p.At == AtLink {
+	if p.At == AtAim { // a strip size px long from where the caster pressed, the way it aimed
+		if size < 2 {
+			return FxPose{}, false
+		}
+		return FxPose{X: e.from[0], Y: e.from[1], Yaw: e.yaw, SX: size / world.PxPerUnit, SY: 1,
+			SZ: p.W / world.PxPerUnit, Alpha: alpha}, true
+	}
+	if p.At == AtPath || p.At == AtLink || p.At == AtShove || p.At == AtHop {
 		l := math.Hypot(e.to[0]-e.from[0], e.to[1]-e.from[1])
 		if l < 2 {
 			return FxPose{}, false

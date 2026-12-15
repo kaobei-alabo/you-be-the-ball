@@ -9,7 +9,9 @@ import "github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
 //   - a control landing within ChainGap (2 s) after the unit's last control
 //     ended lasts half as long;
 //   - ChainMax (3 s) of control inside ChainWindow (6 s) makes the unit
-//     immune to control for ChainImmune (1.5 s), shown as SKChainImmune;
+//     immune to control and slows for ChainImmune (1.5 s), shown as
+//     SKChainImmune (the coffee-cup immunity: it blocks slows too, see
+//     slowable);
 //   - the coffee immunity (SKImmune) blocks control and slows, never
 //     displacement;
 //   - stun overrides taunt (a stunned unit does nothing at all).
@@ -41,7 +43,10 @@ func (s *State) control(c *Core, st Status) bool {
 		return false
 	}
 	was := ss.controlled()
-	if !was && ss.ccEnd > 0 && s.Clock-ss.ccEnd <= Ticks(ChainGap) {
+	// A control that began this very tick does not count as "already
+	// under control": two controls landing on one tick are halved alike
+	// by the chain gap whichever seat's lands first.
+	if (!was || ss.openSince() == s.Clock) && ss.ccEnd > 0 && s.Clock-ss.ccEnd <= Ticks(ChainGap) {
 		st.Left = max(1, int32(float64(st.Left)*ChainCut))
 	}
 	if i := ss.find(st.Kind); i >= 0 {
@@ -61,6 +66,17 @@ func (s *State) control(c *Core, st Status) bool {
 		ss.ccAt = (ss.ccAt + 1) % uint8(len(ss.ccLog))
 	}
 	return true
+}
+
+// openSince is the clock when the unit's open span of control began, or
+// −1 if it is under none.
+func (ss *Statuses) openSince() int32 {
+	for _, span := range ss.ccLog {
+		if span[1] == -1 {
+			return span[0]
+		}
+	}
+	return -1
 }
 
 // controlEnded closes the unit's open span of control once no control is
@@ -117,7 +133,7 @@ func (s *State) cleanse(c *Core) {
 	ss := &c.St
 	had := false
 	for i := 0; i < int(ss.N); {
-		if k := ss.A[i].Kind; isControl(k) || k == SKSlow {
+		if k := ss.A[i].Kind; isControl(k) || k == SKSlow || k == SKBurnout {
 			had = had || isControl(k)
 			ss.drop(i)
 			continue

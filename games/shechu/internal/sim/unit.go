@@ -44,10 +44,23 @@ func (s *State) minionAt(id UnitID) int {
 	return -1
 }
 
-// coreOf is the Core of the 社畜 or minion an id names, or nil.
+// decoyOf is the 董事長立牌 an id names while it stands, or nil.
+func (s *State) decoyOf(id UnitID) *Decoy {
+	if id == DecoyID(world.TeamBlue) || id == DecoyID(world.TeamRed) {
+		if d := &s.Decoy[id-IDDecoy]; d.Body.Live() {
+			return d
+		}
+	}
+	return nil
+}
+
+// coreOf is the Core of the 社畜, decoy or minion an id names, or nil.
 func (s *State) coreOf(id UnitID) *Core {
 	if h := s.heroOf(id); h != nil {
 		return &h.Core
+	}
+	if d := s.decoyOf(id); d != nil {
+		return &d.Core
 	}
 	if i := s.minionAt(id); i >= 0 {
 		return &s.Minions[i].Core
@@ -59,14 +72,17 @@ func (s *State) coreOf(id UnitID) *Core {
 // alive, not 去開會.
 func (h *Hero) inPlay() bool { return h.Body.Live() && !h.Dead && !h.Away && !h.Meeting }
 
-// live is whether the unit an id names can be targeted, hit and healed now:
-// a 社畜 in play, a minion with health, a building still standing.
+// live is whether the unit an id names can be targeted and hit now: a
+// 社畜 in play, a decoy or minion with health, a building still standing.
 func (s *State) live(id UnitID) bool {
 	if h := s.heroOf(id); h != nil {
 		return h.inPlay() && h.HP > 0
 	}
 	if i, ok := bldgIndex(id); ok {
 		return !s.Bldg[i].Fallen
+	}
+	if d := s.decoyOf(id); d != nil {
+		return d.HP > 0
 	}
 	if i := s.minionAt(id); i >= 0 {
 		return s.Minions[i].HP > 0 && s.Minions[i].Body.Live()

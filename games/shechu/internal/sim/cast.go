@@ -19,7 +19,8 @@ import (
 //     of pass 1) are taken out, before any goes off;
 //  3. they go off, their displacements only asked for, and then settled
 //     by rules that do not look at the seat (displace.go): a same-tick
-//     pull beats a same-tick dash whichever seat each caster sits in.
+//     pull beats a same-tick dash whichever seat each caster sits in; and
+//     their strips and cleanses run after all of them (takeOffHeld).
 
 // abKeys is each ability slot's key.
 var abKeys = [3]Keys{KeyAb1, KeyAb2, KeyAb3}
@@ -51,12 +52,53 @@ func (s *State) heroCasts() {
 			done[i], h.Cast = h.Cast, CastJob{}
 		}
 	}
+	s.holdOff = true // strips and cleanses wait for every release of the tick
 	for i := range s.NHeroes {
 		if done[i].On {
 			s.release(&s.Heroes[i], done[i])
 		}
 	}
+	s.holdOff = false
+	s.takeOffHeld()
 	s.settleDisplacements()
+}
+
+// heldFx is what a release of step 4 holds back to the end of the tick's
+// releases (State.holdOff): a strip or cleanse (op) on unit to, or a
+// decoy (job.On) set by the 社畜 to.
+type heldFx struct {
+	to  UnitID
+	op  kit.Op
+	job CastJob
+}
+
+// takeOffHeld runs the strips and cleanses of this tick's releases, after
+// every release has put on what it puts on, so a same-tick shield or buff
+// is stripped and a same-tick control cleansed whichever seat cast first
+// (before, the seat order decided whether 假扣押 took a 甩鍋 cast on the
+// same tick); then it sets the decoys, so no area of the same tick finds a
+// decoy only because its 秘書 sits in a lower seat.
+func (s *State) takeOffHeld() {
+	for _, f := range s.held {
+		if c := s.coreOf(f.to); !f.job.On && c != nil && s.live(f.to) {
+			s.takeOff(c, f.op)
+		}
+	}
+	for _, f := range s.held {
+		if h := s.heroOf(f.to); f.job.On && h != nil && h.inPlay() {
+			s.summon(h, f.job, &kit.Get(h.Char).Ab[f.job.Slot])
+		}
+	}
+	s.held = s.held[:0]
+}
+
+// takeOff is a strip or a cleanse on c now.
+func (s *State) takeOff(c *Core, op kit.Op) {
+	if op == kit.OpStrip {
+		s.strip(c)
+		return
+	}
+	s.cleanse(c)
 }
 
 // cancelCast ends h's wind-up if a stun or silence has landed on it since
@@ -103,6 +145,9 @@ func (s *State) mayCast(h *Hero, k int8, a *kit.Ability) bool {
 // (MissSelf).
 func (s *State) tryCast(h *Hero, k int8) bool {
 	a := &kit.Get(h.Char).Ab[k]
+	if a.Recast != nil && h.Recast.Left > 0 {
+		return s.recast(h, k, a)
+	}
 	if !s.mayCast(h, k, a) {
 		return false
 	}
@@ -112,7 +157,11 @@ func (s *State) tryCast(h *Hero, k int8) bool {
 	case job.Target != 0:
 		job.At, _ = s.pointOf(job.Target, at)
 	case a.Miss == kit.MissFacing:
+		// It goes the way she last walked; she turns that way too, so
+		// the picture's facing (which the screen draws a line or a dash
+		// along) is the way it really goes, even if she swung elsewhere.
 		job.At = walkPoint(h, FacingReach)
+		h.Facing = h.Walked
 	case a.Miss == kit.MissSelf:
 		job.Target, job.At = h.ID, at
 	default:
@@ -143,6 +192,41 @@ func (s *State) spend(h *Hero, k int8, a *kit.Ability) {
 		}
 	}
 	h.CD[k] = Ticks(cd)
+}
+
+// recast is a press of slot k while its marker lives (限時動態, design.md
+// 行銷 2; architecture 4.7 step 1): the return, never a new cast and never
+// a cooldown check. It has its own refusals only, at no cost (the marker
+// stays): stunned, rooted or taunted (owner question 9), winding up, or
+// on a forced move (a knockback is not escaped by a warp); silence and an
+// enemy 競業禁止 do not block it, and a waiting free cast is not used. The
+// return is a warp: one phys Place at the marker, searched from where she
+// stands, in step 8 (forced.go: returned). Only when that Place runs does
+// the marker go and the screen hear of it (EvRecast): a knockback or a
+// stun landing on the press's tick beats the warp (displace.go), and then
+// she has not returned, so the marker stays and nothing is shown.
+func (s *State) recast(h *Hero, k int8, a *kit.Ability) bool {
+	switch {
+	case !h.inPlay() || h.HP <= 0 || h.Cast.On || h.Forced.Left > 0:
+		return false
+	case h.St.stunned() || h.St.rooted() || h.St.taunter() != 0:
+		return false
+	}
+	at := h.Body.Pos()
+	h.Forced = Forced{Kind: forcedWarp, Slot: k, Dest: h.Recast.Marker, Via: at, N: 1, Left: 1}
+	return true
+}
+
+// returned is the 限時動態 return's warp having run (step 8): the marker
+// goes and the screen is told, with the marker's point.
+func (s *State) returned(c *Core, f *Forced) {
+	h := s.heroOf(c.ID)
+	if h == nil || f.Slot < 0 || kit.Get(h.Char).Ab[f.Slot].Recast == nil {
+		return // a warp of another row (突擊檢查)
+	}
+	x, y := pxOf(f.Dest)
+	h.Recast.Marker, h.Recast.Left = world.Pt{}, 0
+	s.emit(Event{K: EvRecast, A: h.ID, X: x, Y: y, N: int16(abilityKind(h.Char, f.Slot))})
 }
 
 // hasOp is whether an effect list holds op.

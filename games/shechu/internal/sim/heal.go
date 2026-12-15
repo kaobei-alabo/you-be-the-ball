@@ -45,8 +45,9 @@ func (s *State) aura(src *Hero, a *kit.Effect) {
 		if h.Team != src.Team || !h.inPlay() || h.HP <= 0 || h.HP >= h.MaxHP || world.DistPx(at, h.Body.Pos()) > a.R {
 			continue
 		}
-		got := min(h.MaxHP, h.HP+per) - h.HP
-		h.HP += got
+		to := min(h.MaxHP, h.HP+per)
+		got := to - h.HP
+		h.HP = to
 		src.Stats.Healing += got
 		if h != src {
 			h.Helped[src.Seat] = s.Clock + Ticks(AssistTime)

@@ -12,14 +12,12 @@
 // have crisp edges and the blue and red builds differ only in their two
 // team slots.
 //
-// Since M2 the six 社畜 of the spike (主管, 業務, 工程師, 客服, 會計,
-// 實習生) are their real selves: big readable heads for the high camera,
-// hair that is the head's own surface pushed out (never a shell over the
+// All 14 社畜 are their real selves (the six of the spike since M2, the
+// other eight since M4): big readable heads for the high camera, hair
+// that is the head's own surface pushed out (never a shell over the
 // scalp: Tetra3D sorts one mesh only roughly), thin parts standing well
-// off the surfaces under them, and their props in hand. The other eight
-// use the same body and clips in their own colours with a simple prop
-// until M4. Both minions and the five creatures are real too; the decoy
-// is still the M1 capsule figure.
+// off the surfaces under them, and their props in hand. Both minions, the
+// five creatures and 秘書's cardboard 董事長立牌 are real too.
 //
 // The hard rule reaches the models through the foot: every pose of every
 // clip stays within half the foot's short side less 0.5 px (world.FootOf).

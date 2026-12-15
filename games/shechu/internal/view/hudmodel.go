@@ -54,6 +54,7 @@ type SlotModel struct {
 	NoTarget float32 // a refused press: 1 just now, fading to 0 over NoTargetSecs
 	Fresh    float32 // it just came ready: 1 just now, fading to 0 over FreshSecs
 	Free     bool    // a free cast is waiting (秘書's 幫您排開行程, M4)
+	Recast   bool    // the press is the 限時動態 return: the marker is alive (M4)
 }
 
 // How long a slot flashes: a refused press (「沒有目標」) and coming ready.

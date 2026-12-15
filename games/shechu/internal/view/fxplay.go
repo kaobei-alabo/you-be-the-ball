@@ -25,6 +25,16 @@ type fxState struct {
 	flagged uint8                         // bit id: 社畜 id is flagged (列管), from the picture's zones
 	hg      *worldgen.HeightGrid          // the model's: thrown pieces arc over the roofs
 	init    bool
+
+	// Since M4 (fxzones.go): the markers and decoys the pictures show, and
+	// where each 社畜 last stood in them; where 爆紅's last jump landed.
+	zones   []fxZone
+	chainAt [2]float64
+	prevAt  [maxHeroID][2]float64 // each 社畜 as drawn the frame before (a warp's start)
+
+	// walls are the smoother's (Model sets them; nil in bare tests): a
+	// prop set beside a unit is moved off a wall (clearOf).
+	walls walls
 }
 
 // fxLive is one stage of a cast in play.
@@ -35,6 +45,9 @@ type fxLive struct {
 	team   world.Team // the caster's
 	px, py float64    // the event's point: the point the cast locked
 	sx, sy float64    // where the caster stood at the press
+	lx, ly float64    // where the target was drawn at the press (else the event's point)
+	yaw    float32    // the aim: toward the target, else the way the caster faced
+	far    float32    // how far the target was, a share of FarPx (0..1)
 	t0     float64    // render-clock tick it begins
 	pins   [maxParts]fxPin
 }
@@ -44,6 +57,7 @@ type fxPin struct {
 	ok           bool
 	x, y         float64
 	fromX, fromY float64
+	to           [2]float64 // a pinned strip's far end
 }
 
 // Caps: the most stages in play (the oldest go first) and the most parts
@@ -71,6 +85,7 @@ func (s *fxState) reset() {
 			s.since[i][j] = -1
 		}
 	}
+	s.zones = make([]fxZone, 0, maxLastZones)
 }
 
 // event takes an event at render-clock tick t, with the units as drawn;
@@ -93,14 +108,32 @@ func (s *fxState) event(e rules.Event, t float64, us []Unit, own uint16, w *worl
 		if e.T > 0 {
 			s.start(rec, CastWind, e, t, us, nil)
 		}
-		s.start(rec, CastGo, e, t+float64(e.T), us, w)
+		if l := s.start(rec, CastGo, e, t+float64(e.T), us, w); l != nil && rec.Chain {
+			s.chainAt = [2]float64{l.lx, l.ly} // where the first jump leaves from
+		}
+		s.each(rec, e, t+float64(e.T), us)
+		return true
+	case rules.EvRecast:
+		s.recast(e, t, us)
+		return true
+	case rules.EvLand:
+		if rec := RecipeOf(kit.CharID(e.N/3), int(e.N%3)); rec != nil && e.N >= 0 {
+			e.B = 0 // it lands at X/Y, not on anyone
+			s.start(rec, CastLand, e, t, us, nil)
+		}
 		return true
 	case rules.EvCancel:
 		s.cancel(e, t)
 		return true
+	case rules.EvChain:
+		s.chain(e, t, us)
+		return true
 	case rules.EvShot:
-		if e.T == ShotFromPan {
+		switch e.T {
+		case ShotFromPan:
 			s.start(RecipeOf(kit.CharManager, 1), CastExtra, e, t, us, nil)
+		case ShotFromAbility:
+			s.land(e, t, us)
 		}
 	}
 	return false
@@ -122,7 +155,7 @@ func (s *fxState) cancel(e rules.Event, t float64) {
 	}
 	from := t - cancelSlack
 	s.drop(func(l *fxLive) bool {
-		return l.rec == rec && l.a == uint16(e.A) && (l.stage == CastWind || l.stage == CastGo && l.t0 >= from)
+		return l.rec == rec && l.a == uint16(e.A) && (l.stage == CastWind || (l.stage == CastGo || l.stage == CastEach) && l.t0 >= from)
 	})
 	if rec.Blackout > 0 {
 		for i, t0 := range s.flicker {
@@ -140,16 +173,24 @@ const cancelSlack = 4
 
 // start plays stage st of rec from render-clock tick t0 (t is when the
 // event came: where the caster stands then is where it stood at the
-// press). w, when given, is for the buildings a blackout reaches.
-func (s *fxState) start(rec *FxRecipe, st uint8, e rules.Event, t0 float64, us []Unit, w *world.World) {
+// press, where the target stands is where the cast was locked). w, when
+// given, is for the buildings a blackout reaches. It returns the stage
+// begun (valid until the next start), or nil for a stage with no parts.
+func (s *fxState) start(rec *FxRecipe, st uint8, e rules.Event, t0 float64, us []Unit, w *world.World) *fxLive {
 	if len(rec.Stages[st]) == 0 {
-		return
+		return nil
 	}
 	l := fxLive{rec: rec, stage: st, a: uint16(e.A), b: uint16(e.B), px: float64(e.X), py: float64(e.Y), t0: t0,
 		team: world.TeamNeutral}
 	l.sx, l.sy = l.px, l.py
 	if u := drawnUnit(us, l.a); u != nil {
-		l.team, l.sx, l.sy = u.Team, u.X, u.Y
+		l.team, l.sx, l.sy, l.yaw = u.Team, u.X, u.Y, u.Yaw
+	}
+	l.lx, l.ly = l.px, l.py
+	if v := drawnUnit(us, l.b); v != nil && l.b != l.a {
+		l.lx, l.ly = v.X, v.Y
+		l.yaw = YawOf(l.sx, l.sy, v.X, v.Y)
+		l.far = float32(min(math.Hypot(v.X-l.px, v.Y-l.py)/FarPx, 1))
 	}
 	if rec.Unique && st == CastGo {
 		s.drop(func(o *fxLive) bool { return o.rec == rec && o.a == l.a && o.stage == st })
@@ -167,6 +208,7 @@ func (s *fxState) start(rec *FxRecipe, st uint8, e rules.Event, t0 float64, us [
 			}
 		}
 	}
+	return &s.live[len(s.live)-1]
 }
 
 // drop removes the stages gone says.
@@ -189,6 +231,7 @@ func (s *fxState) frame(f *Frame, r float64) {
 	f.Zones, f.Stamps = f.Zones[:0], f.Stamps[:0]
 	s.drop(func(l *fxLive) bool { return !s.playLive(f, l, r) })
 	s.statuses(f, r)
+	s.lasting(f, r)
 	for i, t0 := range s.flicker {
 		if t0 < 0 {
 			continue
@@ -235,6 +278,7 @@ func (s *fxState) playLive(f *Frame, l *fxLive, r float64) bool {
 		if !ok {
 			continue
 		}
+		e.ax, e.ay = s.clearOf(p, e.ax-float64(p.Off[0]), e.ay-float64(p.Off[1]))
 		e.hg = s.hg
 		if pc, ok := p.at(pt, e); ok {
 			emit(f, p, pc, l.team)
@@ -247,7 +291,7 @@ func (s *fxState) playLive(f *Frame, l *fxLive, r float64) bool {
 // keeps where it began; a part whose unit is not drawn falls back to the
 // event's point (a target gone) or is not shown (its caster gone).
 func (l *fxLive) ends(p *FxPart, pin *fxPin, caster, target *Unit) (fxEnds, bool) {
-	cx, cy := l.px, l.py
+	cx, cy := l.sx, l.sy
 	if caster != nil {
 		cx, cy = caster.X, caster.Y
 	} else if p.At == AtCaster || p.At == AtPath || p.At == AtLink {
@@ -259,7 +303,7 @@ func (l *fxLive) ends(p *FxPart, pin *fxPin, caster, target *Unit) (fxEnds, bool
 	if target != nil {
 		tx, ty = target.X, target.Y
 	}
-	var e fxEnds
+	e := fxEnds{yaw: l.yaw, far: l.far}
 	switch p.At {
 	case AtCaster:
 		e.ax, e.ay = cx, cy
@@ -267,17 +311,32 @@ func (l *fxLive) ends(p *FxPart, pin *fxPin, caster, target *Unit) (fxEnds, bool
 		e.ax, e.ay = tx, ty
 	case AtPoint:
 		e.ax, e.ay = l.sx, l.sy
+	case AtLocked:
+		e.ax, e.ay = l.lx, l.ly
 	case AtPath:
 		e.from, e.to = [2]float64{l.sx, l.sy}, [2]float64{cx, cy}
 	case AtLink:
 		e.from, e.to = [2]float64{cx, cy}, [2]float64{tx, ty}
+	case AtAim:
+		e.from = [2]float64{l.sx, l.sy}
+	case AtHop:
+		e.from, e.to = [2]float64{l.sx, l.sy}, [2]float64{tx, ty}
+	case AtShove:
+		if !pin.ok {
+			*pin = fxPin{ok: true, x: tx, y: ty}
+		}
+		e.from, e.to = [2]float64{pin.x, pin.y}, [2]float64{tx, ty}
+		return e, true
 	}
 	if p.Pin || p.Arc > 0 {
 		if !pin.ok {
-			*pin = fxPin{ok: true, x: e.ax, y: e.ay, fromX: cx, fromY: cy}
+			*pin = fxPin{ok: true, x: e.ax, y: e.ay, fromX: cx, fromY: cy, to: e.to}
 		}
 		if p.Pin {
 			e.ax, e.ay = pin.x, pin.y
+			if p.At == AtHop || p.At == AtLink {
+				e.to = pin.to
+			}
 		}
 		if p.Arc > 0 {
 			e.from = [2]float64{pin.fromX, pin.fromY}
@@ -308,53 +367,6 @@ func emit(f *Frame, p *FxPart, pc fxPiece, team world.Team) {
 	default:
 		f.Shots = append(f.Shots, Shot{Kind: ShotFromHero, Team: team, Char: -1, X: pc.pose.X, Y: pc.pose.Y,
 			H: pc.pose.H, Mesh: pc.mesh, Pose: pc.pose})
-	}
-}
-
-// statuses adds the pieces every drawn 社畜 carries for its statuses (a
-// flag from the zones counts as its status, so its icon shows too).
-func (s *fxState) statuses(f *Frame, r float64) {
-	for i := range f.Units {
-		u := &f.Units[i]
-		if u.Kind != world.KindHero || u.ID < 1 || int(u.ID) > maxHeroID {
-			continue
-		}
-		if s.flagged&(1<<u.ID) != 0 {
-			u.Status |= StatusFlag
-		}
-		since := s.since[u.ID-1]
-		for j := range statusList {
-			sf := &statusList[j]
-			if u.Down || u.Alpha <= 0 || u.Status&sf.Bit == 0 {
-				since[j] = -1
-				continue
-			}
-			if since[j] < 0 {
-				since[j] = r
-			}
-			t := (r - since[j]) / tps
-			for k := range sf.Parts {
-				p := &sf.Parts[k]
-				e := fxEnds{ax: u.X + float64(p.Off[0]), ay: u.Y + float64(p.Off[1])}
-				if pc, ok := p.at(t, e); ok {
-					emit(f, p, pc, u.Team)
-				}
-			}
-		}
-	}
-}
-
-// zoneKindFlag is the ZonePic of a 列管 flag, HP the flagged 社畜's id.
-const zoneKindFlag = rules.ZoneKindFlag
-
-// push takes what the newest picture says about effects that statuses do
-// not carry: which 社畜 are flagged (its 列管 ZonePics).
-func (s *fxState) push(p *rules.Picture) {
-	s.flagged = 0
-	for _, z := range p.Zones {
-		if z.Kind == zoneKindFlag && z.HP >= 1 && int(z.HP) <= maxHeroID {
-			s.flagged |= 1 << z.HP
-		}
 	}
 }
 

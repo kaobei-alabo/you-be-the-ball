@@ -1,10 +1,14 @@
 package hud
 
 import (
+	"math"
 	"testing"
+
+	"github.com/hajimehoshi/ebiten/v2"
 
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/rules"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/view"
+	"github.com/kaobei-alabo/you-be-the-ball/shell/ui"
 )
 
 // TestNoEmptyBarsBeforeTheFight: a building shows its padlock while
@@ -52,5 +56,56 @@ func TestShoutsKeepClearOfNames(t *testing.T) {
 		if got := h.clearOfNames(c.x, c.y, c.w, 12); got != c.want {
 			t.Errorf("%s: y %.0f, want %.0f", c.name, got, c.want)
 		}
+	}
+}
+
+// TestCloseLabelsStepApart: a 社畜's bar and name drawn where another's
+// already are step up above it, so two names in a crowd never merge; a
+// third on the same spot slides sideways instead of piling higher; one
+// clear of every label stays where it is.
+func TestCloseLabelsStepApart(t *testing.T) {
+	h := New(nil)
+	fs := h.facesAt(2)
+	tall := heroBarH*2 + 2 + ui.LineHeight(fs.name)
+	w := heroBarW*2 + 48.0
+	h.nameBoxes = []nameBox{{450 - w/2, 300 - tall, 450 + w/2, 300}}
+	if x, y := h.clearOfLabels(900, 300, 2, fs); x != 900 || y != 300 {
+		t.Errorf("a label clear of others moved to (%.0f, %.0f)", x, y)
+	}
+	x, y := h.clearOfLabels(450, 300, 2, fs)
+	if x != 450 || y > 300-tall {
+		t.Errorf("a label on another's is at (%.0f, %.0f), want one step up, at or above %.0f", x, y, 300-tall)
+	}
+	h.nameBoxes = append(h.nameBoxes, nameBox{450 - w/2, y - tall, 450 + w/2, y})
+	x3, y3 := h.clearOfLabels(460, 300, 2, fs)
+	if y3 < y-tall || x3 == 460 || math.Abs(x3-460) > w/2+1 {
+		t.Errorf("a third label is at (%.0f, %.0f): want slid at most half a label sideways, not piled above (%.0f)", x3, y3, y-tall)
+	}
+}
+
+// TestNumbersKeepApart: two numbers landing on one spot are drawn one
+// above the other, not on top of each other.
+func TestNumbersKeepApart(t *testing.T) {
+	h := New(nil)
+	var log []textRec
+	h.log = &log
+	f := &view.Frame{Numbers: []view.Number{{N: 100, X: 400, Y: 300, H: 1, Alpha: 1}, {N: 100, X: 400, Y: 300, H: 1, Alpha: 1}}}
+	h.numbers(ebiten.NewImage(768, 432), f, flatProj{}, 1, h.facesAt(1))
+	keepApartCheck(t, log)
+}
+
+// flatProj puts map point (x, y) at screen (x, y), whatever the height.
+type flatProj struct{}
+
+func (flatProj) Project(x, y, _ float64) (float64, float64, bool) { return x, y, true }
+
+// keepApartCheck fails t unless the two logged numbers do not overlap.
+func keepApartCheck(t *testing.T, log []textRec) {
+	t.Helper()
+	if len(log) != 2 {
+		t.Fatalf("%d numbers drawn", len(log))
+	}
+	if log[0].box.Overlaps(log[1].box) {
+		t.Errorf("two numbers overlap: %v and %v", log[0].box, log[1].box)
 	}
 }

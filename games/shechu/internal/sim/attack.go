@@ -71,6 +71,21 @@ func (s *State) swing(h *Hero, c *kit.Char, to UnitID) {
 		dmg *= 1 + st.Mag
 	}
 	dmg *= h.St.factor(SKDmgDealt, SKDmgDealt)
+	s.strike(h, c, to, dmg, ride)
+	if r := h.St.strongest(SKExtraTarget); r > 0 {
+		// 對帳中勿擾: the same blow also goes to the nearest other enemy
+		// within r of the target (a valid one, as any attack's).
+		if at, ok := s.pointOf(to, h.Body.Pos()); ok {
+			if more := s.nearestFoe(h.Team, at, r, to); more != 0 {
+				s.strike(h, c, more, dmg, ride)
+			}
+		}
+	}
+}
+
+// strike sends one attack's blow to to: a melee hit at once, or a shot
+// that homes in.
+func (s *State) strike(h *Hero, c *kit.Char, to UnitID, dmg float64, ride []kit.Effect) {
 	if c.Melee {
 		s.queueHit(Hit{From: h.ID, Seat: h.Seat, Team: h.Team, To: to, Dmg: dmg, Kind: HitMelee, Ride: ride})
 		return
@@ -100,7 +115,7 @@ func (s *State) riders(h *Hero, c *kit.Char, to UnitID) (float64, []kit.Effect) 
 		if p.Row {
 			n = h.Combo.N
 		}
-		if p.Every > 0 && n%int32(p.Every) != 0 || !s.riderApplies(h, p, to) {
+		if p.Every > 0 && n%int32(p.Every) != 0 || !s.riderApplies(h, p.If, p, to) && (p.Or == kit.CondAlways || !s.riderApplies(h, p.Or, p, to)) {
 			continue
 		}
 		for _, e := range p.Effects {
@@ -119,9 +134,10 @@ func (s *State) riders(h *Hero, c *kit.Char, to UnitID) (float64, []kit.Effect) 
 	return (c.Atk.DmgAt(lvl) + add) * mul, ride
 }
 
-// riderApplies is whether a rider's condition holds for target to.
-func (s *State) riderApplies(h *Hero, p *kit.Passive, to UnitID) bool {
-	switch p.If {
+// riderApplies is whether condition cond of rider p holds for target to
+// (a rider holds when its If or its Or does).
+func (s *State) riderApplies(h *Hero, cond kit.Cond, p *kit.Passive, to UnitID) bool {
+	switch cond {
 	case kit.CondMinion:
 		return s.minionAt(to) >= 0
 	case kit.CondControlled:

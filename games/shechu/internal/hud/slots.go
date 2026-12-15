@@ -16,7 +16,7 @@ import (
 
 // The three ability slots of the bottom bar (map.md section 10): each the
 // ability's icon in a box with its key cap J, K or L in the corner and Q,
-// E or R smaller under it, its name below the box; while it cools down the
+// E or R smaller beside it, its name below the box; while it cools down the
 // box dark with the seconds left in large digits and a gold line along its
 // foot growing as it comes back; ability 3
 // shaded with a padlock and 「3級開放」 below level 3; a refused press
@@ -47,20 +47,27 @@ func (h *HUD) abilitySlot(l *ebiten.Image, c kit.CharID, k int, s *view.SlotMode
 		edge = mix(ui.ColBevelHi, colAlarm, s.NoTarget)
 	case s.Fresh > 0:
 		edge = mix(ui.ColBevelHi, colGold, s.Fresh)
+	case s.Recast:
+		edge = icPink
 	case s.Free:
 		edge = colHeal
 	}
 	ui.Fill(l, r, edge)
-	ui.Fill(l, r.Inset(1), ui.ColPanel)
+	frame := 1
+	if s.Recast || s.Free {
+		frame = 2 // a waiting return or free cast lights the whole box, readable at 1x
+	}
+	ui.Fill(l, r.Inset(frame), ui.ColPanel)
 	cx, cy := float64(r.Min.X+r.Dx()/2+6), float64(r.Min.Y+r.Dy()/2)
 	h.abilityIcon(l, c, k, cx, cy, 1)
 	in := r.Inset(1)
 	switch {
 	case s.Locked:
 		ui.Fill(l, in, colLock)
-		padlock(l, cx-7, cy-12, 2, ui.ColDim)
-		h.text(l, fmt.Sprintf(StrLockedFmt, view.SlotLockLevel), cx, float64(r.Max.Y-12), float64(r.Dx()-18),
-			ui.Style{Face: ui.FontSmall(), Color: ui.ColDim, Align: ui.AlignCenter})
+		padlock(l, cx-7, cy-14, 2, ui.ColDim)
+		h.slotTag(l, r, fmt.Sprintf(StrLockedFmt, view.SlotLockLevel), ui.ColDim)
+	case s.Recast: // the press is the return, whatever the cooldown says
+		h.slotTag(l, r, StrRecast, icPink)
 	case s.CD > 0:
 		ui.Fill(l, in, colLock)
 		share := 1.0
@@ -76,10 +83,11 @@ func (h *HUD) abilitySlot(l *ebiten.Image, c kit.CharID, k int, s *view.SlotMode
 		h.text(l, cdText(s.CD), cx, cy-ui.LineHeight(face)/2, float64(r.Dx()-20),
 			ui.Style{Face: face, Color: ui.ColText, Align: ui.AlignCenter, Shadow: true})
 	}
-	if s.NoTarget > 0 && !s.Locked {
-		ui.Fill(l, image.Rect(in.Min.X+14, r.Max.Y-12, in.Max.X, in.Max.Y), colShade)
-		h.text(l, StrNoTarget, cx, float64(r.Max.Y-12), float64(r.Dx()-18),
-			ui.Style{Face: ui.FontSmall(), Color: fade(colAlarm, 0.4+0.6*s.NoTarget), Align: ui.AlignCenter})
+	switch {
+	case s.NoTarget > 0 && !s.Locked:
+		h.slotTag(l, r, StrNoTarget, fade(colAlarm, 0.4+0.6*s.NoTarget))
+	case s.Free && !s.Locked && !s.Recast && s.CD <= 0:
+		h.slotTag(l, r, StrFreeCast, colHeal)
 	}
 	h.slotKey(l, k, r)
 	room, face, y := float64(r.Dx()+slotGap-2), ui.Font(), float64(r.Max.Y+1)
@@ -88,6 +96,18 @@ func (h *HUD) abilitySlot(l *ebiten.Image, c kit.CharID, k int, s *view.SlotMode
 		face, y = ui.FontSmall(), y+3 // a name with no short form: the 8 px font, a little lower
 	}
 	h.text(l, name, float64(r.Min.X+r.Dx()/2), y, room, ui.Style{Face: face, Color: ui.ColText, Align: ui.AlignCenter})
+}
+
+// slotTag is a word along the foot of slot box r, on a shade the width
+// of the box (「沒有目標」, 「回到標記」, 「免冷卻」, 「3級開放」), in the
+// 12 px font: the 8 px font was a few pixels of noise at 1x (the look
+// review of M4). It is centred on the box, not on the icon, so four
+// characters fit.
+func (h *HUD) slotTag(l *ebiten.Image, r image.Rectangle, word string, c color.Color) {
+	in := r.Inset(1)
+	lh := ui.LineHeight(ui.Font())
+	ui.Fill(l, image.Rect(in.Min.X, r.Max.Y-int(lh)-2, in.Max.X, in.Max.Y), colShade)
+	h.text(l, word, float64(r.Min.X+r.Dx()/2), float64(r.Max.Y)-lh-1, float64(r.Dx()-4), ui.Style{Color: c, Align: ui.AlignCenter})
 }
 
 // slotName is the name a slot shows in room px of the 12 px font: the
@@ -101,15 +121,17 @@ func slotName(full string, room float64) string {
 }
 
 // slotKey is the slot's key cap in its top-left corner, J, K or L, with
-// Q, E or R in the small font under it.
+// Q, E or R in the small font beside it.
 func (h *HUD) slotKey(l *ebiten.Image, k int, r image.Rectangle) {
 	kc := image.Rect(r.Min.X+2, r.Min.Y+2, r.Min.X+14, r.Min.Y+17)
 	ui.Fill(l, kc, ui.ColBevelHi)
 	ui.Fill(l, kc.Inset(1), colFrame)
 	h.text(l, slotKeys[k][0], float64(kc.Min.X+kc.Dx()/2), float64(kc.Min.Y), float64(kc.Dx()),
 		ui.Style{Color: colGold, Align: ui.AlignCenter})
-	h.text(l, slotKeys[k][1], float64(kc.Min.X+kc.Dx()/2), float64(kc.Max.Y+1), float64(kc.Dx()),
-		ui.Style{Face: ui.FontSmall(), Color: ui.ColDim, Align: ui.AlignCenter})
+	// The second key beside the cap, not under it: the foot of the box is
+	// the tag's (slotTag), in the label font.
+	h.text(l, slotKeys[k][1], float64(kc.Max.X+1), float64(kc.Min.Y+2), 8,
+		ui.Style{Face: ui.FontSmall(), Color: ui.ColDim})
 }
 
 // cdText is a cooldown as the slot shows it: whole seconds rounded up,

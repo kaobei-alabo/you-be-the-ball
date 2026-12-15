@@ -24,10 +24,10 @@ func TestPieInTheSky(t *testing.T) {
 		t.Fatalf("shield %+v, want 150 for 240 ticks", st)
 	}
 	wantCD(t, s, 0, 0, 600)
-	stepT(t, s, [6]Keys{1: KeyAttack}) // 業務 hits the nearest, the shielded 實習生, for 52
+	stepT(t, s, [6]Keys{1: KeyAttack}) // 業務 hits the nearest, the shielded 實習生, for 48
 	wantHP(t, &s.Heroes[2].Core, 640)
-	if got := s.Heroes[2].St.shield(); got != 98 {
-		t.Fatalf("shield left %v, want 98", got)
+	if got := s.Heroes[2].St.shield(); got != 102 {
+		t.Fatalf("shield left %v, want 102", got)
 	}
 
 	s = sceneT(t, []kit.CharID{mgr, sal, itn}, at(0, 0), at(300, 0), at(170, 0))
@@ -41,7 +41,7 @@ func TestPieInTheSky(t *testing.T) {
 	}
 }
 
-// TestPassTheBuck: 甩鍋 — for 3 s 主管 takes 35% less, and half of each
+// TestPassTheBuck: 甩鍋 — for 3 s 主管 takes 35% less, and a fifth of each
 // hit (before his reduction) flies back as a pan at the nearest enemy
 // within 130 px, landing on the next tick.
 func TestPassTheBuck(t *testing.T) {
@@ -51,13 +51,13 @@ func TestPassTheBuck(t *testing.T) {
 		t.Fatalf("damage taken %+v", st)
 	}
 	evs := stepT(t, s, [6]Keys{1: KeyAttack})
-	wantHP(t, &s.Heroes[0].Core, 1100-52*0.65)
+	wantHP(t, &s.Heroes[0].Core, 1100-48*0.65)
 	wantHP(t, &s.Heroes[1].Core, 900)
 	if sh := of(evs, EvShot); len(sh) != 1 || sh[0].T != uint8(ShotPan) || sh[0].B != HeroID(1) {
 		t.Fatalf("shots %+v, want one pan at seat 1", sh)
 	}
 	evs = waitT(t, s, 1)
-	wantHP(t, &s.Heroes[1].Core, 900-26)
+	wantHP(t, &s.Heroes[1].Core, 900-48*0.2)
 	if h := of(evs, EvHit); len(h) != 1 || h[0].T != uint8(HitPan) || h[0].A != HeroID(0) {
 		t.Fatalf("hits %+v, want the pan", h)
 	}
@@ -120,8 +120,8 @@ func TestAtYourService(t *testing.T) {
 		t.Fatalf("minion target %d, want her", s.Minions[0].Target)
 	}
 	stepTo(t, s, [6]Keys{1: KeyUp}, 40, func() bool { return s.Heroes[0].HP < s.Heroes[0].MaxHP-20 })
-	if got := s.Heroes[0].MaxHP - s.Heroes[0].HP; !near(got, 52*0.7) && !near(got, 52*0.7+18*0.7) {
-		t.Fatalf("she lost %v, want 業務's 52 less 30%%", got)
+	if got := s.Heroes[0].MaxHP - s.Heroes[0].HP; !near(got, 48*0.7) && !near(got, 48*0.7+18*0.7) {
+		t.Fatalf("she lost %v, want 業務's 48 less 30%%", got)
 	}
 }
 
@@ -167,7 +167,7 @@ func TestThisCallIsRecorded(t *testing.T) {
 		t.Fatal("總務 130 px away is weakened")
 	}
 	stepT(t, s, [6]Keys{1: KeyAttack})
-	wantHP(t, &s.Heroes[0].Core, 1200-52*0.65)
+	wantHP(t, &s.Heroes[0].Core, 1200-48*0.65)
 	hold(t, s, [6]Keys{0: KeyLeft}, 30)                   // she walks 40 px west; the circle follows, 總務 is now inside
 	if z := s.Zones[0]; z.At != s.Heroes[0].Body.Last() { // where she stood as the tick began
 		t.Fatalf("zone at %v, she was at %v", z.At, s.Heroes[0].Body.Last())

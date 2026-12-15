@@ -19,22 +19,24 @@ var up = FxV{0, 1, 0}
 func makeDecal(b *mb, id MeshID) {
 	switch id {
 	case MeshZone:
-		b.disc(0.9, 24, withA(fxWhite, 0.10), withA(fxWhite, 0.2))
-		b.band(0.88, 1, 24, withA(fxWhite, 0.95), nil)
+		b.disc(0.9, 12, withA(fxWhite, 0.10), withA(fxWhite, 0.2))
+		b.band(0.88, 1, 16, withA(fxWhite, 0.95), nil)
 	case MeshRing:
-		b.band(0.86, 1, 24, withA(fxWhite, 0.95), nil)
+		b.band(0.86, 1, 16, withA(fxWhite, 0.95), nil)
+	case MeshRingS:
+		b.band(0.8, 1, 12, withA(fxWhite, 0.95), nil)
 	case MeshPull:
-		b.band(0.9, 1, 24, withA(fxWhite, 0.95), nil)
+		b.band(0.9, 1, 16, withA(fxWhite, 0.95), nil)
 		b.chevrons(6, 0.62, -1)
 	case MeshTaunt:
-		b.band(0.86, 1, 24, withA(fxWhite, 0.95), nil)
+		b.band(0.86, 1, 16, withA(fxWhite, 0.95), nil)
 		b.spikes(8, 1, 1.22)
 	case MeshDashRing:
-		b.disc(0.92, 24, withA(fxWhite, 0.06), withA(fxWhite, 0.14))
-		b.band(0.9, 1, 32, withA(fxWhite, 0.95), func(i int) bool { return i%4 == 3 })
+		b.disc(0.92, 12, withA(fxWhite, 0.06), withA(fxWhite, 0.14))
+		b.band(0.9, 1, 24, withA(fxWhite, 0.95), func(i int) bool { return i%4 == 3 })
 	case MeshHazard:
-		b.disc(0.92, 24, withA(fxYellow, 0.05), withA(fxYellow, 0.16))
-		b.hazard(0.9, 1, 32)
+		b.disc(0.92, 12, withA(fxYellow, 0.05), withA(fxYellow, 0.16))
+		b.hazard(0.9, 1, 24)
 	case MeshDot:
 		b.disc(1, 12, withA(fxWhite, 1), withA(fxWhite, 0.9))
 	case MeshStreak:
@@ -54,8 +56,10 @@ func makeDecal(b *mb, id MeshID) {
 			b.bar(a, 1, 0.16, withA(fxRed, 0.9))
 		}
 	case MeshShade:
-		b.disc(1, 24, withA(fxNight, 0.66), withA(fxNight, 0.55))
-		b.fadeOuter(24)
+		b.disc(1, 16, withA(fxNight, 0.66), withA(fxNight, 0.55))
+		b.fadeOuter(16)
+	default:
+		makeDecal2(b, id)
 	}
 }
 

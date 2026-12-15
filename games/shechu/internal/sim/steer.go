@@ -34,7 +34,7 @@ func (s *State) minionWalk(m *Minion) world.Pt {
 	} else {
 		goal = s.laneGoal(ln, me, m.Off)
 	}
-	step := stepToward(me, goal, st.Speed*(1-m.St.strongest(SKSlow)))
+	step := stepToward(me, goal, st.Speed*(1-m.St.slowShare()))
 	if m.Team == world.TeamRed {
 		step = world.Pt{X: -step.X, Y: -step.Y}
 	}

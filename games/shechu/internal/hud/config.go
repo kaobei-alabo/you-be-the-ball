@@ -100,6 +100,10 @@ const (
 	// stampDodges is how many lines a shout may move up to keep clear of
 	// the 社畜's names.
 	stampDodges = 4
+	// labelDodges is how many times a 社畜's head bar and name may step up
+	// to keep clear of another 社畜's (clearOfLabels); after that it slides
+	// sideways.
+	labelDodges = 1
 	bldBarW     = 48
 	bldBarH     = 4
 	bldAbove    = 0.5 // the bar and the plate over the roof

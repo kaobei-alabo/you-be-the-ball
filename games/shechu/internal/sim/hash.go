@@ -163,11 +163,42 @@ func (e *hashEnc) core(c *Core) {
 	e.pt(f.Via)
 }
 
-// lasting writes the zones on the ground and the frying pans in the air.
+// lasting writes the zones on the ground, the decoys, the areas waiting
+// to land, the effects held back and the frying pans in the air.
 func (e *hashEnc) lasting(s *State) {
 	e.u32(uint32(len(s.Zones)))
 	for i := range s.Zones {
 		e.zone(&s.Zones[i])
+	}
+	for t := range s.Decoy {
+		d := &s.Decoy[t]
+		e.core(&d.Core)
+		e.u16(uint16(d.Owner))
+		e.i32(d.Left)
+	}
+	e.u32(uint32(len(s.Drops)))
+	for i := range s.Drops {
+		d := &s.Drops[i]
+		e.u16(uint16(d.Owner))
+		e.u8(uint8(d.Char))
+		e.u8(uint8(d.Slot))
+		e.pt(d.At)
+		e.u16(uint16(d.Target))
+		e.i32(d.Left)
+		e.i32(d.N)
+	}
+	e.u32(uint32(len(s.Later)))
+	for i := range s.Later {
+		l := &s.Later[i]
+		e.u16(uint16(l.To))
+		e.u16(uint16(l.Src))
+		e.u8(uint8(l.Slot))
+		e.u8(uint8(l.Lvl))
+		e.i32(l.Left)
+		e.u8(uint8(l.E.Op))
+		e.f64(l.E.Pct)
+		e.f64(l.E.Base)
+		e.f64(float64(l.E.Dur))
 	}
 	e.u32(uint32(len(s.pans)))
 	for i := range s.pans {
@@ -188,6 +219,7 @@ func (e *hashEnc) zone(z *Zone) {
 	e.pt(z.At)
 	e.i32(z.Left)
 	e.i32(z.Next)
+	e.i32(z.N)
 }
 
 // pt writes a point.
@@ -224,6 +256,7 @@ func (e *hashEnc) missile(m *Missile) {
 	e.u8(uint8(m.Kind))
 	e.u8(uint8(len(m.Ride)))
 	e.u8(uint8(m.Ab))
+	e.f64(m.Dist)
 }
 
 // body writes a body through its getters (phys keeps the fields).

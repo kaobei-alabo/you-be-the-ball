@@ -78,6 +78,14 @@ type Model struct {
 	// through Push, and its part of every Frame.
 	fx fxState
 
+	// castAt is the render-clock tick each seat's latest press played
+	// (EvCast), or -1, for the cast clip (clips.go).
+	castAt [maxHeroID]float64
+
+	// hitSrc is the render-clock tick each 社畜 last raised a number on a
+	// minion at, so a blow on a wave raises one, not one a minion (showHit).
+	hitSrc [maxHeroID]float64
+
 	held    Dir8
 	card    bool
 	lastNow time.Duration
@@ -103,10 +111,14 @@ func newModel(me game.SeatID, teams []world.Team, w *world.World, hg worldgen.He
 	m := &Model{me: me, teams: teams, w: w, hg: hg, cfg: cfg, held: DirNone,
 		smooth: newSmoother(mk(), teams), pred: newPredictor(mk()), trainT: -1, goAt: -1, endAt: -1, swingAt: -1}
 	m.frame.Own = -1
+	for i := range m.castAt {
+		m.castAt[i], m.hitSrc[i] = -1, -1
+	}
 	for i := range m.frame.Bldg {
 		m.frame.Bldg[i].HP = 1 // whole until a picture says otherwise
 	}
 	m.fx.hg = &m.hg // the grid SetHeights gives later too
+	m.fx.walls = m.smooth.walls
 	return m
 }
 
@@ -158,6 +170,7 @@ func (m *Model) Frame(now time.Duration) *Frame {
 	}
 	m.smooth.checkDrawn(f.Units)
 	m.play(f.R, f.Units)
+	m.castClips(f.Units, f.R)
 	m.shots(f, f.R)
 	m.fx.frame(f, f.R)
 	m.numbers(f, f.R)

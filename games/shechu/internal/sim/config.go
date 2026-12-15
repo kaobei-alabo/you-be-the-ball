@@ -119,6 +119,9 @@ const (
 	MinionGrowth = 0.06
 	// MinionCap is the most alive per lane per team (a safety limit).
 	MinionCap = 9
+	// WaveShift is how much further along its lane than M1's slots a wave
+	// appears, px: world.WaveShift (it lives with the slots in world).
+	WaveShift = world.WaveShift
 
 	// The minion target rule (map.md section 5): an enemy minion or 社畜
 	// within MinionAggroR of the minion whose point is within MinionLaneR

@@ -33,4 +33,6 @@ const (
 	EvPickLock  = sim.EvPickLock
 	EvEnd       = sim.EvEnd
 	EvCancel    = sim.EvCancel
+	EvRecast    = sim.EvRecast
+	EvLand      = sim.EvLand
 )

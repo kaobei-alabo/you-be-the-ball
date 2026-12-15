@@ -78,8 +78,8 @@ func (h *HUD) slotNotice(l *ebiten.Image, line, big string) {
 	}
 }
 
-// attackSlot is the normal attack: a fist for melee, a paper plane for
-// ranged, the wait to the next swing as a dark fan, lit while held, and
+// attackSlot is the normal attack: a fist for melee, what a ranged 社畜
+// throws (a bug, a receipt, a heart …, else a paper plane), the wait to the next swing as a dark fan, lit while held, and
 // the 空白鍵 key cap under it.
 func (h *HUD) attackSlot(l *ebiten.Image, m *view.HUDModel) {
 	r := atkSlotR
@@ -90,9 +90,10 @@ func (h *HUD) attackSlot(l *ebiten.Image, m *view.HUDModel) {
 	ui.Fill(l, r, edge)
 	ui.Fill(l, r.Inset(1), ui.ColPanel)
 	cx, cy := float64(r.Min.X+r.Dx()/2), float64(r.Min.Y+r.Dy()/2)-2
-	if kit.Get(m.Char).Melee {
+	switch {
+	case kit.Get(m.Char).Melee:
 		fist(l, cx, cy)
-	} else {
+	case !attackIcon(l, m.Char, cx, cy, atkIconScale):
 		plane(l, cx, cy)
 	}
 	if m.AtkWait > 0 {
@@ -100,6 +101,10 @@ func (h *HUD) attackSlot(l *ebiten.Image, m *view.HUDModel) {
 	}
 	h.keyCap(l, ui.KeyConfirm, r.Min.X+r.Dx()/2, r.Max.Y+2, m.AtkHeld)
 }
+
+// atkIconScale is the attack slot's icon at screen px per design px: the
+// 32 px design box drawn about 24 px across, the fist's size.
+const atkIconScale = 0.75
 
 // fist is the melee attack's icon centred on (cx, cy): a clenched hand
 // of blocks, the app's pixel look.

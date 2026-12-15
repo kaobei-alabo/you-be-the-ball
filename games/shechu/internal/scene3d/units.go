@@ -76,9 +76,12 @@ func (t *template) clip(name string) *tetra3d.Animation {
 }
 
 // oneShot is whether a clip plays once and holds its last pose (models
-// marks attack and die one-shot): a downed unit stays down instead of
-// falling again every 0.9 s.
-func oneShot(name string) bool { return name == models.ClipAttack || name == models.ClipDie }
+// marks attack, cast and die one-shot): a downed unit stays down instead
+// of falling again every 0.9 s, and a hand raised to cast comes down once
+// rather than waving.
+func oneShot(name string) bool {
+	return name == models.ClipAttack || name == models.ClipCast || name == models.ClipDie
+}
 
 // playhead is where clip a stands t seconds in: wrapped for a looping
 // clip, held just before the end for a one-shot one.

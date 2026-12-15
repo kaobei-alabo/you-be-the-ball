@@ -173,7 +173,8 @@ Control rules:
 - Silence: no new ability; attacks and buffs already running continue; cancels wind-ups.
 - Taunt: overrides the player's movement and forces attacks on the taunter when in reach.
 - Chain limit: a stun, taunt, root or silence landing within 2 s after another ended lasts half as
-  long. After 3 s of control inside 6 s the target is immune for 1.5 s (a coffee-cup icon).
+  long. After 3 s of control inside 6 s the target is immune for 1.5 s (a coffee-cup icon). It is
+  the same coffee-cup immunity as 老闆的咖啡's: it blocks control and slows.
 - Every dash, blink, knockback, pull and swap is clamped to the lane band and stops at the first
   building edge.
 - Damage modifiers multiply. Shields: the newest replaces an older one from the same ability.
@@ -196,8 +197,12 @@ Control rules:
   follow-up penalty such as 爆肝 still comes; it never removes zones, auras, marks, flags or
   immunity. Every effect row carries a class (control, slow, displacement, buff, shield, debuff,
   zone) so that strip, cleanse and immunity are data, not special cases.
-- Warps (突擊檢查, the 限時動態 return, the decoy's placement) are placed, not swept: the point is
-  moved into the lane band and pushed out of any building box; there is no path check.
+- Warps (突擊檢查, the 限時動態 return) are placed, not swept: the point is moved into the lane band
+  and pushed out of any building box; there is no path check. The decoy is set out along a clear
+  line from the 秘書: if a building lies between her and the point 60 px away, it stands where that
+  line meets the building, on her side (M4 review: pushing a point inside a thin block out to the
+  nearest free ground put the standee on the block's far side, 60 px away in the air and 300 px on
+  foot, drawing fire from beyond the wall).
 - Aim exception: 突擊檢查 aims at the flagged 社畜, not at the nearest.
 
 ## The 14 社畜
@@ -207,8 +212,8 @@ Stats: HP / move px/s / attack damage / attack interval s / reach px, then per l
 1. 主管 (Manager) — tank. 1100 / 72 / 40 / 1.2 / 36; +120, +4.
    Attack 拍肩: a pat with a rolled report. Weak on purpose.
    1 畫大餅 (cd 10): shield 150 (+25/level) for 4 s on the nearest allied 社畜 within 160 px, else self.
-   2 甩鍋 (cd 14): for 3 s he takes 35% less damage, and half of each hit (before the reduction) is
-     thrown as a frying pan at the nearest enemy within 130 px.
+   2 甩鍋 (cd 14): for 3 s he takes 35% less damage, and a fifth (20%) of each hit (before the
+     reduction) is thrown as a frying pan at the nearest enemy within 130 px.
    3 臨時開會 (cd 40): all enemies within 120 px are pulled 70 px to him and stunned 1.0 s; allies
      within 120 px take 15% less damage for 3 s.
 
@@ -221,7 +226,7 @@ Stats: HP / move px/s / attack damage / attack interval s / reach px, then per l
    3 本通電話將會錄音 (cd 38): for 4 s a 100 px circle follows her; enemies inside deal 35% less
      damage; when it ends, enemy 社畜 still inside are stunned 1.25 s.
 
-3. 業務 (Sales) — fighter. 900 / 94 / 52 / 0.9 / 36; +85, +5.
+3. 業務 (Sales) — fighter. 900 / 94 / 48 / 1.0 / 36; +85, +5.
    Attack 公事包揮擊: every third hit also flicks a business card for +20 (+3/level).
    1 陌生開發 (cd 8): dashes to the nearest enemy within 170 px, 70 (+12/level); his next attack is
      instant. No target: dashes 90 px forward, no damage.
@@ -248,9 +253,9 @@ Stats: HP / move px/s / attack damage / attack interval s / reach px, then per l
      of its missing health. If it dies within 0.5 s, 80% of the cooldown is refunded.
 
 ### Ranged
-6. 工程師 (Engineer) — marksman. 650 / 78 / 54 / 1.0 / 160; +60, +6.
+6. 工程師 (Engineer) — marksman. 650 / 78 / 54 / 1.1 / 160; +60, +6.
    Attack 丟 Bug: a green pixel bug at 360 px/s; every fourth shot adds 24 damage over 2 s.
-   1 緊急上線 (cd 7): a line of code 200 px long, 20 px wide toward the nearest enemy: 90
+   1 緊急上線 (cd 7): a line of code 200 px long, 20 px wide toward the nearest enemy: 60
      (+13/level) to every enemy on it. No target: fires forward.
    2 已讀不回 (cd 11): the nearest enemy 社畜 within 170 px is silenced 1.6 s and takes 40 (+6/level).
    3 通宵加班 (cd 40): for 7 s attack interval -45% and reach +30 px; then 爆肝: -30% move speed 2 s.
@@ -282,7 +287,7 @@ Stats: HP / move px/s / attack damage / attack interval s / reach px, then per l
    3 尾牙紅包 (cd 40): allied 社畜 within 160 px heal 160 (+22/level) and get +30% move speed for
      3 s; allied minions within 160 px are fully healed.
 
-10. 專案經理 (Project Manager) — support, enabler. 700 / 85 / 40 / 1.0 / 130; +70, +4.
+10. 專案經理 (Project Manager) — support, enabler. 700 / 85 / 46 / 1.0 / 130; +70, +6.
    Attack 貼便利貼: a sticky note at 320 px/s; the third note in a row on the same target slows it
    20% for 1 s.
    1 改需求 (cd 9): 55 (+9/level) to the nearest enemy 社畜 within 160 px; each of its abilities on
@@ -293,9 +298,9 @@ Stats: HP / move px/s / attack damage / attack interval s / reach px, then per l
      60%, ability 3 by 25%; +20% move speed for 5 s.
 
 ### Added by the owner (v3)
-11. 法務 (Legal) — mage, control. Ranged. 640 / 76 / 40 / 1.1 / 140; +58, +4.
+11. 法務 (Legal) — mage, control. Ranged. 640 / 76 / 46 / 1.1 / 140; +58, +6.
    Attack 存證信函: an envelope with a red seal at 340 px/s; +30% to a target that is rooted,
-   silenced or seized.
+   silenced or seized, or inside her 競業禁止 (one bonus, counted once).
    1 法院傳票 (cd 11): a 55 px circle is drawn on the nearest enemy within 160 px; after 0.8 s every
      enemy inside takes 90 (+14/level) and is rooted 1.25 s. (Delayed and avoidable, unlike 人資's.)
    2 假扣押 (cd 13): yellow-black tape wraps the nearest enemy 社畜 within 150 px: it loses its
@@ -304,7 +309,8 @@ Stats: HP / move px/s / attack damage / attack interval s / reach px, then per l
    3 競業禁止 (cd 42): a 90 px contract circle on the nearest enemy 社畜 within 170 px for 4 s,
      staying where cast: an enemy 社畜 whose centre is inside cannot start an ability (a no-cast
      area checked at the press, not a status; wind-ups already running continue). Walking out is
-     the answer; 老闆的咖啡 does not help inside. 存證信函's bonus applies to units inside.
+     the answer; 老闆的咖啡 does not help inside. 存證信函's bonus applies to units inside
+     (the same +30%, counted once: a rooted unit inside also takes +30%, not +69%).
 
 12. 行銷 (Marketing) — marksman, mobile. Ranged. 680 / 92 / 40 / 0.85 / 150; +62, +5.
    Attack 按讚: a pink heart at 380 px/s; each hit in a row on the same target deals 5% more, up
@@ -320,18 +326,19 @@ Stats: HP / move px/s / attack damage / attack interval s / reach px, then per l
      unit twice. Jumps go to 社畜, minions and the decoy; buildings are skipped. It resolves in one
      step of the game.
 
-13. 秘書 (Secretary) — support, protector. Ranged. 680 / 88 / 32 / 1.0 / 120; +60, +3.
+13. 秘書 (Secretary) — support, protector. Ranged. 800 / 88 / 42 / 1.0 / 120; +60, +3.
    Attack 遞文件: a manila folder at 360 px/s. Plain.
-   1 老闆的咖啡 (cd 11): the nearest allied 社畜 within 150 px that is slowed, rooted, silenced,
-     seized, stunned or taunted (else the nearest ally, else herself) is freed from all of those and
-     gets 1.5 s of the coffee-cup immunity (blocks control and slows; not knockbacks, pulls or swaps).
+   1 老闆的咖啡 (cd 11): the nearest other allied 社畜 within 150 px that is slowed, rooted,
+     silenced, seized, stunned or taunted (else herself if she is, else the nearest ally, else
+     herself) is freed from all of those and gets 1.5 s of the coffee-cup immunity (blocks control
+     and slows; not knockbacks, pulls or swaps).
    2 幫您排開行程 (cd 14): the nearest allied 社畜 within 150 px (else herself): the next ability 1
      or 2 it uses within 5 s has no cooldown. Never ability 3, and never 幫您排開行程 itself.
    3 董事長立牌 (cd 40): a life-size cardboard chairman, set 60 px from her toward the nearest
      enemy, 350 (+40/level) HP, 6 s. Enemies aim at it as if it were a 社畜.
 
-14. 稽核 (Internal Audit) — assassin. Melee. 700 / 98 / 56 / 0.9 / 34; +65, +6.
-   Attack 抽查: a jab with a magnifying glass; +25% to an enemy 社畜 with none of its teammates
+14. 稽核 (Internal Audit) — assassin. Melee. 640 / 98 / 56 / 0.9 / 34; +65, +6.
+   Attack 抽查: a jab with a magnifying glass; +15% to an enemy 社畜 with none of its teammates
    within 120 px.
    1 列管 (cd 9): a red 「查」 stamp flies to the nearest enemy 社畜 within 200 px: 40 (+6/level), and
      it is flagged for 6 s (everyone sees the mark). One flag at a time.

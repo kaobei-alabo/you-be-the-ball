@@ -91,6 +91,7 @@ One line each. The rest of the document is written as resolved.
     at 60 TPS** for the worst fight, and ≤ 32 allocations per Step including the Picture.
 21. Wave formation: 工讀生 28 px behind (map.md) puts one 上路 slot inside the 總公司 box →
     **工讀生 at d = 100, the two 派遣人員 at d = 128, ±20 px across**; a world test checks all 18 slots.
+    (Moved 193 px further along each lane at M4: question 14.)
 22. Version string: "1" from the start vs "0.N" during the build → **"0.N", bumped whenever Picture,
     Input or Event change; "1" at done**.
 23. CI: add a race step and also run the packages again under xvfb (simulation) vs exclude them from
@@ -438,8 +439,12 @@ type Passive struct{ Every int; Row bool /*count Every over hits in a row on one
 // config.go: HRShotSpeed 320 (design.md gives 人資's memo none), IsolatedR 120 (稽核's 抽查),
 // RegenStep 0.05 HP/s (every Regen and RegenLvl is a whole number of them; Validate checks it).
 // M2 rows: every ability's Name and CD (shown by the HUD). M3: the 18 rows of the six melee 社畜 are
-// written (chars_melee.go, chars_added.go) and pinned by rows_test.go; the other 24 have their name
-// and CD only until M4, and (*Ability).Written() reports false for them (the sim refuses their keys).
+// written (chars_melee.go, chars_added.go) and pinned by rows_test.go. M4: the other 24 are written
+// too (chars_ranged.go, chars_added.go), pinned by rows_ranged_test.go; all 42 report Written() (the
+// sim still refuses an unwritten row's key at no cost). M4 config.go: LineRange 200 (緊急上線 aims
+// within its line's length), PostSpeed 380 (觸及率's post, 行銷's heart speed), MarkerLife 6 s (the
+// 限時動態 marker; design.md names no time), DecoyLook 300 (董事長立牌 faces the nearest enemy this
+// near, else her facing), DecoyKind 3 (world.KindDecoy as a number; a sim test checks they agree).
 // config.go (M3): DashSpeed 600 (every dash, run-through and dash-away; design.md names none),
 // StampSpeed 480 (列管's stamp), RunPast 40 (跑腿 runs max(150, d + 40) px, so a target up to 180 px
 // away is passed), AwayLook 300 (how far 準時下班 looks for the enemy it dashes from).
@@ -511,6 +516,51 @@ type Alert int16    // AlertTrainSoon (14:00), AlertLastTrain (15:00), AlertLigh
 type SK uint8       // status kinds SKStun … SKMeeting (4.6); M2 runs SKSlow and SKDoT
 ```
 
+Since M4 (all 14; decoy.go, wave slots in wave.go): the 24 rows of the eight other 社畜 run on the
+same interpreter, extended only by general pieces: `Effect.Delay` (a `Later` held in `State.Later`,
+counted down in step 3, dropped when its 社畜 dies or goes 去開會; 爆肝), `Effect.Once` (a hidden
+`SKOnce` status on the target, never pictured; 改需求), `DeliverDelay`/`DeliverGrow` (a `Drop` in
+`State.Drops`: placed at the press, counted down in step 3, landing in step 9 on whoever is inside
+then, with an `EvLand`; 法院傳票, Logo 再大一點), `AreaLine` (from the caster toward the locked
+point), `AreaChain` with falloff, `Zone.Ramp`, `Zone.OwnerOn`, `ScaleDistance` (the press distance,
+kept in `Missile.Dist` for a flying row), `OpMark`, `SKExtraTarget` on attacks (the same blow to the
+nearest other enemy within R of the target, `nearestFoe`), the recast (a press of the row's key while
+`Hero.Recast` lives is the return, before every other check: refused at no cost while stunned,
+rooted, taunted, winding up or on a forced move; never blocked by silence or a 競業禁止; a waiting
+free cast is not used; one `Forced` warp placed by phys in step 8; only when that Place runs do the
+marker go and `EvRecast` go out with its point (`returned`), so a knockback or stun that wins the
+tick's settle leaves the marker and tells the screen nothing), and
+the decoy: `State.Decoy [2]Decoy` by team, ids `DecoyID(t)` = 48 + team (a 秘書 is picked once a
+match, so in play there is one at most; twins exist only in mirror tests), a fixed non-blocking body
+on the Walk layer set out by `standeeSpot` (the point 60 px toward the enemy if `LineClear` from
+her, else as far as `SweepFrom` from her gets: never on the far side of a thin block, which a plain
+`PlaceNear` did for about 1 in 270 placements) then `Spawn` (so CheckSolid covers
+it), offered as a 社畜 by every search of its enemies (`offerHeroes`, `foeTarget`, `chain`,
+`touching`, minions; buildings after minions and dropped when a minion enters range), counted as an
+enemy 社畜 by every `Who`, taking only damage and damage over time (`decoyTakes`), never a teammate,
+giving nothing when it falls. Two rules keep the seat order out of same-tick casts (found by the
+duel bench, TestDuelsIgnoreTheSeat): the strips and cleanses of step 4's releases, and the decoys,
+wait until every release of the tick has gone off (`holdOff`, `takeOffHeld`), so 假扣押 strips a
+甩鍋 cast the same tick and an area of the same tick never finds a decoy only because its 秘書 sits
+lower; and a control that began this very tick does not count as "already under control" for the
+chain gap, so two same-tick controls are halved alike. Waves appear at `WaveSlots()`, which is
+`world.WaveSlots` (moved `world.WaveShift` = 193 px along each lane: 4.9, question 14). `heal` sets
+HP to the capped sum rather than adding the difference (a float sum had put a fully healed minion a
+hair over its most).
+
+Fixed at M4's review (each pinned by a test in sim review_m4_test.go): a rider may name a second
+condition (`kit.Passive.Or`), so 存證信函's +30% counts once for a target both rooted and inside
+競業禁止; every slow (an ability's, an attack rider's) goes through `slowable`, which refuses it under
+either coffee-cup immunity (SKImmune and SKChainImmune: design.md has one immunity, "control and
+slows"); 爆肝 is `kit.Effect.Burnout`, a slow by every rule but its own status kind SKBurnout, so the
+picture says 爆肝 (`rules.StatusBurnout`) and the view no longer guesses; the line (`inLine`) hits a
+building whenever the strip crosses its box (`stripCrosses`), and a locked point on the caster
+herself aims along `Walked`; a MissFacing press with no target turns `Facing` to `Walked`, so the
+drawn yaw is the way it goes; 老闆的咖啡 takes a held teammate, then herself if held, then the
+nearest teammate; a Drop or an ability missile whose caster is in a meeting (`gone`: `Meeting`, not
+the never-true "body not live and not dead" of before) is called off with `EvCancel`; `chain` at a
+neutral unit does not jump (it indexed `Decoy[2]`).
+
 Since M3 (the interpreter; cast.go, target.go, deliver.go, area.go, effect.go, zone.go,
 forced.go, control.go, status.go): presses of Ab1-Ab3 cast through the pipeline of 4.7 in three
 passes over the seats in step 4 (0: wind-ups of casters now stunned, silenced or out of play are
@@ -523,7 +573,8 @@ after which `arrivals` delivers the hits of the 社畜's own moves in two passes
 touched is read first, then delivered, so two 總務 charging each other both land). Zones tick in
 step 3 after the statuses; a status a zone puts on lasts until its next tick. Statuses: one of a
 kind and source and ability (refreshed), control one of a kind (the longer wins), the chain limit,
-3 s in 6 s → SKChainImmune 1.5 s, coffee SKImmune blocks control and slows; added kinds SKRefund
+3 s in 6 s → SKChainImmune 1.5 s, coffee SKImmune; both block control and slows (since M4's
+review: `slowable`); added kinds SKRefund
 (轉正機會's 0.5 s watch) and SKAggro (a minion going for 客服; not control). HitKind gains HitAbility
 and HitPan, ShotKind ShotAbility (列管's stamp) and ShotPan (甩鍋, lands next tick), EvKind EvCancel.
 `Speed` is 0 while stunned or rooted. Cooldowns run on while a 社畜 is dead or away. As decided
@@ -586,7 +637,7 @@ Files: info.go, options.go, teams.go, input.go, picture.go, pack.go, event.go, m
 result.go (+ net_test.go, size_test.go).
 
 ```go
-var Info = game.Info{ID: "shechu", Name: "社畜亂打", Version: "0.4", MinPlayers: 2, MaxPlayers: 6,
+var Info = game.Info{ID: "shechu", Name: "社畜亂打", Version: "0.5", MinPlayers: 2, MaxPlayers: 6,
 	PlayerStep: 2, Bots: false, Mode: game.Realtime, Options: options()} // 分隊, 選角時間, 節奏
 
 type Input struct{ Up, Down, Left, Right, Attack, Ab1, Ab2, Ab3 bool } // held only; comparable
@@ -627,7 +678,7 @@ const ( AnimIdle, AnimWalk, AnimAttack = uint8(sim.ActIdle), … )      // HeroP
 const ( StatusStun = 1 << sim.SKStun; … StatusSlow = 1 << sim.SKSlow; … StatusDoT = 1 << sim.SKDoT; StatusRush = 1 << 31 ) // HeroPic.Status: bit k = SK k (every kind named, M3); 31 趕打卡
 const ( UnitStunned uint8 = 1 << iota; UnitRooted; UnitSlowed; UnitTaunted; UnitAwake ) // UnitRec.Status
 func StatusOf(c *sim.Core) uint32                                       // a unit's statuses as HeroPic.Status bits
-const PictureV = 4                                                      // Picture.V (3: Pick filled, Score in the Ending; 4: cooldowns, shields, zones, flags, wind-ups)
+const PictureV = 5                                                      // Picture.V (3: Pick filled, Score in the Ending; 4: cooldowns, shields, zones, flags, wind-ups; 5 (M4): decoys, markers, drops in Zones, HeroFreeCast and HeroRecast set)
 const ( EndNone, EndHQ, EndLights, EndForfeit, EndDraw uint8 = … )      // Picture.End>>2 (sim.EndReason values)
 func AppendUnit(dst []byte, r UnitRec) []byte // packs a minion/creature record (8 B; Kind stored as Kind-1 in 3 bits)
 func AppendBldg(dst []byte, r BldRec) []byte  // packs a building record (4 B); with no records Building(i) reads whole
@@ -775,6 +826,54 @@ The Model's buildings start whole (`BldShow.HP` 1) until a picture says otherwis
 draws a building's bar only in the fight or its Ending, once it has taken damage (the padlock
 plate whenever it is locked).
 
+Since M4 (effects of the ranged eight; fxdata_ranged.go, fxkinds.go, fxmesh_decal2.go,
+fxmesh_fly2.go): all 42 recipes are made (no stand-in). `Meshes()` holds 27 decals and 37 flyers
+(`MeshRingS` a 12-segment rim for small rings; segment counts trimmed so the ground batch stays
+light). A recipe has six stages: `CastGo`, `CastWind`, `CastExtra` (甩鍋's pan; each **EvChain**
+jump of 爆紅, N 1..4, drawn `ChainGapSecs` 0.12 s apart, from where the last jump landed if the
+unit it leaves is gone), `CastEach` (played on every allied 社畜 within `FxRecipe.Allies` px of the
+caster: 尾牙紅包 160, 死線提前 the whole map), `CastLand` (an **EvLand**: 法院傳票's summons and
+Logo 再大一點's logo land at its X/Y; or an EvShot of kind ShotFromAbility of a `Missile` row,
+觸及率's post, at its arrival N ticks on; or a 董事長立牌 first pictured) and `CastBack` (an
+**EvRecast**: the 限時動態 return, a streak from where she was drawn the frame before to the
+marker; or a 董事長立牌 gone from the pictures, lying flat). `FxRecipe.Lasting`/`LastKind` is
+drawn at each `ZoneKindMarker` or `ZoneKindDecoy` ZonePic while pictured (the story ring and pin,
+the decoy's carpet), blinking in its last 1.5 s; `fxState.push` tracks them. New anchors:
+`AtLocked` (the target's drawn point at the press: aimed areas stay where laid), `AtAim` (a strip
+from the press point toward the target, else along the caster's drawn Yaw: 緊急上線), `AtShove`
+(the target's path since the part began: 退件's knockback), `AtHop` (a jump's strip). `FxPart`
+gains `Col2` (a decal's tint moves to it over its life: 改稿 heating up) and `Far` (size by the
+distance cast, 0..`FarPx` 210). Status looks of the ranged eight: silence (the grey 已讀 bubble),
+reach (通宵加班's glow and monitor), 爆肝 (a pale cloud, 「爆肝…」), mark (查帳's reticle and a
+circling receipt), seize (two loops of tape), immune (老闆的咖啡's cup), free cast (the calendar
+page). 爆肝 shows when the picture's StatusBurnout bit says so (the sim's SKBurnout since M4's
+review; the view's old guess from a slow after the reach ended, `BurnoutSecs`, is gone).
+Since M4's review: a raised prop set beside its unit (the kanban board, the office door, the
+monitor, the bubble, the cup) is moved to the unit's other side, or onto it, when its point is not
+free (`clearOf`, fxclear.go; the smoother's walls), so none is drawn standing in a wall
+(TestPropsStayOffWalls); no effect colour that is not team-tinted lies within 25° of blue's hue or
+17° of red's (TestEffectsKeepOffTheTeamColours: 改稿's heat now ends magenta, the decoy's carpet is
+purple, 法院傳票 parchment, 爆紅 pink, 站立會議 lime, the water aqua); a 社畜's blow on a wave raises
+its 社畜 numbers and one minion number, not one a minion (`showHit`).
+`ShotMesh` also gives each ranged 社畜's normal attack its own piece (bug, receipt, paint, plane,
+note, letter, heart, folder) and 觸及率's post. New status bits `StatusAtkInterval`,
+`StatusReach`, `StatusDmgTaken`, `StatusDmgDealt`, `StatusNextAttack`, `StatusExtraTarget`; new
+icons `IconBurnout`, `IconFreeCast`. `SlotModel.Recast` is set while `HeroRecast` is on the
+限時動態 slot. Sample: `SampleStatus(bits)`. TestEffectBudget counts, for each 社畜, its heaviest
+stage at its heaviest moment (CastEach on three allies, five chain jumps) plus its lasting looks
+and the status looks only it gives, and sums the six heaviest 社畜 (M4: 576 alpha, 1,558 opaque).
+
+Since M4 (units; decoy.go, clips.go): every `ZoneKindDecoy` ZonePic is also a `Unit` of
+`world.KindDecoy` (id 48 + its owner's team, as sim's `DecoyID`), made by the Smoother from the
+picture's zones: drawn exactly where pictured (never lerped: a new decoy set elsewhere is a
+placement and snaps), standing toward the camera (facing south: the picture sends no facing), HP
+from the record and MaxHP the most seen, and no corpse when it goes (it has no die clip; the
+effects lay the board flat). A 社畜 whose EvCast has played plays `cast` from the press for
+`CastClipSecs` (0.6 s, the models' clip) unless it is down or a swing pictured after the press
+plays `attack`; a guest that skipped pictures plays it from the newest one's tick like every
+effect (TestTheDecoyIsDrawnAsAUnit, TestAPressPlaysTheCastClip, both at a picture a tick and every
+third).
+
 The predictor walks one `SlideFrom` of the walk step a tick, the step being the held Dir8's unit
 vector (y south, 0 = east, counter-clockwise) × `HeroPic.Speed` (read as whole px/s) / TPS, each
 axis rounded to 1/16 px with `math.Round`. The host must walk with exactly this step for the
@@ -903,12 +1002,14 @@ Conventions scene3d relies on:
 ### 2.9 `internal/models` — every unit as in-memory glTF (pure; world, kit, qmuntal/gltf)
 
 Files: skel.go, geom.go, body.go, heads.go, heroes_a.go … heroes_d.go, minions.go, creatures.go,
-decoy.go, shots.go, anims.go, variants.go, glb.go, pose.go; since M1 also figure.go (the capsule
-figure, since M2 only the decoy's until M4) and palette.go (team slots and shared colours); since M2
-also build.go (Spec, Model, Build), shapes.go (tube, sphere, box, per-triangle paint), rig.go (clip
-keying and fitting to the foot), hero.go (the 社畜 look as data, props) and heroes_a.go (主管, 業務,
-工程師), heroes_b.go (客服, 會計, 實習生), heroes_c.go (the other eight as placeholders on the
-real body, M4 replaces them).
+decoy.go, anims.go, variants.go, glb.go, pose.go, palette.go (team slots and shared colours),
+build.go (Spec, Model, Build), shapes.go (tube, sphere, box, per-triangle paint), rig.go (clip
+keying and fitting to the foot), hero.go (the 社畜 look as data, props), heroes_a.go (主管, 業務,
+工程師), heroes_b.go (客服, 會計, 實習生), and since M4 heroes_c.go (總務, 稽核, 設計師, 人資),
+heroes_d.go (專案經理, 法務, 行銷, 秘書), hair.go (long hair down the back, a bun, a high
+ponytail, hats, a lanyard cord, a watch, ear hoops) and decoy.go (the 董事長立牌). M1's capsule
+figure (figure.go) is gone: since M4 every kind has its real model. There is no shots.go: thrown
+pieces and effect meshes are view's (fxmesh*.go) and scene3d's pooled shots, not glTF models.
 
 ```go
 type LOD uint8 // LODPlay, LODClose
@@ -933,12 +1034,26 @@ Since M2: colour is painted per triangle from a palette of slots, a vertex split
 meet; the team owns two slots (a minion's suit and cap, a 社畜's company lanyard on the collar and
 ID badge), so blue and red builds share every vertex. Clips: 社畜, minions and creatures have idle,
 walk, attack and die (attack and die one-shot; die ends down, kneeling or tipped, still inside the
-foot); the decoy idle and walk. The 社畜 skeleton has 13 joints: the spike's 11 plus `prop_L` and
+foot); since M4 a 社畜 also has `cast` (0.6 s, one-shot: the free hand goes up beside the head and
+comes back to rest; the hand that holds no prop, because a prop raised overhead would have to be
+shrunk for every clip); the decoy idle and walk. The 社畜 skeleton has 13 joints: the spike's 11 plus `prop_L` and
 `prop_R` in the hands, which clips turn against the arm's pitch so a held prop keeps pointing the way
 it is held. Build damps a clip that would leave the foot (towards the held pose, by the largest
 factor that fits), shrinks a prop that still would, checks the poses drawn between keys, and fails
 if the model still leaves its foot; tests require every clip to keep ≥ 60% of its motion and every
 prop ≥ 60% of its size. Building the cast for 6 seats takes about 80 ms on one core (M3 Pro).
+
+Since M4 all 14 社畜 are real (790-900 triangles in play, 2,000-2,110 close; the six of M2
+unchanged), each with its own hair, outfit colours and prop (TestEveryLookIsItsOwn: every pair
+differs clearly in hair or top colour, and no top is near a team colour). Parts that hang off the
+head (long hair, a bun, a pony, a cap's peak, a pompom) stand clear of the skull and the back where
+they can, since a 社畜 is drawn in a layer batch. The decoy is a cardboard standee of the chairman
+(272 triangles): flat cards with plain brown edges and back on a strut, its front printed as a mosaic
+of flat quads side by side (a detail standing off a big flat card showed through it at the game's
+distance), the name plate across its knees the team's colour. Measured with `-cpu 1` on the M-series
+Mac used for M4 (shared with other work): 6 seats 101-105 ms, all 14 (39 models, 2.8 MB) 155-160 ms,
+the 14 close-ups 256-261 ms; TestBuildIsQuick asserts them (150 / 300 / 300 ms) only with
+`SHECHU_BUDGET=1`, and the bytes (2 / 4 / 3 MiB) everywhere.
 
 ### 2.10 `internal/scene3d` — Tetra3D (Ebitengine side)
 
@@ -995,7 +1110,17 @@ Since M3 (fx3d.go, fxmesh3d.go): every shot and flying effect piece is a pooled 
 dynamic batch (opaque, back faces culled, sorted back to front) and every decal in ONE more
 (blended, in index order), so all effects cost two draws (TestFxDrawsFew); `placeFrame(f, mask)`
 places both, `place(shots, mask)` only the first. Tetra3D's depth texture is coarse, so a large
-decal can show through low kerbs at its rim.
+decal can show through low kerbs at its rim. Since M4 `thrownPose` poses every `view.ShotMesh`
+shot: a ranged 社畜's attack head first at 1.3 times its mesh, its middle at least 0.85 units up
+(flat paper flutters); 觸及率's post faces the camera and grows from 0.9 to 1.7 times its mesh over
+its first 0.55 s, so a post from afar lands bigger; a pan or seal tumbles as before
+(TestThrownStaysUp holds every one above the flying height). All 42 abilities' looks at once still
+cost two draws (TestFxDrawsFew); fxm4_test.go draws every status look and the ranged shots.
+Since M4 `cast` is one-shot like `attack` and `die` (the hand comes down once and holds);
+TestEveryModelLoads asks every 社畜 for it; the picture test adds every 社畜 wall spot again in
+the cast pose (castSpots) and the decoy's own wall spots; the teamfight crowd of
+TestLayersDrawLikeSingles and TestTeamfightDraws draws its six 社畜 from all 14 in turn (three
+turns) with a 董事長立牌 among them: 61 bodies in 11 layers, 30 Tetra3D draws (limit 42).
 
 Tetra3D's own collision and bounds types are never used for gameplay. Statics are shadeless
 (worldgen bakes their light); units get one ambient and one sun. A unit model faces +Z, so the
@@ -1082,12 +1207,30 @@ Draw: 載入中 until the assets are ready and uploaded (one Upload slice a Draw
 image at (0, 28k), names over it clipped to the world view, then the HUD layer. The menu item's
 label is the setting in force; choosing it switches to the other.
 
+Since M4 (hud): every one of the 42 abilities has a drawn icon (icons_ranged.go; no stand-in
+letter, TestEveryAbilityHasAnIcon), and each ranged 社畜's normal attack its own (the attack slot
+and the kit card). A slot whose press is the 限時動態 return (`SlotModel.Recast`) is edged pink and
+says 「回到標記」 instead of its cooldown; a slot with a free cast waiting (`Free`) is edged green
+and says 「免冷卻」. Status icons 爆肝 (an empty battery) and 免冷卻 (a cleared calendar page) join
+the row. The pick screen's 「需要隊友」 is a small two-person badge in the card's corner, clear of the
+face, in a 1v1 only, and the hovered 社畜's line ends 「需要隊友」 (TestNeedsTeammateMark). The pick
+screen names roles as the kit card does (鬥士, not 戰士).
+Since M4's review: a slot's tags (「回到標記」, 「免冷卻」, 「沒有目標」, 「3級開放」) are in the 12 px label
+font on a strip the width of the box (the 8 px font was unreadable at 1x), a waiting return or free
+cast frames the whole box 2 px thick, and the second key (Q E R) sits beside the key cap; two 社畜
+whose head bars and names would overlap are drawn one a step above the other, and a third slides
+sideways by at most half a label (`clearOfLabels`, `labelDodges` = 1), so no name floats far over
+the wrong head; damage numbers keep off each other as well as off names; a shout stays below the
+top bar and keeps off the status icons over a name. In a wave-sized crowd the numbers still pile
+up once they run out of dodges (four lines), and a shout may still sit a few lines over its
+caster.
+
 ### 2.12 `internal/devdrive` and `internal/proof` (pure)
 
 ```go
 // devdrive: scripted key holders for tests and cmd/devplay. NOT computer players; never in the app.
 type Driver interface{ Next(p *rules.Picture, me game.SeatID) rules.Input }
-func Caster(seed uint64) Driver       // M3: along a lane until an enemy 社畜 is within 400 px, then at it, Attack held, every ready ability pressed (each key at most once in 15 frames)
+func Caster(seed uint64) Driver       // M3: along a lane until an enemy 社畜 is within 400 px, then at it, Attack held, every ready ability pressed (each key at most once in 15 frames); M4: a 限時動態 marker is gone back to 0-2 s after the cast
 func Bully(seed uint64) Driver        // M3: stands where its knockbacks, charges, pulls and swaps send the nearest enemy 社畜 into its nearest wall (or dashes into walls), casting everything ready
 func Stand() Driver
 func Lane(lane int) Driver            // walk out, hold Attack, press abilities when ready
@@ -1103,7 +1246,8 @@ func Dir(d int) rules.Input           // the arrows of direction d (0..7 from ea
 type RunConfig struct{ Seats int; Seed uint64; Ticks int; Drivers func(game.SeatID) devdrive.Driver; Options game.Options; Start time.Duration; Picks []kit.CharID /*nil: the Pick phase runs*/ }
 type Report struct{ Hashes []uint64; Result []byte; MaxFrameBytes, MeanFrameBytes, MaxEvents, MaxMinions, Casts, Forced int }
 func Cast(n int) []kit.CharID              // n different 社畜 for RunConfig.Picks
-func MeleeCast(n int) []kit.CharID         // n of the six melee 社畜 (M3: every ability written)
+func MeleeCast(n int) []kit.CharID         // n of the six melee 社畜
+func CastOf(seed uint64, n int) []kit.CharID // M4: n of all 14 in turn from seed (seeds 0..6 of a 3v3 field each three times)
 // RunConfig.Scene func(frame int, s *sim.State): called before every Step to stage a fight (moves through phys only);
 // Report.Casts, Report.Forced: EvCast events, and 社畜-frames pictured with HeroForced.
 func Run(t testing.TB, c RunConfig) Report // fails at the first CheckSolid error with tick, body, position;
@@ -1166,6 +1310,22 @@ events it passes 1.7 KB.
   and no `-shot-at` it shoots each ability 0.2, 0.6 and 1.2 s after its press, and the kit card).
   A dev scene that places 社畜 bumps `State.Tick` once first, as proof's scenes do (phys allows one
   move a body a tick). `cmd/shechu3d -shot` also shoots each lane a third of the way along and an alley.
+  Since M4: driver `fighter` (any of the 14 as its kind plays: walks 中路 with its wave until an
+  enemy 社畜 is within 400 px; melee close in, ranged keep at 0.85 of their reach and step back
+  inside 0.55, supports keep by their nearest teammate on the side away from the enemy; every
+  ready ability pressed, the 限時動態 return 70 frames after the marker shows; `-seats 6 -drive
+  fighter -self fighter` is a 3v3 brawl at 宵夜街); `centre-caster` also goes back to its
+  marker; `-scene abilities` works for any of the 14 by `-pick` (seat 2, the ally, is put on its
+  mark at 70% health so a heal has someone to go to; a 限時動態 cast walks away and presses again
+  1.5 s later; `showExtra` adds later shots where an ability is worth one, such as 爆肝 7.4 s
+  after 通宵加班, the revision zone heating up, the chairman standing); `-scene teamfight-worst`
+  fields the six 社畜 of the heaviest looks (主管, 行銷, 設計師, 秘書, 法務, 業務: melee and ranged
+  on both sides; M3's melee six by `-pick`) and makes a 社畜 below 35% health whole, so all six
+  stay in view casting; the ghost check also tests every 董事長立牌 record (its point; a new one
+  elsewhere is a placement, so no hull); `-bench` also prints the process's peak RSS (the host,
+  every guest and the window together) and the Go heap, and misses the 900 MB budget above it.
+  `cmd/shechu3d -cast dir` shoots all 14 社畜 and both 董事長立牌 standing together on 宵夜圓環
+  from the game camera (idle, cast, walk, from behind) at `-detail`.
 
 ---
 
@@ -1340,7 +1500,7 @@ are design.md and map.md's; only the mechanism is described here.
 ### 4.1 State types (host only, never sent)
 
 ```go
-type UnitID uint16 // 1..6 heroes (seat+1), 16..29 buildings, 32..47 creatures, 48 decoy, 64+ minions (blue even, red odd, allocated in mirror pairs)
+type UnitID uint16 // 1..6 heroes (seat+1), 16..29 buildings, 32..47 creatures, 48/49 decoys (48 + team), 64+ minions (blue even, red odd, allocated in mirror pairs)
 type UnitKind uint8 // UnitHero, UnitMinion, UnitCreature, UnitBuilding, UnitDecoy (not Hero…: those are the struct types below)
 
 type Core struct {
@@ -1373,12 +1533,14 @@ type Stats struct{ Kills, Deaths, Assists int32; Damage, BldgDamage, Healing flo
 type Missile struct{ From UnitID; Seat int8; Team world.Team; To UnitID; At world.Pt; Speed, Dmg float64; Kind ShotKind; Hit HitKind; Ride []kit.Effect }
 type Hit struct{ From UnitID; Seat int8; Team world.Team; To UnitID; Dmg float64; Kind HitKind; Ride []kit.Effect }
 type Decoy struct{ Core; Owner UnitID; Left int32 }
+type Drop struct{ Owner UnitID; Seat int8; Char kit.CharID; Slot int8; At world.Pt; Target UnitID; Left, N int32 } // M4: an area landing later
+type Later struct{ To, Src UnitID; Slot, Lvl int8; Left int32; E kit.Effect }                                     // M4: an effect held back by its Delay
 
 type State struct {
 	Tick uint32; Phase Phase; PhaseT int32; Clock int32 /*fight ticks*/
 	Space *phys.Space; RNG RNG; Cfg Config
-	Heroes [6]Hero; NHeroes int; Bldg [14]Building; Creatures [16]Creature; Decoy Decoy
-	Minions []Minion; Missiles []Missile; Zones []Zone; Hits []Hit
+	Heroes [6]Hero; NHeroes int; Bldg [14]Building; Creatures [16]Creature; Decoy [2]Decoy /*by team, M4*/
+	Minions []Minion; Missiles []Missile; Zones []Zone; Hits []Hit; Drops []Drop; Later []Later
 	Pick [6]PickSlot; Kills [2]int; End EndInfo; ev []Event
 }
 ```
@@ -1543,7 +1705,8 @@ by seat order alone).
 On a press of slot k, in this order:
 1. **A live recast marker on slot k comes first** (限時動態, `Recast` set and the marker alive): the
    press is the return, never a new cast and never a cooldown check. The return has its own
-   refusals only: refused at no cost while stunned, rooted or taunted (taunt: owner question 9);
+   refusals only: refused at no cost while stunned, rooted or taunted (taunt: owner question 9), and
+   (as built, M4) while winding up or carried by a knockback, pull or swap (question 20e);
    silence and standing inside an enemy 競業禁止 zone do **not** block it. A free cast waiting is
    used up by the first press of slot k, so it is never spent on a return. The return is a `Place`
    to the marker from the caster's position (warp++), then the marker goes.
@@ -1570,7 +1733,7 @@ type Op uint8      // OpDamage OpDoT OpHeal OpHealFull OpShield OpSlow OpHaste O
                    // OpDmgDealt OpStun OpRoot OpSilence OpTaunt OpAggro OpSeize OpStrip OpCleanse OpImmune
                    // OpKnockback OpPull OpSwap OpCDAdd OpCDCutPct OpCDSet OpCDOverride OpFreeCast OpFlag
                    // OpConsumeFlag OpBuildingDisable OpLifesteal OpReflect OpInstantAttack OpNextAttackPct
-                   // OpExtraTarget OpRefund OpHalveCDIfNoHero
+                   // OpExtraTarget OpRefund OpHalveCDIfNoHero OpMark (M4: 查帳's +25% taken, a debuff strip never takes)
 type Scale uint8   // ScaleNone, ScaleMissingHP, ScaleDistance (50→110 over 0..210), ScaleDealtToTeam (40% of 4 s, max 400)
 type MoveKind uint8    // MoveDash, MoveCharge, MoveRunThrough, MoveAway, MoveBlink, MoveWarpPast (a swap is OpSwap on the target, which moves both)
 type DeliverKind uint8 // DeliverNow, DeliverMissile, DeliverDelay, DeliverGrow
@@ -1587,6 +1750,7 @@ type Area struct{ Kind AreaKind; R, L, W float64; Jumps int; Falloff float64 }
 type Effect struct {
 	Op Op; Class Class; Who Who; Base, Lvl, Pct float64; Dur Sec; R float64
 	Slot int8; Value Sec; Scale Scale; Max float64; Ramp []float64
+	Delay, Once Sec // M4: held back Delay after it would land (爆肝); lands on one unit at most once per Once from one row (改需求's +2.5 s)
 }
 type Zone struct{ R float64; Dur Sec; Follow bool; Every Sec; Ramp []float64; Tick, End []Effect; OwnerOn, NoCast bool; KnockbackMul float64 }
 type Recast struct{ Life Sec }
@@ -1604,6 +1768,12 @@ What the less obvious values mean:
   2 s, 6 s). `OpCDSet` stays the immediate "set ready abilities to Value" of 改需求.
 - `OpConsumeFlag`: ends the caster's 列管 flag (突擊檢查's "the flag is used up").
 - `OpAtkInterval`: the factor of 4.6 (通宵加班: 0.55 for 7 s).
+- As built (M4): `Zone.Ramp` gives a zone's n-th tick the n-th size as its effects' Base (改稿第 27 版:
+  15/25/35/45, +3 a level, on the zone's own clock); `Zone.OwnerOn` runs a zone only while its owner
+  stands inside (對帳中勿擾); `ScaleDistance` reads Base at 0 px up to Max at the row's Range from the
+  press distance (觸及率); `AreaChain` lists the target then its jumps, the damage × (1 − Falloff)^jump,
+  one EvChain a jump; a cooldown op never touches the slot its own caster is casting (死線提前 does not
+  cut its own 45 s; owner question 20); zone damage is HitDoT (甩鍋 never throws it back).
 
 Examples:
 ```go
@@ -1647,8 +1817,10 @@ only.
 
 ### 4.9 Minions and waves
 
-Waves of 2 派遣人員 + 1 工讀生 per lane per team at the same tick; slots in `world.WaveSlots`
-(工讀生 d = 100, 派遣人員 d = 128 ±20). +6% HP and damage per minute. Target: the nearest enemy
+Waves of 2 派遣人員 + 1 工讀生 per lane per team at the same tick; slots `sim.WaveSlots()` =
+`world.WaveSlots`: M1's 工讀生 d = 100 and 派遣人員 d = 128 ±20 moved `world.WaveShift` = 193 px along
+each lane (工讀生 d = 293, 派遣人員 d = 321; question 14, map.md section 5), red's the twins of blue's;
+world.Check walks a minion from each of them and mapcheck draws them. +6% HP and damage per minute. Target: the nearest enemy
 minion, 社畜 or decoy within 150 px whose point is within 140 px of the lane centreline; else the
 next enemy building of this lane (營業所, 分公司, 總公司). Creatures ignored both ways.
 XP: 派遣人員 12, 工讀生 18, split between allied 社畜 within 220 px.
@@ -1665,8 +1837,9 @@ minions stood before any moved. All lane maths runs in the blue frame (a red min
 lane and targets turned half round, its step turned back), so twins compute identical numbers and
 TestNobodyMoves stays exactly point-symmetric for 20 minutes; there the fronts sway at most about
 310 px past the middle on the side lanes and not at all on 中路 (the nearest 營業所 fire starts 448 px
-past it) and no building is touched. First contact as built: 中路 about 0:31.6, the side lanes about
-0:34.8 (the 派遣人員 lead at d = 128 and the look-ahead cuts the bends a little).
+past it) and no building is touched. First contact as built (since M4's slots): 中路 about 0:28.3,
+the side lanes about 0:31.6 (M2: 0:31.6 and 0:34.8; the 派遣人員 lead 28 px and the look-ahead cuts
+the bends a little).
 
 ### 4.10 Buildings
 
@@ -1772,7 +1945,7 @@ type Picture struct {
 	Heroes []HeroPic          // one per seat, seat order
 	Minions, Creatures []byte // packed 8 B records
 	Bldg []byte               // packed 4 B records, world.Buildings order
-	Zones []ZonePic           // zones, puddle, ledger mat, decoy, 限時動態 markers, flags
+	Zones []ZonePic           // zones, puddle, ledger mat, wind-ups, areas waiting to land, flags, decoys, 限時動態 markers
 	Pick []PickPic            // only during Pick and Lineup
 	Score []ScorePic          // only during the Ending: each seat's kills, deaths, assists, MVP (the card inside the Ending)
 }
@@ -1801,7 +1974,7 @@ tower fights, so if the glow is cut, drop ShotT first (it would also defeat any 
 ```go
 type EvKind uint8 // EvShot EvHit EvHeal EvCast EvNoTarget EvChain EvRing EvDeath EvBldgDown EvUnlock
                   // EvLevel EvRespawn EvMeeting EvBack EvWave EvAlert EvCountdown EvGo EvPickMove
-                  // EvPickLock EvEnd
+                  // EvPickLock EvEnd EvCancel (M3) EvRecast EvLand (M4)
 type Event struct{ K EvKind; A, B UnitID; X, Y int16; N int16; T uint8 }
 ```
 
@@ -2473,6 +2646,41 @@ on day one of M1, so everyone builds against it.
   (限時動態 return, 存證信函 in 競業禁止, 年底衝業績, 可以再跳一點嗎, 老闆的咖啡's cleanse aim);
   TestEveryAbilityHasAnFx with the effect-mesh rule; scenario tests of 8.2; 20-seed long play;
   bench render p99 ≤ 8 ms in the full worst scene.
+- As built (rules side): all 42 rows pinned (kit rows_test.go, rows_ranged_test.go); one or more
+  tests per ability with exact numbers (sim ability_*_test.go, decoy_test.go); the M4 control rules
+  (control_m4_test.go); the hard-rule scenarios with the new movers (hardrule_m4_test.go);
+  TestLongPlayAllFourteen (21 seeds × 8 min, every one of the 42 cast, the returns and decoys
+  included, zero CheckSolid violations); TestAllFourteenFightsAreMirrors; TestDuelsIgnoreTheSeat;
+  TestWavesAppearOutOfReach; proof's TestAllFourteenSoak (frames within 1.7 KB and 20 events);
+  rules' TestPictureOfM4 and TestCastingFramesFit over three casts.
+- As built (screen side): the decoy drawn as a unit and the cast clip (view, 2.7), `cast` one-shot
+  and the 14 in the drawing tests (scene3d, 2.10), devplay's `fighter`, the abilities scene for all
+  42 and the M4 worst fight (2.13), `shechu3d -cast`. Bench at M4 (`-scene teamfight-worst -detail
+  2 -seconds 30s -warmup 5s`, 1536x864, vsync, three runs on the target hardware, an M3 Pro, with a
+  load average near 3 from other work, so render p99 8.77 ms in one run is a miss of the 8 ms budget
+  on that machine, though a busy one): render p99 8.77 / 5.84 / 5.66 ms (one run over 8 ms), draw p99 6.6-8.8 ms, frame
+  median 9.3-9.6 ms and p99 22.0-22.7 ms with 232-265 of about 2,350 frames over 16.7 ms (question
+  13; M3's melee six in the same scene: frame p99 22.4-22.8 ms, 365-380 over, so M4 adds none);
+  upload 52-57 ms over 15-16 Draws; load (models then world, 2 workers) 167 + 180 ms; peak RSS of
+  the whole devplay process 0.99-1.03 GB (930 MB with M3's six; 728 MB for a 1v1 with one guest),
+  over the 900 MB budget for the 6-seat process, which holds the host and five guests besides
+  the window.
+- Review fix pass (after the five reviews of M4): the rule fixes listed under "Fixed at M4's
+  review" in 2.5 and question 20 (i)-(viii); the wave slots moved into `world.WaveSlots`; proof's
+  guard checks every pictured decoy (TestRunCatchesADecoyPicturedInASolid); view's recorded runs
+  field a 秘書 and a 行銷 under Caster drivers from level 3 and fail unless decoys and returns were
+  drawn; props kept off walls, effect colours kept off the team hues, one minion number per blow,
+  readable slot tags, staggered labels (2.7, 2.11); 工程師's hoodie light grey, 專案經理's shirt
+  mustard, the standee's front edged in bare card; BenchmarkStepWorst over three casts (melee, M4,
+  mixed: p99 72 / 42 / 42 µs a Step, 0 allocations); 13 balance numbers (question 19). Bench after
+  the pass (same scene and flags, three runs, the M3 Pro with a load average of 3.2-3.8 from other
+  people's work): render p99 5.50 / 5.52 / 5.48 ms (budget met), draw p99 5.97-6.02 ms, frame
+  median 9.5-9.6 ms and p99 21.6-22.0 ms with 144-154 of about 2,530 frames over 16.7 ms (question
+  13, still missed), peak RSS 941-968 MB (still over 900 MB), Go heap 467-681 MB; models 163-167 ms,
+  world 171-176 ms, upload 50-53 ms over 14-15 draws. With the new numbers the scene holds 5.2 社畜
+  within 320 px on average (6.0 with the old numbers, render p99 5.65 ms then); Tetra3D draws as
+  TestTeamfightDraws and TestFxDrawsFew count them: 30 for the 61-body crowd in 11 layers, effects
+  2 more (21 / 19).
 
 **M5 — Camps and orientation.**
 - Built: sim camps and creatures (copier and clock as dynamic solids, jam, ring, resets, the clock's
@@ -2603,6 +2811,31 @@ Intel Macs; a balance tool beyond `proof` (a `cmd/balance` comes after v1 if pla
     box, (c) hold a team's wave while an enemy 社畜 stands by its spawn, or (d) rank an attackable
     總公司 ahead of minions that spawned in the last few seconds. *Recommendation: (a); if the M4
     soak still never ends by a 總公司 fall, (b).*
+    *Decided at M4: (b).* The slots moved 193 px along each lane (`world.WaveShift`, in `world.WaveSlots` since the review; 工讀生 d = 293,
+    派遣人員 d = 321), the smallest whole distance that puts every slot of both teams more than the
+    longest 社畜 reach (190 px) from every free point within 4 px of touching the 總公司 box
+    (TestWavesAppearOutOfReach also shows 192 px is not enough). Lanes, meeting points and the mirror
+    are unchanged; first contact comes about 3.2 s sooner (中路 0:28.3, sides 0:31.6 as built; map.md
+    section 5). The balance bench (`TestBalanceHQPush`), three attackers at level 6 or 8 with both
+    teams' waves running at the red 總公司 with 中路's 營業所 and 分公司 down and no defenders, 300 s
+    (HP of 3600 left after 300 s, or the second it fell; attacks only / with abilities):
+
+    | Trio, level | from 10:00, before | from 10:00, after | from 15:00, before | from 15:00, after |
+    |---|---|---|---|---|
+    | 總務 實習生 業務 L6 | 802 left / 226.6 s | 155.6 s / 129.1 s | 44.2 s / 12.6 s | 13.2 s / 11.5 s |
+    | 總務 實習生 業務 L8 | 297.9 s / 209.5 s | 140.2 s / 116.3 s | 17.2 s / 9.9 s | 11.5 s / 9.9 s |
+    | 主管 客服 稽核 L6 | 1406 / 426 left | 198.8 s / 190.6 s | 50.3 s / 51.6 s | 24.6 s / 22.4 s |
+    | 主管 客服 稽核 L8 | 385 / 1101 left | 180.2 s / 165.7 s | 86.2 s / 49.6 s | 19.1 s / 16.8 s |
+    | 工程師 會計 行銷 L6 | 1500 / 1303 left | 239.3 s / 215.7 s | 43.8 s / 42.1 s | 17.1 s / 14.2 s |
+    | 工程師 會計 行銷 L8 | 668 / 387 left | 222.4 s / 206.2 s | 48.3 s / 11.2 s | 13.1 s / 10.5 s |
+    | 設計師 法務 人資 L6 | 2108 left / 204.6 s | 378 left / 263.3 s | 77.3 s / 48.8 s | 38.2 s / 25.5 s |
+    | 設計師 法務 人資 L8 | 1595 / 484 left | 65 left / 247.0 s | 128.4 s / 89.3 s | 20.1 s / 19.1 s |
+    | 專案經理 秘書 工程師 L6 | 2026 / 1321 left | 109 left / 212.2 s | 70.3 s / 39.5 s | 39.2 s / 17.1 s |
+    | 專案經理 秘書 工程師 L8 | 1082 / 664 left | 283.3 s / 199.4 s | 87.4 s / 43.1 s | 21.1 s / 10.1 s |
+
+    Before 15:00 every trio with abilities now takes the 總公司 in 2-4.5 minutes of uncontested
+    siege (before: 3 of 10 rows); the rest of the time is the 70% protection whenever no attacking
+    minion is within 200 px. From 15:00 it falls in 10-40 s.
 15. **Who is credited with a kill a building or a minion made (decided at M2, change if you
     like).** map.md's 20:00 tie-break is "more 社畜 kills". As built, a death counts as a kill only
     when an enemy 社畜 is credited with it: the killer, or for a building's or minion's last blow
@@ -2643,6 +2876,8 @@ Intel Macs; a balance tool beyond `proof` (a `cmd/balance` comes after v1 if pla
     row's Range; AreaChain's Falloff is applied per jump. The events a frame are now bounded
     (5.5: at most 20 a frame, the rest wait for the next frames), so a 全棟停電 into a full wave
     no longer breaks the frame budget. *Recommendation: add `Effect.Delay` with M4.*
+    *Done at M4:* `Effect.Delay` (爆肝) and `Effect.Once` (改需求), both data; nothing of the 24 rows is
+    a special case in code.
 18. **Landmark looks bent by the hard rule and the camera (decided at M3, change if you like).**
     map.md's 宵夜街 arches span 上路 and 下路, and the 巨無霸雞排 sign hangs over 宵夜圓環 on a gantry.
     From the game camera (looking north at 55°) a bar or a post on a street's south side is drawn
@@ -2668,3 +2903,58 @@ Intel Macs; a balance tool beyond `proof` (a `cmd/balance` comes after v1 if pla
     lower 業務's attack (for example 46) or 應酬's lifesteal (for example 25%); and for 14, (b) or
     (d) before M4. *Recommendation: decide 14 now; tune 業務 after a LAN playtest, since the duel
     driver is naive.*
+    *Update at M4 (all 14, no kit number changed; the numbers are for someone to propose changes
+    from).* `go test -tags balance -run TestBalance -v ./games/shechu/internal/sim` now prints the
+    duel table of all 91 pairs at levels 1, 4 and 8 with and without abilities in both seat orders
+    (every pair now comes out the same in both: TestDuelsIgnoreTheSeat), each 社畜's time to kill a
+    fresh wave, its time to take each tier with one wave, the 總公司 table of question 14, and what
+    each support gives in 30 s. Wins out of 26 with abilities at level 8: 業務 26, 主管 24, 稽核 22,
+    實習生 20, 工程師 16, 設計師 16, 總務 14, 會計 14, 行銷 10, 客服 6, 人資 6, 專案經理 6, 法務 2,
+    秘書 0 (the supports and 法務 lose nearly every 1v1, as a support should, but 秘書 never wins one
+    and cannot clear a wave alone at level 1). In 30 s beside an ally taking 40 a second, 人資 heals
+    478 / 666 / 917 at levels 1 / 4 / 8 and 主管 shields 450 / 675 / 975; 專案經理 and 秘書 give no
+    health (cooldowns, speed, cleanses, free casts and the decoy).
+    *Changed at M4's review (13 numbers for 7 社畜, proposed by a balance pass with a smarter duel
+    pilot that kites with ranged 社畜 and presses an ability only when it does something; kit and
+    design.md together):* 業務's 公事包揮擊 52 → 48 and interval 0.9 → 1.0 s; 工程師's 緊急上線 90 →
+    60 and 丟 Bug interval 1.0 → 1.1 s; 主管's 甩鍋 throws back 50% → 20% of each hit; 稽核's 抽查
+    bonus +25% → +15% and HP 700 → 640; 法務's 存證信函 40 → 46 (+4 → +6 a level); 專案經理's
+    貼便利貼 40 → 46 (+4 → +6); 秘書's 遞文件 32 → 42 and HP 680 → 800. With that pilot (kite and
+    caught duels at levels 1, 4 and 8, mean of all six) and the review's rule fixes in both runs:
+    業務 82 → 72%, 工程師 74 → 64%, 主管 72 → 71%, 稽核 82 → 81%, 法務 18 → 33%, 專案經理 28 → 32%,
+    秘書 3 → 6%, the rest within 4 points; 業務 now loses at range to kiting marksmen and still wins
+    85-100% at melee range. With the naive driver above (abilities, level 8): 業務 22, 主管 24,
+    稽核 22, 工程師 16, 會計 16, 設計師 16, 實習生 20, 總務 14, 行銷 10, 專案經理 8, 客服 4, 人資 4,
+    法務 4, 秘書 0 of 26. Still uneven, for playtests rather than more numbers: 秘書 stays the
+    weakest (her value is reactive and scripts barely measure it); in 3v3 the ranged carries win
+    66-85% as partners against 40-67% for the melee carries; 主管 wins 71% of duels; 客服 loses to
+    both assassins; with even scripted teams nearly every match runs to 20:00 lights-out (about 3
+    buildings fall), a pacing question, not a 社畜 one.
+20. **Readings of design.md for the eight 社畜 of M4 (decided at M4, change if you like).**
+    (a) 死線提前's own cooldown is not cut by itself: a cooldown change never touches the ability its
+    caster is casting. (b) 爆肝 is a slow (30% for 2 s on herself), so 老闆的咖啡 removes it and its
+    immunity blocks it. (c) 查帳's mark grows its own bleed too ("from all sources"); its tenth blow
+    lands on the tick the mark ends, so that one is not grown. (d) The decoy takes damage over time as
+    damage (工程師's bug, 查帳's bleed), and a 跑腿 through it alone still halves the cooldown (it is
+    not a 社畜 hit). (e) The 限時動態 marker lives 6 s (design.md: "while the marker lives"), and a
+    return is refused while a knockback, pull or swap carries her. (f) Numbers design.md does not
+    give: 緊急上線 aims within 200 px (its length), 觸及率's post flies at 380 px/s, 董事長立牌 faces the
+    nearest enemy within 300 px (else her facing). (g) 對帳中勿擾's second target may be any valid
+    attack target near the first (a minion or a building too). (h) Two casts of the same tick are
+    settled without the seat: strips and cleanses after every release, a decoy set after them too, and
+    two controls of one tick halved alike by the chain gap (before, 假扣押 on a same-tick 甩鍋 differed
+    by seat). *Recommendation: as built.*
+    *Added at M4's review (as built; change if you like):* (i) the chain limit's immunity and
+    老闆的咖啡's are one coffee-cup immunity, and both block slows as well as control (design.md's
+    two lines say so together; before, the chain limit's let slows through). (ii) 老闆的咖啡 takes a
+    held teammate first, then the 秘書 herself if she is held, then the nearest teammate (design.md
+    is updated; before, a slightly slowed 秘書 always freed herself before a stunned teammate).
+    (iii) A delayed area (法院傳票, Logo 再大一點) or an ability's missile is called off if its
+    caster goes 去開會 before it lands, and still lands if the caster died. (iv) 存證信函's +30% counts
+    once for a target that is both controlled and inside 競業禁止 (design.md is updated). (v) The
+    decoy is set along a clear line from her (design.md is updated: the one warp-like placement
+    that now has a path rule). (vi) 爆肝 is a slow by every rule (cleansed by the coffee, blocked by
+    either immunity, not stripped) but shows as itself. (vii) With no target, 緊急上線 and the dashes
+    turn the caster the way they go. (viii) 查帳's bleed lands on the decoy (it is damage over
+    time, which the decoy takes; the mark itself does not), and 改需求's once-per-4-s window is used
+    even when the first cast added nothing: both left as built (the rules reviewer's readings).

@@ -76,6 +76,25 @@ var oneShotPoses = []struct {
 	t    float32
 }{{models.ClipAttack, 0.12}, {models.ClipAttack, 0.25}, {models.ClipAttack, 0.4}, {models.ClipDie, 0.4}, {models.ClipDie, 3}}
 
+// castSpots are the 社畜's wall spots again in the cast clip (M4) at the
+// moment its hand is highest, facing the wall and along it in turn, so a
+// raised hand that reached into a facade is caught. They are the picture
+// test's only (TestLayersDrawLikeSingles keeps M3's spots: bodies standing
+// on one another's feet there tie in depth where they cross).
+func castSpots(stride int) []spot {
+	ss := wallSpots(stride, world.LayerWalk, world.KindHero)
+	out := make([]spot, 0, len(ss)/2)
+	for i, s := range ss {
+		if s.clipName != models.ClipWalk {
+			continue // one cast pose per spot, from the walking copy
+		}
+		s.clipName, s.clip, s.what = models.ClipCast, 0.3, s.what+" cast"
+		s.yaw += float32(i%3) * math.Pi / 2
+		out = append(out, s)
+	}
+	return out
+}
+
 // recordedSpots are where 6 wall-hugging 社畜 and the minions of the waves
 // are drawn through the real Smoother over secs seconds of a match from
 // its line-up on (the 社畜 are given, so no time goes on the Pick),
@@ -84,17 +103,30 @@ func recordedSpots(t *testing.T, secs int) []spot {
 	t.Helper()
 	names := []string{"a", "b", "c", "d", "e", "f"}
 	setup := gametest.Setup(rules.Info.ID, names, 0)
-	cast := rules.Picks(kit.CharSales, kit.CharIntern, kit.CharService, kit.CharGeneral, kit.CharMarketing, kit.CharEngineer)
+	// The 秘書 and the 行銷 cast on 中路 against the 業務 (devdrive.Caster,
+	// seed 1 mod 3) from level 3, so the decoy and the 限時動態 return are
+	// drawn too; the others hug walls.
+	cast := rules.Picks(kit.CharSales, kit.CharIntern, kit.CharService, kit.CharSecretary, kit.CharMarketing, kit.CharEngineer)
 	r := gametest.NewRealtime[rules.Picture, rules.Input, rules.Event](t, rules.New(cast), setup) // no Pick phase: the fight starts at once
 	ds := map[game.SeatID]devdrive.Driver{}
 	for i := range names {
 		ds[game.SeatID(i)] = devdrive.WallHug(uint64(i + 1))
+		if i == 0 || i == 3 || i == 4 {
+			ds[game.SeatID(i)] = devdrive.Caster(uint64(3*i + 1))
+		}
 	}
+	levelled := false
 	sm := view.NewSmoother(world.Get(), rules.TeamsOf(setup))
 	var p *rules.Picture
 	var buf []view.Unit
 	var out []spot
 	for tick := range secs * 60 {
+		if s := rules.StateOf(r.Match); !levelled && s.Phase == rules.PhaseFight {
+			for i := range s.NHeroes {
+				s.Heroes[i].XP, s.Heroes[i].Level = float64(kit.XPCum[2]), 3
+			}
+			levelled = true
+		}
 		r.Step(devdrive.Inputs(ds, p))
 		pic := r.State
 		p = &pic
@@ -104,8 +136,12 @@ func recordedSpots(t *testing.T, secs int) []spot {
 		}
 		buf = sm.At(float64(pic.Tick)-0.5, buf[:0])
 		for _, u := range buf {
-			if u.Alpha > 0 && (u.Kind == world.KindHero || u.Kind == world.KindDispatch || u.Kind == world.KindTemp) {
-				out = append(out, spot{x: u.X, y: u.Y, yaw: u.Yaw, kind: u.Kind, clipName: models.ClipWalk, clip: float32(tick%48) / 60,
+			if u.Alpha > 0 && (u.Kind == world.KindHero || u.Kind == world.KindDispatch || u.Kind == world.KindTemp || u.Kind == world.KindDecoy) {
+				clip := models.ClipWalk
+				if u.Kind == world.KindDecoy {
+					clip = models.ClipIdle
+				}
+				out = append(out, spot{x: u.X, y: u.Y, yaw: u.Yaw, kind: u.Kind, clipName: clip, clip: float32(tick%48) / 60,
 					what: fmt.Sprintf("recorded tick %d", tick)})
 			}
 		}

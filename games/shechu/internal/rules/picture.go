@@ -133,11 +133,14 @@ const (
 	StatusLifesteal   = uint32(1) << sim.SKLifesteal
 	StatusReflect     = uint32(1) << sim.SKReflect
 	StatusFlag        = uint32(1) << sim.SKFlag // unused: the flag is a ZoneKindFlag record
+	StatusMark        = uint32(1) << sim.SKMark // 查帳: +25% damage taken
+	StatusFreeCast    = uint32(1) << sim.SKFreeCast
 	StatusImmune      = uint32(1) << sim.SKImmune
 	StatusChainImmune = uint32(1) << sim.SKChainImmune // the coffee cup of the chain limit
 	StatusDoT         = uint32(1) << sim.SKDoT
 	StatusNextAttack  = uint32(1) << sim.SKNextAttack
 	StatusCDOverride  = uint32(1) << sim.SKCDOverride
+	StatusBurnout     = uint32(1) << sim.SKBurnout // 爆肝: a slow by every rule, shown as itself
 	StatusRush        = uint32(1) << 31
 )
 
@@ -152,8 +155,10 @@ const (
 )
 
 // PictureV is Picture.V, the layout of the picture; it changes with
-// Info.Version. 4: cooldowns, shields, zones, flags and wind-ups (M3).
-const PictureV = 4
+// Info.Version. 4: cooldowns, shields, zones, flags and wind-ups (M3);
+// 5: decoys, 限時動態 markers and areas waiting to land among the zones,
+// and the free-cast and recast flags (M4).
+const PictureV = 5
 
 // The end reasons of Picture.End (End>>2; End&3 is the losing team, or
 // world.TeamNeutral on a draw), sim's EndReason values.
@@ -305,6 +310,12 @@ func heroPic(s *sim.State, seat int) HeroPic {
 	if h.Forced.Left > 0 {
 		hp.Flags |= HeroForced
 	}
+	if hp.Status&StatusFreeCast != 0 {
+		hp.Flags |= HeroFreeCast
+	}
+	if h.Recast.Left > 0 {
+		hp.Flags |= HeroRecast
+	}
 	hp.Shield = clamp16(h.St.Shield())
 	for k := range hp.CD {
 		hp.CD[k] = CDPic(h.CD[k])
@@ -327,11 +338,14 @@ func xpPct(h *sim.Hero) uint8 {
 }
 
 // StatusOf is a unit's statuses as HeroPic.Status bits: bit k for sim's
-// status kind k.
+// status kind k. The rules' own bookkeeping (SKOnce, 改需求's once per
+// 4 s) is not shown.
 func StatusOf(c *sim.Core) uint32 {
 	var b uint32
 	for i := range int(c.St.N) {
-		b |= 1 << c.St.A[i].Kind
+		if k := c.St.A[i].Kind; k != sim.SKOnce {
+			b |= 1 << k
+		}
 	}
 	return b
 }

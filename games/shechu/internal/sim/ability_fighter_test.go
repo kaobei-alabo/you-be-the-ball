@@ -27,7 +27,7 @@ func TestColdCall(t *testing.T) {
 		t.Fatalf("attack wait %d after the dash, want 0", s.Heroes[0].AtkT)
 	}
 	stepT(t, s, [6]Keys{0: KeyAttack})
-	wantHP(t, &s.Heroes[1].Core, 1000-70-52)
+	wantHP(t, &s.Heroes[1].Core, 1000-70-48)
 	wantCD(t, s, 0, 0, 480-10)
 
 	s = sceneT(t, []kit.CharID{sal, svc}, at(0, 0))
@@ -41,7 +41,7 @@ func TestColdCall(t *testing.T) {
 }
 
 // TestEntertaining: 應酬 — for 4 s 業務's attacks heal him 35% of their
-// damage and come 25% faster (interval 0.9 s × 0.8 = 0.72 s, 43 ticks).
+// damage and come 25% faster (interval 1.0 s × 0.8 = 0.8 s, 48 ticks).
 func TestEntertaining(t *testing.T) {
 	s := sceneT(t, []kit.CharID{sal, svc}, at(0, 0), at(30, 0))
 	s.Heroes[0].HP -= 100
@@ -50,13 +50,13 @@ func TestEntertaining(t *testing.T) {
 		t.Fatalf("attack interval %+v", st)
 	}
 	evs := stepT(t, s, [6]Keys{0: KeyAttack})
-	wantHP(t, &s.Heroes[1].Core, 1000-52)
-	wantHP(t, &s.Heroes[0].Core, 800+52*0.35)
-	if h := of(evs, EvHeal); len(h) != 1 || h[0].N != 18 || h[0].B != HeroID(0) {
+	wantHP(t, &s.Heroes[1].Core, 1000-48)
+	wantHP(t, &s.Heroes[0].Core, 800+48*0.35)
+	if h := of(evs, EvHeal); len(h) != 1 || h[0].N != 17 || h[0].B != HeroID(0) {
 		t.Fatalf("heals %+v", h)
 	}
-	if s.Heroes[0].AtkT != 43 {
-		t.Fatalf("attack wait %d, want 43", s.Heroes[0].AtkT)
+	if s.Heroes[0].AtkT != 48 {
+		t.Fatalf("attack wait %d, want 48", s.Heroes[0].AtkT)
 	}
 }
 

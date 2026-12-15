@@ -82,11 +82,10 @@ func TestAnHQFallEnds(t *testing.T) {
 // TestScriptedHQFall is a 1v1 from 15:00 that ends by the red 總公司
 // falling: the blue 業務 stands at its west wall with six of his
 // 派遣人員 in its range (the wave that holds its fire: map.md section 8),
-// holding Attack. From 15:00 he deals 100% (52 a swing) to the 2160 HP
-// 總公司 and nothing protects it; it shoots the minions first. 37 swings,
-// one every 0.9 s (37 × 52 + 12 business cards × 20 = 2164), bring it
-// down on the tick of the 37th, 32.4 s in; then the Ending and the
-// result.
+// holding Attack. From 15:00 he deals 100% (48 a swing) to the 2160 HP
+// 總公司 and nothing protects it; it shoots the minions first. 40 swings,
+// one every 1.0 s (40 × 48 + 13 business cards × 20 = 2180), bring it
+// down on the tick of the 40th, 39 s in; then the Ending and the result.
 func TestScriptedHQFall(t *testing.T) {
 	s := fightT(t, LastTrain, kit.CharSales, kit.CharManager)
 	hq := world.HQ(world.TeamRed)
@@ -99,8 +98,8 @@ func TestScriptedHQFall(t *testing.T) {
 	if s.End.Reason != EndHQ || s.End.Loser != world.TeamRed || s.Bldg[hq].HP != 0 {
 		t.Fatalf("%+v, 總公司 HP %v", s.End, s.Bldg[hq].HP)
 	}
-	if took := s.Clock - start; took != 36*Ticks(0.9)+1 {
-		t.Errorf("it fell after %d ticks, want %d", took, 36*Ticks(0.9)+1)
+	if took := s.Clock - start; took != 39*Ticks(1.0)+1 {
+		t.Errorf("it fell after %d ticks, want %d", took, 39*Ticks(1.0)+1)
 	}
 	if n := len(of(evs, EvBldgDown)); n != 1 || s.Heroes[0].Dead {
 		t.Errorf("%d buildings fell; the 業務 dead %v", n, s.Heroes[0].Dead)
@@ -113,8 +112,8 @@ func TestScriptedHQFall(t *testing.T) {
 }
 
 // TestScriptedLightsOut is a 1v1 from 19:40 that ends at 20:00: the blue
-// 業務 hits the red 上路 營業所 (50%, no protection after 15:00: 26 a
-// swing, 36 with the card) until its shots kill him; at 20:00 blue has the
+// 業務 hits the red 上路 營業所 (50%, no protection after 15:00: 24 a
+// swing, 34 with the card) until its shots kill him; at 20:00 blue has the
 // larger share of building health and wins.
 func TestScriptedLightsOut(t *testing.T) {
 	s := fightT(t, LightsOut-20, kit.CharSales, kit.CharManager)
@@ -125,12 +124,12 @@ func TestScriptedLightsOut(t *testing.T) {
 	swings := 0
 	for _, e := range of(evs, EvHit) {
 		if e.B == BldgID(office) {
-			if swings++; e.N != 26 && !(swings%3 == 0 && e.N == 36) {
+			if swings++; e.N != 24 && !(swings%3 == 0 && e.N == 34) {
 				t.Fatalf("swing %d on the 營業所 for %d", swings, e.N)
 			}
 		}
 	}
-	if want := 26*float64(swings) + 10*float64(swings/3); swings == 0 || !near(b.MaxHP-b.HP, want) || len(of(evs, EvDeath)) != 1 {
+	if want := 24*float64(swings) + 10*float64(swings/3); swings == 0 || !near(b.MaxHP-b.HP, want) || len(of(evs, EvDeath)) != 1 {
 		t.Errorf("%d swings, it took %v, want %v; deaths %v", swings, b.MaxHP-b.HP, want, of(evs, EvDeath))
 	}
 	if s.End.Reason != EndLights || s.End.Loser != world.TeamRed {

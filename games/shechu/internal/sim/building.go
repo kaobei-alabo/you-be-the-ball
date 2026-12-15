@@ -83,8 +83,9 @@ func (s *State) buildings() {
 // bldgTarget is building i's target (map.md section 4): at once an enemy
 // 社畜 in range that hurt an allied 社畜 inside range in the last 2 s;
 // else its current target while that stays in range; else the nearest
-// enemy minion in range, then the nearest enemy 社畜. The decoy (ranked
-// after minions) comes with M4; creatures are never its business.
+// enemy minion in range, then the enemy decoy, then the nearest enemy
+// 社畜 (map.md section 4: buildings rank the decoy after minions, and drop
+// it when a minion enters range); creatures are never its business.
 func (s *State) bldgTarget(i int) UnitID {
 	wb := &world.Get().Buildings[i]
 	b := &s.Bldg[i]
@@ -105,11 +106,15 @@ func (s *State) bldgTarget(i int) UnitID {
 	if p.ok {
 		return p.id()
 	}
-	if b.Target != 0 && inRange(b.Target) {
-		return b.Target
+	minion := s.nearestInRange(i, foe, true)
+	if b.Target != 0 && inRange(b.Target) && (s.decoyOf(b.Target) == nil || !minion.ok) {
+		return b.Target // but a decoy is dropped as soon as a minion is in range
 	}
-	if p = s.nearestInRange(i, foe, true); p.ok {
-		return p.id()
+	if minion.ok {
+		return minion.id()
+	}
+	if d := &s.Decoy[foe]; d.Body.Live() && d.HP > 0 && boxDist(d.Body.Pos(), wb.Box) <= wb.Range {
+		return d.ID
 	}
 	return s.nearestInRange(i, foe, false).id()
 }

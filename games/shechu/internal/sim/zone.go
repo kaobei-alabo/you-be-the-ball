@@ -66,26 +66,38 @@ func (s *State) zoneTicks() {
 		every := max(1, Ticks(zr.Every))
 		if z.Next--; z.Next <= 0 {
 			z.Next = every
-			s.zoneEffects(z, zr.Tick, every)
+			s.zoneEffects(z, zr, zr.Tick, every)
+			z.N++
 		}
 		if z.Left--; z.Left == 0 {
-			s.zoneEffects(z, zr.End, 0)
+			s.zoneEffects(z, zr, zr.End, 0)
 		}
 	}
 	s.dropZones(func(z *Zone) bool { return z.Left <= 0 })
 }
 
-// zoneEffects runs effects of zone z on every unit inside it; hold is how
-// long the statuses they put on last (0: their own Dur).
-func (s *State) zoneEffects(z *Zone, es []kit.Effect, hold int32) {
+// zoneEffects runs effects of zone z (row zr) on every unit inside it;
+// hold is how long the statuses they put on last (0: their own Dur). A
+// zone with a Ramp gives its n-th tick the Ramp's n-th size as the base
+// of its effects (改稿第 27 版: 15, 25, 35, 45, each +3 a level), on the
+// zone's own clock whoever comes and goes. An OwnerOn zone (對帳中勿擾)
+// does nothing while its owner stands outside it. Its damage is a tick
+// (damage over time to 甩鍋).
+func (s *State) zoneEffects(z *Zone, zr *kit.Zone, es []kit.Effect, hold int32) {
 	if len(es) == 0 {
 		return
 	}
 	h := s.heroOf(z.Owner)
-	ctx := castCtx{h: h, slot: z.Slot, lvl: int(h.Level), centre: z.At, hold: hold}
-	units := s.inCircle(s.area[:0], z.At, zoneRow(z).R)
+	if zr.OwnerOn && (!h.inPlay() || world.DistPx(z.At, h.Body.Pos()) > zr.R) {
+		return
+	}
+	ctx := castCtx{h: h, slot: z.Slot, lvl: int(h.Level), centre: z.At, hold: hold, tick: true}
+	units := s.inCircle(s.area[:0], z.At, zr.R)
 	s.area = units
 	for _, e := range es {
+		if len(zr.Ramp) > 0 {
+			e.Base = zr.Ramp[min(int(z.N), len(zr.Ramp)-1)]
+		}
 		for _, id := range units {
 			if s.who(&ctx, e.Who, id, 0) {
 				s.apply(&ctx, e, id)

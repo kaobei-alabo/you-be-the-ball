@@ -146,7 +146,7 @@ func TestModifiersMultiply(t *testing.T) {
 	c.St.add(Status{Kind: SKSlow, Src: 4, Left: 99, Mag: 0.4})
 	s.Heroes[1].St.add(Status{Kind: SKDmgDealt, Src: 7, Left: 99, Mag: -0.35})
 	stepT(t, s, [6]Keys{1: KeyAttack})
-	wantHP(t, c, 1100-52*0.65*0.65*0.85)
+	wantHP(t, c, 1100-48*0.65*0.65*0.85)
 	noRush(s, 0)
 	if got := s.Speed(0); got != 43 { // 72 × 0.6 = 43.2
 		t.Fatalf("speed %v, want the 40%% slow alone", got)

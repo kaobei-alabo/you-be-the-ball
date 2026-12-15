@@ -1,131 +1,252 @@
 package models
 
-import (
-	"math"
+import "math"
 
-	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
-)
+// Four of the eight 社畜 of M4: 總務, 稽核, 設計師, 人資 (colours and hair
+// from the 2D mock). Torso paint follows heroes_a.go: degrees of azimuth
+// and raw heights, every border on a row or column of the play torso.
 
-// The other eight 社畜 until their own models arrive (M4): the real body,
-// clips and budget, each in outfit colours of its own and with a simple
-// prop of what it attacks with, so all 14 can be told apart on the pick
-// screen and in a match.
-
-// stand is a placeholder's look: colours, cut, legwear and its prop.
-type stand struct {
-	top, pants, hair, skin rgb
-	cut                    hairStyle
-	legs                   legwear
-	woman                  bool
-	prop                   func(b *body, h v3)
-	attack                 attackStyle
-}
-
-func (s stand) look() *look {
+// lookGeneral: 總務, a stocky man with brown skin and stubble under a
+// yellow cap, a green polo with short sleeves, the company lanyard, grey
+// work trousers, and the big blue water-cooler bottle carried upright in
+// front of his belly on his right forearm (at his side it would not fit
+// the 24 px foot at a size that reads).
+func lookGeneral() *look {
+	polo, skin, cap := hex(0x7aa848), hex(0x8a5a3a), hex(0xf0c030)
 	l := &look{
-		skin: s.skin, hair: s.hair, top: s.top, pants: s.pants, shoes: hex(0x2c2628),
-		legSkin: s.skin.scale(0.94), build: buildMan, legs: s.legs, hairCut: s.cut, eyeY: -0.06,
-		hold: map[int]v3{hLowerArmR: {-0.35, 0, 0}, hUpperArmR: {0, 0, 0.07}}, holdAtk: 0.4, attack: s.attack,
+		skin: skin, hair: hex(0x2a2226), top: polo, pants: hex(0x5a5850), shoes: hex(0x4a3a2c),
+		build: shape{shoulder: 0.206, waist: 0.170, hip: 0.160, belly: 0.03}, shortSleeves: true, eyeY: -0.10,
+		hold:    map[int]v3{hLowerArmR: {-1.35, 0, 0}, hUpperArmR: {0.05, 0.45, -0.02}},
+		holdAtk: 0.6, attack: attackChop,
 	}
-	if s.woman {
-		l.build = buildWoman
-		l.face = []facePart{mouth(hex(0xb04650), -0.43, false)}
+	edge := func(az float64) float64 { return 1.15 + 0.32*smooth(0.5, 2.6, math.Abs(az)) }
+	l.hairCut = hatted(crop(), edge, func(az, pol float64) float64 { return 1.13 })
+	l.face = []facePart{stubble(skin.scale(0.74)), mouth(colMouth, -0.47, true), hatPaint(cap, rgb{}, edge)}
+	l.torso = func(p *palette, az, y float64) (slot, bool) {
+		a := adeg(az)
+		switch {
+		case y > 1.14 && y < lanyardY && a < 30:
+			return p.c(polo.scale(1.12)), true // the polo collar
+		case a < 12 && y > 1.04:
+			return p.c(polo.scale(0.82)), true // the placket
+		}
+		return belt(p, y, hex(0x3a2c20))
 	}
 	l.extras = func(b *body) {
-		// a nose: the placeholder face's one feature beyond the eyes
-		b.blob(rawHeadC.add(v3{0, -0.04, rawHeadR[2] * 0.97}), v3{0.022, 0.026, 0.022}, s.skin.scale(0.92), hHead)
-		b.prop(hLowerArmR, func(h v3) { s.prop(b, h) })
+		capBrim(b, cap.scale(0.9))
+		lanyardStrap(b)
+		b.prop(hLowerArmR, func(h v3) { waterJug(b, h) })
 	}
 	return l
 }
 
-func placeholders() map[kit.CharID]*look {
-	skin, tan := hex(0xf2c8a2), hex(0xd6a27a)
-	return map[kit.CharID]*look{
-		kit.CharGeneral:   stand{top: hex(0x6a8a3a), pants: hex(0x3a3a30), hair: hex(0x2a2420), skin: tan, cut: crop(), prop: waterJug, attack: attackChop}.look(),
-		kit.CharDesigner:  stand{top: hex(0x222228), pants: hex(0x50505a), hair: hex(0x8a3cc8), skin: skin, cut: bob(1.0), woman: true, legs: legSkirt, prop: paintPot, attack: attackThrow}.look(),
-		kit.CharHR:        stand{top: hex(0xb89ad8), pants: hex(0x4a4058), hair: hex(0x4a2a1a), skin: skin, cut: long(), woman: true, legs: legSkirt, prop: paperPlane, attack: attackThrow}.look(),
-		kit.CharPM:        stand{top: hex(0x3ab0e0), pants: hex(0x34384a), hair: hex(0x1e1a1c), skin: tan, cut: sidePart(0.06), prop: noteStack, attack: attackThrow}.look(),
-		kit.CharLegal:     stand{top: hex(0x6a6e78), pants: hex(0x30323a), hair: hex(0x14141a), skin: skin, cut: bob(0.9), woman: true, legs: legSkirt, prop: envelope, attack: attackThrow}.look(),
-		kit.CharMarketing: stand{top: hex(0xf06aa8), pants: hex(0xf4f0f0), hair: hex(0xe8c860), skin: skin, cut: long(), woman: true, prop: phone, attack: attackThrow}.look(),
-		kit.CharSecretary: stand{top: hex(0xe8dcc0), pants: hex(0x2a2a34), hair: hex(0x5a3020), skin: tan, cut: bob(0.85), woman: true, legs: legSkirt, prop: folder, attack: attackThrow}.look(),
-		kit.CharAuditor:   stand{top: hex(0x2e5a48), pants: hex(0x222a28), hair: hex(0x9aa0a8), skin: skin, cut: crop(), prop: magnifier, attack: attackJab}.look(),
-	}
-}
-
-// waterJug is the office water-cooler bottle, blue, held by its neck.
+// waterJug is the water cooler's big bottle, carried upright with the
+// fist round its middle: a navy cap on its neck, pale where it is empty
+// and deeper blue below the water line, with a ridge round its middle.
 func waterJug(b *body, h v3) {
-	c := h.add(v3{0, -0.11, 0.01})
-	b.m.tube([]ring{
-		{c: c.add(v3{0, -0.08, 0}), rx: 0.055, rz: 0.055},
-		{c: c.add(v3{0, 0.05, 0}), rx: 0.055, rz: 0.055},
-		{c: c.add(v3{0, 0.09, 0}), rx: 0.02, rz: 0.02},
-	}, b.d.prop, 0, 0, false, solid(b.p.h(0x7ac8f0)))
-}
-
-// paintPot is a pot of bright paint with a brush standing in it.
-func paintPot(b *body, h v3) {
-	c := h.add(v3{0, -0.06, 0.01})
-	b.m.tube([]ring{{c: c.add(v3{0, -0.05, 0}), rx: 0.042, rz: 0.042}, {c: c.add(v3{0, 0.03, 0}), rx: 0.046, rz: 0.046}},
-		b.d.prop, 0, -1, false, solid(b.p.h(0xd8d8dc)))
-	b.m.tube([]ring{{c: c.add(v3{0, 0.03, 0}), rx: 0.038, rz: 0.038}, {c: c.add(v3{0, 0.035, 0}), rx: 0.025, rz: 0.025}},
-		b.d.prop, -1, 0.01, false, solid(b.p.h(0xf03c78)))
-	b.m.tube([]ring{{c: c.add(v3{0, 0.02, 0}), rx: 0.011, rz: 0.011}, {c: c.add(v3{0.02, 0.15, 0}), rx: 0.011, rz: 0.011}},
-		even(4), -1, 0.02, false, solid(b.p.h(0x40e0f0)))
-}
-
-// paperPlane is a folded memo: a flat dart of paper.
-func paperPlane(b *body, h v3) {
-	xf := xform(0, 1.0, 0, h.add(v3{0.02, 0.04, 0.01}))
-	b.m.box(v3{-0.045, -0.008, -0.065}, v3{0.045, 0.008, 0.065}, xf, one(0), without(), allFaces(b.p.c(colPaper)))
-	b.m.box(v3{-0.010, -0.032, -0.065}, v3{0.010, -0.008, 0.055}, xf, one(0), without(facePY), allFaces(b.p.h(0xd8d8e0)))
-}
-
-// noteStack is a pad of yellow sticky notes.
-func noteStack(b *body, h v3) {
-	xf := xform(0.5, 0, 0, h.add(v3{0, 0.04, 0.02}))
-	b.m.box(v3{-0.055, -0.022, -0.055}, v3{0.055, 0.022, 0.055}, xf, one(0), without(), func(f face) slot {
-		if f == facePY {
-			return b.p.h(0xfff070)
+	air, water, ridge, cap := b.p.h(0xc4e8fa), b.p.h(0x5ab4ee), b.p.h(0x3a94d8), b.p.h(0x1e3c8a)
+	c := h.add(v3{0.085, 0.02, -0.01})
+	ys := []float64{0.22, 0.18, 0.11, 0.055, -0.045, -0.15}
+	rs := []float64{0.028, 0.028, 0.088, 0.100, 0.098, 0.094}
+	var rings []ring
+	for k, y := range ys {
+		rings = append(rings, ring{c: c.add(v3{0, y, 0}), rx: rs[k], rz: rs[k]})
+	}
+	b.m.tube(rings, b.d.prop, 0, 0.004, false, func(q v3) slot {
+		switch y := q[1] - c[1]; {
+		case y > 0.18:
+			return cap
+		case y > 0.055:
+			return air
+		case y > -0.045:
+			return ridge
 		}
-		return b.p.h(0xe8d040)
+		return water
 	})
 }
 
-// envelope is a letter with a red seal.
-func envelope(b *body, h v3) {
-	xf := xform(0, 0, 0, h.add(v3{-0.01, -0.07, 0.01}))
-	b.m.box(v3{-0.01, -0.06, -0.08}, v3{0.01, 0.06, 0.08}, xf, one(0), without(), allFaces(b.p.c(colPaper)))
-	b.m.box(v3{-0.03, -0.022, -0.022}, v3{-0.01, 0.022, 0.022}, xf, one(0), without(facePX), allFaces(b.p.h(0xc02030)))
-}
-
-// phone is a smartphone held up, its screen showing a pink heart.
-func phone(b *body, h v3) {
-	xf := xform(-0.6, 0, 0, h.add(v3{0, 0.06, 0.02}))
-	b.m.box(v3{-0.035, -0.065, -0.009}, v3{0.035, 0.065, 0.009}, xf, one(0), without(), func(f face) slot {
-		if f == facePZ {
-			return b.p.h(0x30a0f0)
+// lookAuditor: 稽核, a sleek red ponytail tied high, dark sunglasses and
+// a straight mouth, a belted khaki trench coat whose tails reach the knee
+// over dark trousers, the company lanyard, a magnifying glass in her
+// right hand.
+func lookAuditor() *look {
+	coat, inner := hex(0xa08a5a), hex(0x34343e)
+	l := &look{
+		skin: hex(0xd6a07a), hair: hex(0x9a2e2c), top: coat, pants: inner, shoes: hex(0x2a2226),
+		cuff: coat.scale(0.8), build: shape{shoulder: 0.182, waist: 0.140, hip: 0.152, chest: 0.008}, eyeY: -0.06,
+		hold:    map[int]v3{hLowerArmR: {-0.55, 0, 0}, hUpperArmR: {0.05, 0, 0.07}},
+		holdAtk: 0.4, attack: attackJab,
+	}
+	l.hairCut = hairStyle{
+		cover: func(az float64) float64 {
+			a := math.Abs(az)
+			return 0.78 + 0.62*smooth(0, math.Pi/2, a) + 0.45*smooth(math.Pi/2, math.Pi, a)
+		},
+		volume: func(az, pol float64) float64 { return 1.06 },
+		extra:  highPony(hex(0x202024)),
+	}
+	l.face = []facePart{mouth(hex(0x7a3a36), -0.46, false)}
+	l.torso = func(p *palette, az, y float64) (slot, bool) {
+		if s, ok := vNeck(p, az, y, inner, coat.scale(0.84), nil); ok {
+			return s, true
 		}
-		return b.p.h(0x202028)
-	})
-	b.m.box(v3{-0.018, -0.016, 0.009}, v3{0.018, 0.02, 0.024}, xf, one(0), without(faceNZ), allFaces(b.p.h(0xff4a8a)))
+		if y > beltY && y < 0.89 {
+			if adeg(az) < 14 {
+				return p.c(colGold), true // the buckle
+			}
+			return p.c(coat.scale(0.72)), true
+		}
+		return p.c(coat), true // the coat goes on below the belt
+	}
+	l.extras = func(b *body) {
+		shades(b)
+		lanyardStrap(b)
+		b.flare(0.50, b.p.c(coat.scale(0.94)))
+		b.prop(hLowerArmR, func(h v3) { magnifier(b, h) })
+	}
+	return l
 }
 
-// folder is a manila folder under the arm.
-func folder(b *body, h v3) {
-	xf := xform(0, 0, 0, h.add(v3{0, -0.05, 0}))
-	b.m.box(v3{-0.016, -0.10, -0.075}, v3{0.016, 0.07, 0.075}, xf, one(0), without(), allFaces(b.p.h(0xe0b860)))
+// shades are dark sunglasses: two lenses angled round the face on a
+// bridge, 1.8 cm off it, with arms back to the ears.
+func shades(b *body) {
+	lens, frame := b.p.h(0x121216), b.p.h(0x2a2a30)
+	y := rawHeadC[1] + b.l.eyeY*rawHeadR[1]
+	for _, side := range []float64{-1, 1} {
+		fx := 0.31 * side
+		fz := math.Sqrt(1 - fx*fx - 0.04)
+		at := rawHeadC.add(v3{fx * rawHeadR[0], y - rawHeadC[1], fz*rawHeadR[2] + glassesOff})
+		b.m.box(v3{-0.040, -0.026, -0.006}, v3{0.040, 0.022, 0.006}, xform(0, side*0.34, 0, at), one(hHead), without(), allFaces(lens))
+		ear := rawHeadC.add(v3{side * rawHeadR[0] * 1.08, y - rawHeadC[1] + 0.01, -0.02})
+		out := at.add(v3{side * 0.036, 0.008, -0.016})
+		b.m.tube([]ring{{c: out, rx: 0.007, rz: 0.007, w: one(hHead)}, {c: ear, rx: 0.007, rz: 0.007, w: one(hHead)}}, even(3), -1, -1, false, solid(frame))
+	}
+	z := rawHeadC[2] + rawHeadR[2] + glassesOff
+	b.m.box(v3{-0.016, y + 0.004, z - 0.006}, v3{0.016, y + 0.016, z + 0.004}, nil, one(hHead), without(faceNZ), allFaces(frame))
 }
 
-// magnifier is a magnifying glass held up: a gold ring on a handle.
+// magnifier is a magnifying glass held up: a pale blue lens in a gold
+// ring on a dark handle, the lens facing forward.
 func magnifier(b *body, h v3) {
-	c := h.add(v3{0, 0.14, 0.01})
+	c := h.add(v3{0, 0.15, 0.015})
 	var rs []ring
 	for k := range 6 {
 		a := 2 * math.Pi * float64(k) / 6
-		rs = append(rs, ring{c: c.add(v3{0.05 * math.Cos(a), 0.05 * math.Sin(a), 0}), rx: 0.013, rz: 0.013})
+		rs = append(rs, ring{c: c.add(v3{0.054 * math.Cos(a), 0.054 * math.Sin(a), 0}), rx: 0.012, rz: 0.012})
 	}
 	b.m.tube(rs, even(4), -1, -1, true, solid(b.p.c(colGold)))
-	b.m.tube([]ring{{c: h.add(v3{0, -0.04, 0.01}), rx: 0.017, rz: 0.017}, {c: c.add(v3{0, -0.05, 0}), rx: 0.015, rz: 0.015}},
+	b.m.sphere(c, v3{0.046, 0.046, 0.007}, even(6), polarRows(2), one(0), nil, solid(b.p.h(0xbfe4f4)))
+	b.m.tube([]ring{{c: h.add(v3{0, -0.045, 0.012}), rx: 0.018, rz: 0.018}, {c: c.add(v3{0, -0.058, 0}), rx: 0.015, rz: 0.015}},
 		even(4), 0, -1, false, solid(b.p.h(0x4a2a18)))
+}
+
+// lookDesigner: 設計師, long wavy purple hair under a slouchy pink beanie
+// with a pompom, a white tee with black stripes, dark jeans, yellow
+// sneakers, a drawing tablet in her left hand and a stylus in her right.
+func lookDesigner() *look {
+	tee, stripe, beanie := hex(0xf4f2ec), hex(0x2a2a3a), hex(0xff6a9a)
+	l := &look{
+		skin: hex(0xc99268), hair: hex(0x8a4ad0), top: tee, pants: hex(0x2a2a34), shoes: hex(0xf0d040),
+		build: buildWoman, shortSleeves: true, eyeY: -0.10,
+		hold: map[int]v3{hLowerArmL: {-1.25, -0.55, 0}, hUpperArmL: {0.1, -0.55, -0.07},
+			hLowerArmR: {-0.4, 0, 0}, hUpperArmR: {0, 0, 0.06}},
+		holdAtk: 0.6, attack: attackThrow,
+	}
+	edge := func(az float64) float64 { return 0.98 + 0.40*smooth(0.4, 2.4, math.Abs(az)) }
+	wavy := hairStyle{
+		cover: func(az float64) float64 { return 1.0 + 1.5*smooth(0.30, 1.1, math.Abs(az)) },
+		volume: func(az, pol float64) float64 {
+			return 1.11 + 0.05*math.Sin(5*az)*smooth(1.2, 2.0, pol) + 0.12*smooth(1.1, 2.3, pol)*smooth(0.4, 1.4, math.Abs(az))
+		},
+	}
+	l.hairCut = hatted(wavy, edge, func(az, pol float64) float64 {
+		return 1.17 + 0.10*smooth(1.6, 3.0, math.Abs(az))*smooth(0.2, 0.9, pol) // it slouches at the back
+	})
+	l.face = []facePart{mouth(colMouth, -0.44, true), hatPaint(beanie, beanie.scale(0.78), edge)}
+	l.torso = func(p *palette, az, y float64) (slot, bool) {
+		switch {
+		case y > 1.04 && y < 1.14, y > beltY && y < 0.89:
+			return p.c(stripe), true
+		case y < beltY:
+			return 0, false
+		}
+		return p.c(tee), true
+	}
+	l.extras = func(b *body) {
+		pompom(b, beanie.scale(1.08))
+		hairDown(b, 1.13, 1.04)
+		hoops(b, colGold)
+		b.prop(hLowerArmL, func(h v3) { tablet(b, h) })
+		b.prop(hLowerArmR, func(h v3) { stylus(b, h) })
+	}
+	return l
+}
+
+// tablet is a drawing tablet held up on the left forearm, its screen of
+// bright colour patches facing forward and up for the high camera.
+func tablet(b *body, h v3) {
+	bezel, screen := b.p.h(0x1c1c22), b.p.h(0xf8f6f0)
+	xf := xform(-0.55, 0, 0, h.add(v3{-0.085, 0.05, 0.03}))
+	b.m.box(v3{-0.095, -0.07, -0.01}, v3{0.095, 0.07, 0.006}, xf, one(0), without(), func(f face) slot {
+		if f == facePZ {
+			return screen
+		}
+		return bezel
+	})
+	for k, c := range []uint32{0xff4a8a, 0x40c8e8, 0xf8d040} { // the artwork, standing off the screen
+		x := -0.065 + 0.045*float64(k)
+		y := -0.03 + 0.025*float64(k%2)
+		b.m.box(v3{x, y, 0.006}, v3{x + 0.04, y + 0.05, 0.018}, xf, one(0), without(faceNZ), allFaces(b.p.h(c)))
+	}
+}
+
+// stylus is a pen held point down in the right fist.
+func stylus(b *body, h v3) {
+	b.m.tube([]ring{
+		{c: h.add(v3{0, -0.06, 0.03}), rx: 0.010, rz: 0.010},
+		{c: h.add(v3{0.005, 0.09, 0.02}), rx: 0.010, rz: 0.010},
+	}, even(4), 0.015, 0, false, solid(b.p.h(0xf0f0f4)))
+}
+
+// lookHR: 人資, long light-brown hair parted in the middle, a soft
+// lavender blazer over a white blouse, a cream skirt, purple shoes and a
+// clipboard held up in her right hand.
+func lookHR() *look {
+	blazer, blouse := hex(0xb8a4e8), hex(0xfcf8f0)
+	l := &look{
+		skin: hex(0xf4cca8), hair: hex(0x9a6440), top: blazer, pants: hex(0xe8dcc8), shoes: hex(0x8a6ac0),
+		cuff: blouse, legSkin: hex(0xeec6a2), build: buildWoman, legs: legSkirt, hairCut: long(), eyeY: -0.07,
+		hold:    map[int]v3{hLowerArmR: {-0.75, 0, 0}, hUpperArmR: {0.05, 0.3, 0.06}},
+		holdAtk: 0.6, attack: attackThrow,
+	}
+	l.face = []facePart{blush(hex(0xf2a0a0), -0.28), mouth(colMouth, -0.43, true)}
+	l.torso = func(p *palette, az, y float64) (slot, bool) {
+		if adeg(az) < 12 && y > 1.14 && y < 1.25 {
+			return p.c(colGold), true // the pendant
+		}
+		if s, ok := vNeck(p, az, y, blouse, blazer.scale(0.84), nil); ok {
+			return s, true
+		}
+		if y < 0.89 {
+			return p.h(0xe8dcc8), true // the skirt's waistband
+		}
+		return 0, false
+	}
+	l.extras = func(b *body) {
+		hairDown(b, 1.08, 1.0)
+		hoops(b, colGold)
+		b.prop(hLowerArmR, func(h v3) { clipboard(b, h) })
+	}
+	return l
+}
+
+// clipboard is a brown board with a sheet held by a steel clip, tilted
+// back so the camera sees the sheet.
+func clipboard(b *body, h v3) {
+	board, sheet, clip, line := b.p.h(0xa8743e), b.p.c(colPaper), b.p.h(0xc0c4cc), b.p.h(0x9aa0b4)
+	xf := xform(-0.4, 0.35, 0, h.add(v3{0.04, 0.06, 0.02}))
+	b.m.box(v3{-0.075, -0.10, -0.008}, v3{0.075, 0.10, 0.004}, xf, one(0), without(), allFaces(board))
+	b.m.box(v3{-0.060, -0.088, 0.004}, v3{0.060, 0.075, 0.014}, xf, one(0), without(faceNZ), allFaces(sheet))
+	b.m.box(v3{-0.040, -0.010, 0.014}, v3{0.040, 0.004, 0.022}, xf, one(0), without(faceNZ, faceNY), allFaces(line))
+	b.m.box(v3{-0.030, 0.070, -0.004}, v3{0.030, 0.105, 0.026}, xf, one(0), without(faceNZ), allFaces(clip))
 }

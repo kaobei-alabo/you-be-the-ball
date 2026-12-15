@@ -27,6 +27,7 @@ type opts struct {
 	view    bool
 	export  string
 	shot    string
+	cast    string
 	mask    bool
 	walls   bool
 	detail  int
@@ -39,6 +40,7 @@ func main() {
 	flag.BoolVar(&o.view, "view", false, "fly over the map (arrows or WASD move, J/K zoom the speed)")
 	flag.StringVar(&o.export, "export", "", "write .glb, textures and the minimap to this directory, then exit")
 	flag.StringVar(&o.shot, "shot", "", "render the fixed frames into this directory, then exit")
+	flag.StringVar(&o.cast, "cast", "", "render all 14 社畜 and both 董事長立牌 standing together from the game camera (idle, cast, walk, from behind) into this directory, then exit")
 	flag.BoolVar(&o.mask, "mask", false, "the picture-test view: solids and units in ID colours, straight down")
 	flag.BoolVar(&o.walls, "walls", false, "draw the Walk mask's edges in red over the 3D world")
 	flag.IntVar(&o.detail, "detail", 2, "picture size: 1 (768x432) or 2 (1536x864)")
@@ -52,9 +54,9 @@ func main() {
 }
 
 func run(o opts) error {
-	if !o.view && o.export == "" && o.shot == "" && !o.mask {
+	if !o.view && o.export == "" && o.shot == "" && o.cast == "" && !o.mask {
 		flag.Usage()
-		return errors.New("say -view, -export, -shot or -mask")
+		return errors.New("say -view, -export, -shot, -cast or -mask")
 	}
 	t0 := time.Now()
 	a, err := scene3d.Prepare().Wait(60 * time.Second)

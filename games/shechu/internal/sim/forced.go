@@ -50,6 +50,7 @@ func (s *State) forcedMove(c *Core) bool {
 	if f.Kind == forcedWarp {
 		s.Space.Place(&c.Body, f.Dest, f.Via, s.Tick)
 		f.Left = 0
+		s.returned(c, f)
 	} else {
 		_, cut := s.Space.Sweep(&c.Body, forcedStep(f), s.Tick)
 		if f.Left--; cut {
@@ -172,6 +173,9 @@ func (s *State) touching(h *Hero, n uint8) UnitID {
 		if o := &s.Heroes[i]; o.inPlay() {
 			try(&o.Core, 0, uint32(i))
 		}
+	}
+	if d := &s.Decoy[enemy(h.Team)]; d.Body.Live() && d.HP > 0 {
+		try(&d.Core, 0, MaxSeats) // a charge at the decoy stops on it, as on a 社畜
 	}
 	for i := range s.Minions {
 		try(&s.Minions[i].Core, 1, s.Minions[i].Spawn)

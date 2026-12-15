@@ -59,8 +59,8 @@ func TestEveryOpHasACase(t *testing.T) {
 // TestPicturedKindsFit: every status kind is one bit of HeroPic.Status
 // below bit 31 (趕打卡's), and the ability kinds fit below the markers.
 func TestPicturedKindsFit(t *testing.T) {
-	if SKAggro >= 31 {
-		t.Fatalf("%d status kinds do not fit 31 bits", SKAggro+1)
+	if SKOnce >= 31 {
+		t.Fatalf("%d status kinds do not fit 31 bits", SKOnce+1)
 	}
 	if abilityKind(kit.NChars-1, 2) >= KindDecoy {
 		t.Fatal("ability kinds run into the markers")

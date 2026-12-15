@@ -41,9 +41,10 @@ func (h *HUD) kitCard(l *ebiten.Image, c kit.CharID) {
 	h.text(l, StrCardHint, float64(r.Max.X-12), y+6, 160, ui.Style{Color: ui.ColDim, Align: ui.AlignRight})
 	y = float64(r.Min.Y + kitTitleH + 8)
 	h.kitRow(l, y, ch.Atk.Name, StrCardAttack+"　"+ui.KeyConfirm, kitLines[c][0], func(cx, cy float64) {
-		if ch.Melee {
+		switch {
+		case ch.Melee:
 			fist(l, cx, cy)
-		} else {
+		case !attackIcon(l, c, cx, cy, atkIconScale):
 			plane(l, cx, cy)
 		}
 	})

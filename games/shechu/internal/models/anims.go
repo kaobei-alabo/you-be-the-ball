@@ -121,18 +121,59 @@ func heroDie() func(float64) []v3 {
 	return keyed(heroJoints, []key{{0, rest}, {0.30 * L, sag}, {0.70 * L, down}, {L, down}})
 }
 
+// heroCast is an ability's gesture, the same for all 14 so a cast reads
+// the same whoever makes it: the free hand comes up to the shoulder, the
+// elbow rises with the forearm folded, and the hand goes up over the head
+// (straight up, never forward: a hand held out at arm's length would
+// leave the 24 px foot, and so would an arm swung up straight) while the
+// head leans away from it, so the hand stands clear of the big head; it
+// holds, and comes down the same way. It is the right hand unless that one holds
+// a prop and the left does not (left): a prop raised over the head would
+// have to be shrunk for every clip to fit the foot.
+func heroCast(left bool) func(float64) []v3 {
+	rest := map[int]v3{}
+	for j, v := range heroIdle(0) {
+		rest[j] = v
+	}
+	up, lo, m := hUpperArmR, hLowerArmR, 1.0
+	if left {
+		up, lo, m = hUpperArmL, hLowerArmL, -1
+	}
+	pose := func(over map[int]v3) map[int]v3 {
+		k := map[int]v3{}
+		for j, v := range rest {
+			k[j] = v
+		}
+		for j, v := range over {
+			k[j] = v
+		}
+		return k
+	}
+	prep := pose(map[int]v3{hSpine: {0, -0.08 * m, 0}, up: {0.1, 0.25 * m, -armOut * m}, lo: {-2.0, 0, 0}})
+	lift := pose(map[int]v3{hSpine: {0.02, -0.12 * m, 0}, hHead: {-0.12, 0.08 * m, 0},
+		up: {-1.3, 0.15 * m, -0.10 * m}, lo: {-2.4, 0, 0}})
+	raise := pose(map[int]v3{hSpine: {0.04, 0.15 * m, 0}, hHead: {-0.16, -0.05 * m, -0.16 * m},
+		up: {-2.9, 0, -0.24 * m}, lo: {-0.15, 0, 0},
+		hUpperLegL: {-0.06, 0, 0}, hLowerLegL: {0.14, 0, 0}, hUpperLegR: {0.05, 0, 0}})
+	L := castLength
+	return keyed(heroJoints, []key{{0, rest}, {0.12 * L, prep}, {0.26 * L, lift}, {0.42 * L, raise},
+		{0.68 * L, raise}, {0.80 * L, lift}, {0.90 * L, prep}, {L, rest}})
+}
+
 // heroClips is the clips of a 社畜 holding its prop with hold (radians
 // added per joint): idle and walk carry the hold throughout; the attack
-// fades it to holdAtk at the strike so the striking arm is free; down
-// lets go of it.
+// and the cast fade it to holdAtk at the strike so the striking arm is
+// free; down lets go of it.
 func heroClips(st attackStyle, hold []v3, holdAtk float64) []clip {
-	L := attackLength
-	fade := func(t float64) float64 {
-		if t < 0.52*L {
-			return 1 + (holdAtk-1)*smooth(0, 0.52*L, t)
+	fadeOver := func(L float64) func(float64) float64 {
+		return func(t float64) float64 {
+			if t < 0.52*L {
+				return 1 + (holdAtk-1)*smooth(0, 0.52*L, t)
+			}
+			return holdAtk + (1-holdAtk)*smooth(0.68*L, L, t)
 		}
-		return holdAtk + (1-holdAtk)*smooth(0.68*L, L, t)
 	}
+	fade := fadeOver(attackLength)
 	let := func(t float64) float64 { return 1 - smooth(0, 0.5*dieLength, t) }
 	swing := func(j int) float64 { // an arm holding something swings a quarter
 		if hold[j] != (v3{}) {
@@ -147,6 +188,7 @@ func heroClips(st attackStyle, hold []v3, holdAtk float64) []clip {
 		{name: ClipIdle, length: idleLength, loop: true, at: steadyProps(plus(heroIdle, hold, nil), base)},
 		{name: ClipWalk, length: walkLength, loop: true, at: steadyProps(plus(walk, hold, nil), base)},
 		{name: ClipAttack, length: attackLength, at: steadyProps(plus(heroAttackKeys(st), hold, fade), base)},
+		{name: ClipCast, length: castLength, at: steadyProps(plus(heroCast(sr < 1 && sl == 1), hold, fadeOver(castLength)), base)},
 		{name: ClipDie, length: dieLength, at: steadyProps(plus(heroDie(), hold, let), base)},
 	}
 }

@@ -28,8 +28,11 @@ func TestEveryModelLoads(t *testing.T) {
 			continue
 		}
 		clips := []string{models.ClipIdle, models.ClipWalk, models.ClipAttack, models.ClipDie}
-		if s.Kind == world.KindDecoy {
+		switch s.Kind {
+		case world.KindDecoy:
 			clips = clips[:2] // the decoy only stands and walks (M4)
+		case world.KindHero:
+			clips = append(clips, models.ClipCast) // a 社畜 raises its hand to cast (M4)
 		}
 		for _, c := range clips {
 			if tm.clips[c] == nil || tm.clips[c].Length() <= 0 {
@@ -172,8 +175,9 @@ func TestGoneUnitsAreDropped(t *testing.T) {
 	r.render(&view.Frame{Own: -1})
 }
 
-// TestOneShotClipsHold: attack and die play once and hold their last pose
-// (a downed unit stays down); idle and walk wrap.
+// TestOneShotClipsHold: attack, cast and die play once and hold their last
+// pose (a downed unit stays down, a raised hand comes down once); idle and
+// walk wrap.
 func TestOneShotClipsHold(t *testing.T) {
 	r := testRenderer(t)
 	tm := r.g.tmpls[models.Spec{Kind: world.KindHero, Char: kit.CharSales, Team: world.TeamBlue}]
@@ -188,6 +192,8 @@ func TestOneShotClipsHold(t *testing.T) {
 		{models.ClipDie, 30, func(at, l float32) bool { return at < l && at > 0.99*l }},
 		{models.ClipAttack, 0.1, func(at, l float32) bool { return math.Abs(float64(at-0.1)) < 1e-6 }},
 		{models.ClipAttack, 9, func(at, l float32) bool { return at < l && at > 0.99*l }},
+		{models.ClipCast, 0.2, func(at, l float32) bool { return math.Abs(float64(at-0.2)) < 1e-6 }},
+		{models.ClipCast, 5, func(at, l float32) bool { return at < l && at > 0.99*l }},
 		{models.ClipIdle, 0, func(at, l float32) bool { return at == 0 }},
 		{models.ClipWalk, 0, func(at, l float32) bool { return at == 0 }},
 	} {

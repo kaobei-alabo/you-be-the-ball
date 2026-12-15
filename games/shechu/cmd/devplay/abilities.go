@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/kaobei-alabo/you-be-the-ball/framework/game"
@@ -36,6 +37,13 @@ const (
 // ally within 畫大餅's reach, seat 3 a second enemy further off.
 var showMarks = [4][2]float64{{-50, 10}, {50, 10}, {-100, -40}, {120, 60}}
 
+// showHurt is the seat put on its mark hurt (the ally, so a heal has a
+// teammate to go to), and how much of its health it keeps.
+const (
+	showHurt      = 2
+	showHurtShare = 0.7
+)
+
 // showAt is the map point the marks stand round (-marks; 宵夜圓環's centre
 // by default).
 var showAt = [2]float64{world.WorldW / 2, world.WorldH / 2}
@@ -63,17 +71,36 @@ func showcase() devdrive.Driver { return &showDriver{clock: showClock{first: -1}
 
 type showDriver struct{ clock showClock }
 
-func (d *showDriver) Next(p *rules.Picture, _ game.SeatID) rules.Input {
+func (d *showDriver) Next(p *rules.Picture, me game.SeatID) rules.Input {
 	c := d.clock.at(p)
 	if c < showFirst {
 		return rules.Input{}
 	}
 	k, in := (c-showFirst)/showCycle, (c-showFirst)%showCycle
-	if k >= showCard || in != showPress {
+	if k >= showCard {
+		return rules.Input{}
+	}
+	again := false // the same key again: the 限時動態 return (M4) …
+	if h, ok := alive(p, me); ok && h.Char >= 0 && kit.Get(kit.CharID(h.Char)).Ab[k].Recast != nil {
+		again = in == showPress+showReturn
+		if in > showPress && in < showPress+showReturn-showStop {
+			return devdrive.Dir(showAway) // … after a walk away from the marker, so the return is seen
+		}
+	}
+	if in != showPress && !again {
 		return rules.Input{}
 	}
 	return rules.Input{Ab1: k == 0, Ab2: k == 1, Ab3: k == 2}
 }
+
+// showReturn is how long after a 限時動態 cast (tenths) the showcase
+// presses its key again to go back to the marker; it walks the way
+// showAway (north-west) until showStop tenths before.
+const (
+	showReturn = 15
+	showStop   = 3
+	showAway   = 3
+)
 
 // showCardHeld is whether the abilities scene holds X (the kit card) at
 // fight clock c tenths.
@@ -112,32 +139,62 @@ func showMarksFiller() func(m game.RealtimeMatch[rules.Picture, rules.Input, rul
 			at := world.PX(showAt[0]+showMarks[i][0], showAt[1]+showMarks[i][1])
 			s.Space.Place(&h.Body, at, s.Space.PlaceNear(world.LayerWalk, foot, at, at), s.Tick)
 			h.Level, h.HP, h.CD = max(h.Level, 8), h.MaxHP, [3]int32{}
+			if i == showHurt {
+				h.HP = h.MaxHP * showHurtShare // something for 員工關懷 to heal
+			}
 		}
 		done = k
 	}
 }
 
 // showShotList is the abilities scene's screenshots: for each ability the
-// showShots after its press, named by the 社畜 and the ability, and the
-// kit card. Times are from the fight's first picture.
+// showShots after its press and its showExtra ones, named by the 社畜 and
+// the ability, and the kit card, in time order. Times are from the fight's
+// first picture.
 func showShotList(c kit.CharID) []shotAt {
 	var out []shotAt
 	ch := kit.Get(c)
 	for k := range 3 {
 		press := time.Duration(showFirst+k*showCycle+showPress) * time.Second / 10
-		for j, d := range showShots {
+		ds := append(slices.Clone(showShots), showExtra[[2]int{int(c), k}]...)
+		for j, d := range ds {
 			out = append(out, shotAt{label: fmt.Sprintf("%s-%d%c", ch.Key, k+1, 'a'+j), phase: rules.PhaseFight, byName: true, at: press + d})
 		}
 	}
 	card := time.Duration(showFirst+showCard*showCycle+showPress+5) * time.Second / 10
-	return append(out, shotAt{label: ch.Key + "-card", phase: rules.PhaseFight, byName: true, at: card})
+	out = append(out, shotAt{label: ch.Key + "-card", phase: rules.PhaseFight, byName: true, at: card})
+	slices.SortStableFunc(out, func(a, b shotAt) int { return int(a.at - b.at) })
+	return out
 }
 
-// The worst fight with effects: the six melee 社畜, by seat.
-var worstCast = []kit.CharID{kit.CharManager, kit.CharService, kit.CharSales, kit.CharGeneral, kit.CharIntern, kit.CharAuditor}
+// showExtra are the later moments an ability is worth a picture at, after
+// its press (M4): the 爆肝 that follows 通宵加班's 7 s, the revision zone
+// heating up, the 限時動態 return (pressed showReturn after the cast) and
+// the cardboard chairman standing through its life, and so on.
+var showExtra = map[[2]int][]time.Duration{
+	{int(kit.CharEngineer), 2}:  {3 * time.Second, 7400 * time.Millisecond},         // the glow, then 爆肝
+	{int(kit.CharAccount), 1}:   {2500 * time.Millisecond},                          // the ledger mat in use
+	{int(kit.CharAccount), 2}:   {2500 * time.Millisecond},                          // the marks bleeding
+	{int(kit.CharDesigner), 1}:  {2500 * time.Millisecond, 3500 * time.Millisecond}, // the zone at 第29版, 最終版？
+	{int(kit.CharDesigner), 2}:  {900 * time.Millisecond},                           // the logo about to land
+	{int(kit.CharLegal), 0}:     {900 * time.Millisecond},                           // 傳票送達
+	{int(kit.CharLegal), 2}:     {2500 * time.Millisecond},                          // the no-cast circle
+	{int(kit.CharMarketing), 1}: {1600 * time.Millisecond, 1900 * time.Millisecond}, // the return
+	{int(kit.CharPM), 2}:        {2 * time.Second},                                  // banners over the team
+	{int(kit.CharSecretary), 1}: {2500 * time.Millisecond},                          // the calendar page carried
+	{int(kit.CharSecretary), 2}: {2500 * time.Millisecond},                          // the chairman standing
+}
+
+// The worst fight with effects, by seat (blue the even seats): since M4
+// the six 社畜 whose looks weigh most in view's TestEffectBudget (行銷,
+// 主管, 秘書, 設計師, 法務, then 業務 for a second melee one), melee and
+// ranged on both sides. M3's six melee 社畜 are -pick 主管,客服,業務,總務,實習生,稽核.
+var worstCast = []kit.CharID{kit.CharManager, kit.CharMarketing, kit.CharDesigner, kit.CharSecretary,
+	kit.CharLegal, kit.CharSales}
 
 // worstFiller is -scene teamfight-worst's host side: the teamfight's
-// minions, every 社畜 raised to level 8 so ability 3 is in the fight, and,
+// minions, every 社畜 raised to level 8 so ability 3 is in the fight and
+// made whole when low (so all six stay in view, casting), and,
 // every worstEvery tenths, a 社畜 knocked or pulled out of the melee (the
 // centre driver walks straight, so a block between can hold it) put back
 // on its spot through phys.
@@ -155,6 +212,9 @@ func worstFiller() func(m game.RealtimeMatch[rules.Picture, rules.Input, rules.E
 		for i := range int(s.NHeroes) {
 			h := &s.Heroes[i]
 			h.Level = max(h.Level, 8)
+			if !h.Dead && h.HP < h.MaxHP*worstLow {
+				h.HP = h.MaxHP // nobody falls: all six stay in the fight, casting
+			}
 			if !back || !h.Body.Live() || h.Dead || h.Forced.Left > 0 || h.Cast.On {
 				continue
 			}
@@ -175,6 +235,7 @@ func worstFiller() func(m game.RealtimeMatch[rules.Picture, rules.Input, rules.E
 const (
 	worstOut   = 240
 	worstEvery = 30
+	worstLow   = 0.35 // a 社畜 below this share of its health is made whole
 )
 
 // CentreCaster is Centre with every ability pressed as soon as the picture
@@ -187,6 +248,7 @@ func CentreCaster(seat game.SeatID) devdrive.Driver {
 type centreCaster struct {
 	at    devdrive.Driver
 	frame int
+	keys  abilityKeys
 }
 
 // casterGap is how often (frames) a ready key is pressed: a press is an
@@ -200,8 +262,6 @@ func (d *centreCaster) Next(p *rules.Picture, me game.SeatID) rules.Input {
 		return in
 	}
 	d.frame++
-	for k, on := range []*bool{&in.Ab1, &in.Ab2, &in.Ab3} {
-		*on = h.CD[k] == 0 && d.frame%casterGap == k*casterGap/3
-	}
+	d.keys.press(&in, h, d.frame)
 	return in
 }

@@ -2,16 +2,21 @@
 
 package sim
 
-// The balance bench (not part of the normal test run): duels of the six
-// melee 社畜 at levels 1, 3 and 8, with and without abilities, in both
-// seat orders, and three level-8 attackers pushing the red 總公司 before
-// and after 15:00. The drivers are naive (walk at the foe, hold attack,
-// press every ready ability), so the numbers are a playtest's first
-// guess, for comparing one kit change with the next. Run with
+// The balance bench (not part of the normal test run), for all 14 社畜:
+// duels at levels 1, 4 and 8 with and without abilities in both seat
+// orders; the time to kill a minion wave; the time to take each building
+// tier with a wave; the healing and shielding each support gives in 30 s;
+// and three level-6 or level-8 attackers with their waves at a 總公司
+// before and after 15:00 (the wave slots of architecture question 14).
+// The drivers are naive (walk at the foe, hold attack, press every ready
+// ability), so the numbers are a playtest's first guess, for comparing
+// one kit change with the next; the bench never changes a kit number.
+// Run with
 //
-//	go test -tags balance -run 'TestBalance' -v ./games/shechu/internal/sim
+//	go test -tags balance -run 'TestBalance' -v -timeout 30m ./games/shechu/internal/sim
 //
-// (the rules review of M3 wrote the first version as a probe.)
+// (TestBalanceDuels alone takes the longest; -run 'TestBalanceHQPush'
+// gives the 總公司 table by itself.)
 
 import (
 	"fmt"
@@ -22,170 +27,132 @@ import (
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
 )
 
-var duelSix = []kit.CharID{mgr, svc, sal, gen, itn, aud}
-
-// duelKeys is what a duelist holds: walk at the foe until in reach, attack
-// held, and (if abil) every ability key on even ticks so each ready one is
-// pressed.
-func duelKeys(s *State, i, foe int, tick int, abil bool) Keys {
-	h, o := &s.Heroes[i], &s.Heroes[foe]
-	k := KeyAttack
-	if h.inPlay() && o.inPlay() && world.DistPx(h.Body.Pos(), o.Body.Pos()) > s.reach(h)-4 {
-		k |= keysOf(dirToward(h.Body.Pos(), o.Body.Pos()))
-	}
-	if abil && tick%2 == 0 {
-		k |= KeyAb1 | KeyAb2 | KeyAb3
-	}
-	return k
-}
-
-// duel runs a vs b (a on seat aSeat) at lvl; returns the winner char
-// (or -1 for none in limit) and seconds.
-func duel(t *testing.T, a, b kit.CharID, aSeat, lvl int, abil bool) (int, float64) {
-	picks := []kit.CharID{a, b}
-	if aSeat == 1 {
-		picks = []kit.CharID{b, a}
-	}
-	s := sceneT(t, picks, at(-70, 0), at(70, 0))
-	s.noRegen = false
-	noRush(s, 0)
-	noRush(s, 1)
-	levelT(s, 0, lvl)
-	levelT(s, 1, lvl)
-	for tick := 0; tick < 90*TPS; tick++ {
-		in := [6]Keys{duelKeys(s, 0, 1, tick, abil), duelKeys(s, 1, 0, tick, abil)}
-		stepT(t, s, in)
-		noRush(s, 0)
-		noRush(s, 1)
-		d0, d1 := s.Heroes[0].Dead, s.Heroes[1].Dead
-		if d0 || d1 {
-			secs := float64(tick+1) / TPS
-			switch {
-			case d0 && d1:
-				return -2, secs
-			case d0:
-				return int(picks[1]), secs
-			default:
-				return int(picks[0]), secs
-			}
-		}
-	}
-	return -1, 90
-}
-
+// TestBalanceDuels is the duel table: each pair in both seat orders at
+// levels 1, 4 and 8, with and without abilities. A cell is the row's
+// result in each seat order: W (won), L (lost), = (both fell), - (nobody
+// in 90 s), with the seconds.
 func TestBalanceDuels(t *testing.T) {
+	cs := allChars()
 	for _, abil := range []bool{false, true} {
-		for _, lvl := range []int{1, 3, 8} {
-			var sb strings.Builder
+		for _, lvl := range []int{1, 4, 8} {
+			var res [kit.NChars][kit.NChars][2]string
 			wins := map[kit.CharID]int{}
-			fmt.Fprintf(&sb, "abilities=%v level %d (row beats column? time s, two seat orders)\n", abil, lvl)
-			for _, a := range duelSix {
-				fmt.Fprintf(&sb, "%-4s", kit.Get(a).Name)
-				for _, b := range duelSix {
-					if a == b {
-						fmt.Fprintf(&sb, " %14s", "-")
-						continue
-					}
-					cell := ""
-					for seat := 0; seat < 2; seat++ {
+			for i, a := range cs {
+				for _, b := range cs[i+1:] {
+					for seat := range 2 {
 						w, secs := duel(t, a, b, seat, lvl, abil)
-						mark := "L"
+						ma, mb := "-", "-"
 						switch w {
 						case int(a):
-							mark = "W"
+							ma, mb = "W", "L"
 							wins[a]++
-						case -1:
-							mark = "-"
+						case int(b):
+							ma, mb = "L", "W"
+							wins[b]++
 						case -2:
-							mark = "="
+							ma, mb = "=", "="
 						}
-						cell += fmt.Sprintf("%s%4.1f ", mark, secs)
+						res[a][b][seat] = fmt.Sprintf("%s%4.1f", ma, secs)
+						res[b][a][1-seat] = fmt.Sprintf("%s%4.1f", mb, secs)
 					}
-					fmt.Fprintf(&sb, " %14s", cell)
 				}
-				sb.WriteString("\n")
 			}
-			for _, a := range duelSix {
-				fmt.Fprintf(&sb, "%s wins %d/10  ", kit.Get(a).Name, wins[a])
-			}
-			t.Log("\n" + sb.String())
+			t.Log("\n" + duelTable(cs, &res, wins, abil, lvl))
 		}
 	}
 }
 
-// pushHQ: three blue level-8 社畜 at the red 總公司 door with both teams'
-// waves running; red 社畜 are kept off the map. Blue respawns are put back
-// at the door at once (generous to the attackers). Returns HQ HP left
-// after secs, or the second it fell.
-func pushHQ(t *testing.T, start kit.Sec, picks []kit.CharID, abil bool, secs int) (float64, float64) {
-	all := []kit.CharID{picks[0], kit.CharEngineer, picks[1], kit.CharAccount, picks[2], kit.CharDesigner}
-	s := fightT(t, start, all...)
-	s.noWaves, s.noRegen = false, false
-	hq := world.HQ(world.TeamRed)
-	// open the 總公司 before 15:00: the mid lane's 營業所 and 分公司 have fallen.
-	if start < LastTrain {
-		for i, b := range world.Get().Buildings {
-			if b.Team == world.TeamRed && b.Lane == 1 {
-				s.Bldg[i].Fallen, s.Bldg[i].HP = true, 0
-			}
-		}
-		s.unlocks()
+// duelTable prints one duel table and each 社畜's wins out of 26.
+func duelTable(cs []kit.CharID, res *[kit.NChars][kit.NChars][2]string, wins map[kit.CharID]int, abil bool, lvl int) string {
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "abilities=%v level %d: row against column, row in seat 0 / seat 1\n%-6s", abil, lvl, "")
+	for _, b := range cs {
+		fmt.Fprintf(&sb, " %-11s", kit.Get(b).Key)
 	}
-	for i := 1; i < 6; i += 2 {
-		h := &s.Heroes[i]
-		s.leavePlay(h)
-		s.Space.Despawn(&h.Body)
-		h.Dead, h.Respawn = true, 1<<30
-	}
-	door := beside(t, s, hq, 20)
-	spots := []world.Pt{door, px(door, -30, 0), px(door, 30, 0)}
-	for k := 0; k < 3; k++ {
-		levelT(s, 2*k, 8)
-		teleport(s, 2*k, spots[k])
-	}
-	box := world.Get().Buildings[hq].Box
-	c := boxCentre(box)
-	for tick := 0; tick < secs*TPS; tick++ {
-		var in [6]Keys
-		for k := 0; k < 3; k++ {
-			h := &s.Heroes[2*k]
-			if !h.inPlay() {
+	sb.WriteString("\n")
+	for _, a := range cs {
+		fmt.Fprintf(&sb, "%-6s", kit.Get(a).Key[:min(6, len(kit.Get(a).Key))])
+		for _, b := range cs {
+			if a == b {
+				fmt.Fprintf(&sb, " %-11s", "-")
 				continue
 			}
-			key := KeyAttack
-			if boxDist(h.Body.Pos(), box) > s.reach(h)-2 {
-				key |= keysOf(dirToward(h.Body.Pos(), c))
-			}
-			if abil && tick%2 == 0 {
-				key |= KeyAb1 | KeyAb2 | KeyAb3
-			}
-			in[2*k] = key
+			fmt.Fprintf(&sb, " %s/%s", res[a][b][0], res[a][b][1])
 		}
-		stepT(t, s, in)
-		if s.Bldg[hq].Fallen || s.Phase != PhaseFight {
-			return 0, float64(tick) / TPS
-		}
-		for k := 0; k < 3; k++ {
-			h := &s.Heroes[2*k]
-			if h.inPlay() && boxDist(h.Body.Pos(), box) > 400 {
-				teleport(s, 2*k, s.Space.PlaceNear(world.LayerWalk, heroFoot, spots[k], spots[k]))
+		sb.WriteString("\n")
+	}
+	for _, a := range cs {
+		fmt.Fprintf(&sb, "%s %d/26  ", kit.Get(a).Name, wins[a])
+	}
+	split := 0
+	for _, a := range cs {
+		for _, b := range cs {
+			if a < b && res[a][b][0] != res[a][b][1] {
+				split++
+				fmt.Fprintf(&sb, "\nseat order changes %s against %s: %s / %s", kit.Get(a).Name, kit.Get(b).Name, res[a][b][0], res[a][b][1])
 			}
 		}
 	}
-	return s.Bldg[hq].HP, -1
+	fmt.Fprintf(&sb, "\n%d of 91 pairs come out differently in the two seat orders", split)
+	return sb.String()
 }
 
-func TestBalanceHQPush(t *testing.T) {
-	teams := map[string][]kit.CharID{
-		"總務 實習生 業務": {gen, itn, sal},
-		"主管 客服 稽核":  {mgr, svc, aud},
+// clearWave is how long one 社畜 at lvl takes to kill a fresh red wave (2
+// 派遣人員 + 1 工讀生 at 0:00 strength) walking at it on 中路, and the
+// health it lost; -1 s if it fell or 60 s ran out first.
+func clearWave(t *testing.T, c kit.CharID, lvl int, abil bool) (float64, float64) {
+	s := sceneT(t, []kit.CharID{c, kit.CharSecretary}, at(-150, 0))
+	if c == kit.CharSecretary {
+		s = sceneT(t, []kit.CharID{c, kit.CharHR}, at(-150, 0))
 	}
-	for name, picks := range teams {
-		for _, start := range []kit.Sec{10 * 60, LastTrain} {
-			for _, abil := range []bool{false, true} {
-				hp, fell := pushHQ(t, start, picks, abil, 360)
-				t.Logf("%s from %v s, abilities %v: HQ HP left %.0f, fell at %.1f s", name, start, abil, hp, fell)
+	levelT(s, 0, lvl)
+	ids := []UnitID{
+		s.AddMinion(world.TeamRed, world.LaneMid, world.KindDispatch, at(40, -20)),
+		s.AddMinion(world.TeamRed, world.LaneMid, world.KindDispatch, at(40, 20)),
+		s.AddMinion(world.TeamRed, world.LaneMid, world.KindTemp, at(70, 0)),
+	}
+	h := &s.Heroes[0]
+	for tick := 0; tick < 60*TPS; tick++ {
+		alive := 0
+		var near world.Pt
+		for _, id := range ids {
+			if i := s.minionAt(id); i >= 0 {
+				alive++
+				near = s.Minions[i].Body.Pos()
 			}
 		}
+		if alive == 0 {
+			return float64(tick) / TPS, h.MaxHP - h.HP
+		}
+		if h.Dead {
+			return -1, h.MaxHP
+		}
+		k := KeyAttack
+		if world.DistPx(h.Body.Pos(), near) > s.reach(h)-4 {
+			k |= keysOf(dirToward(h.Body.Pos(), near))
+		}
+		if abil && tick%2 == 0 {
+			k |= KeyAb1 | KeyAb2 | KeyAb3
+		}
+		noRush(s, 0)
+		stepT(t, s, [6]Keys{k})
 	}
+	return -1, h.MaxHP - h.HP
+}
+
+// TestBalanceWaveClear is the time each 社畜 takes to kill a minion wave
+// alone, at levels 1 and 4 and 8, with and without abilities.
+func TestBalanceWaveClear(t *testing.T) {
+	var sb strings.Builder
+	sb.WriteString("time to kill a fresh wave (s; -1 fell or over 60 s) and health lost, attacks only | with abilities\n")
+	for _, c := range allChars() {
+		fmt.Fprintf(&sb, "%-8s", kit.Get(c).Name)
+		for _, lvl := range []int{1, 4, 8} {
+			a, la := clearWave(t, c, lvl, false)
+			b, lb := clearWave(t, c, lvl, true)
+			fmt.Fprintf(&sb, "  L%d %5.1f s %4.0f | %5.1f s %4.0f", lvl, a, la, b, lb)
+		}
+		sb.WriteString("\n")
+	}
+	t.Log("\n" + sb.String())
 }

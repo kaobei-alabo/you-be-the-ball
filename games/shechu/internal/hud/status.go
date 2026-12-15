@@ -14,8 +14,9 @@ import (
 // over its head bar (and in your own status row): stars for a stun, a
 // strap for a root, a crossed-out speech bubble for silence, an angry mark
 // for a taunt, yellow and black tape for a seize, a snail's shell for a
-// slow, the pie for a shield, a red target for 查帳's mark, 「查」 for
-// 列管's flag and a coffee cup for immunity. Each is drawn on a dark tile
+// slow, an empty battery for 爆肝, the pie for a shield, a red target
+// for 查帳's mark, 「查」 for 列管's flag, a coffee cup for immunity and a
+// cleared calendar page for a free cast waiting. Each is drawn on a dark tile
 // iconPx across, so it reads over any picture.
 
 // iconPx is a status icon's size at 1x; iconGap the space between two.
@@ -67,6 +68,16 @@ func (h *HUD) statusIcon(dst *ebiten.Image, ic view.Icon, x, y, k float64) {
 		p.box(-14, -14, 28, 28, icRed)
 		fs := h.facesAt(max(1, int(k)))
 		h.text(dst, "查", p.cx, p.cy-ui.LineHeight(fs.small)/2, iconPx*k, ui.Style{Face: fs.small, Color: ui.ColText, Align: ui.AlignCenter})
+	case view.IconBurnout: // an empty battery
+		p.box(-13, -7, 24, 14, icSteel)
+		p.box(-11, -5, 20, 10, color.RGBA{0x0c, 0x0c, 0x14, 0xff})
+		p.box(11, -3, 3, 6, icSteel)
+		p.box(-10, -4, 4, 8, icRed)
+	case view.IconFreeCast: // the cleared calendar page
+		p.box(-11, -12, 22, 24, icPaper)
+		p.box(-11, -12, 22, 6, icRed)
+		p.line(-6, 3, -2, 8, 3.5, icGreen)
+		p.line(-2, 8, 7, -3, 3.5, icGreen)
 	case view.IconImmune:
 		p.box(-10, -4, 16, 15, icPaper)
 		p.ring(8, 3, 4, 3, icPaper)

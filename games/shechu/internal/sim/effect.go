@@ -16,7 +16,10 @@ import (
 // castCtx is who is casting what: the caster, the slot, its level, the
 // area's centre, the way a knockback pushes (zero: away from the caster),
 // the target the row locked, and for a zone's tick how long its statuses
-// last (0: the effect's own Dur).
+// last (0: the effect's own Dur). dist is how far the target was at the
+// press (ScaleDistance); mul a factor on the damage (爆紅's falloff per
+// jump; 0 is 1); tick whether the damage is a zone's tick (damage over
+// time to 甩鍋, never thrown back).
 type castCtx struct {
 	h       *Hero
 	slot    int8
@@ -26,11 +29,21 @@ type castCtx struct {
 	target  UnitID
 	hitHero bool
 	hold    int32
+	dist    float64
+	mul     float64
+	tick    bool
 }
 
 // apply runs effect e of ctx on unit id, and keeps the assist records
-// when it lands.
+// when it lands. A building takes only damage; a decoy only damage and
+// damage over time. An effect with a Delay is held back (later) and lands
+// then; one with Once lands on a unit at most once in that long from the
+// same caster's ability.
 func (s *State) apply(ctx *castCtx, e kit.Effect, id UnitID) {
+	if e.Delay > 0 {
+		s.later(ctx, e, id)
+		return
+	}
 	if _, isBldg := bldgIndex(id); isBldg {
 		if e.Op == kit.OpDamage {
 			s.abilityDamage(ctx, e, id)
@@ -38,12 +51,59 @@ func (s *State) apply(ctx *castCtx, e kit.Effect, id UnitID) {
 		return
 	}
 	c := s.coreOf(id)
-	if c == nil || !s.live(id) {
+	if c == nil || !s.live(id) || c.Kind == UnitDecoy && !decoyTakes(e.Op) {
+		return
+	}
+	if e.Once > 0 && !s.once(ctx, e, c) {
 		return
 	}
 	if s.applyOn(ctx, e, c) {
 		s.helped(ctx, e, c)
 	}
+}
+
+// once is the Once rule of e on c (改需求's +2.5 s at most once per 4 s on
+// one target): false if it landed from this caster's ability within Once;
+// else it is marked as landing now (a hidden SKOnce status) and true.
+func (s *State) once(ctx *castCtx, e kit.Effect, c *Core) bool {
+	for i := range int(c.St.N) {
+		if st := &c.St.A[i]; st.Kind == SKOnce && st.Src == ctx.h.ID && st.Abil == uint8(ctx.slot) && st.Aux == float64(e.Op) {
+			return false
+		}
+	}
+	c.St.add(Status{Kind: SKOnce, Src: ctx.h.ID, Abil: uint8(ctx.slot), Left: Ticks(e.Once), Aux: float64(e.Op)})
+	return true
+}
+
+// later holds effect e of ctx on unit id back by its Delay; laterTicks
+// lands it then.
+func (s *State) later(ctx *castCtx, e kit.Effect, id UnitID) {
+	n := Ticks(e.Delay)
+	e.Delay = 0
+	s.Later = append(s.Later, Later{To: id, Src: ctx.h.ID, Slot: ctx.slot, Lvl: int8(ctx.lvl), Left: n, E: e})
+}
+
+// laterTicks is step 3's part for held-back effects: each counts down and
+// lands when its time is up, on its unit if that is still in play (a 社畜
+// that died or went 去開會 in between has lost it: leavePlay).
+func (s *State) laterTicks() {
+	if len(s.Later) == 0 {
+		return
+	}
+	keep := s.Later[:0]
+	for _, l := range s.Later {
+		if l.Left--; l.Left > 0 {
+			keep = append(keep, l)
+			continue
+		}
+		if h := s.heroOf(l.Src); h != nil {
+			ctx := s.ctxOf(h, l.Slot, l.To)
+			ctx.lvl = int(l.Lvl)
+			s.apply(&ctx, l.E, l.To)
+		}
+	}
+	clear(s.Later[len(keep):])
+	s.Later = keep
 }
 
 // applyOn is the switch itself. It reports whether the effect landed.
@@ -64,10 +124,14 @@ func (s *State) applyOn(ctx *castCtx, e kit.Effect, c *Core) bool {
 	case kit.OpShield:
 		c.St.add(s.timed(ctx, SKShield, e, s.amount(ctx, e, c)))
 	case kit.OpSlow:
-		if c.St.has(SKImmune) || !s.minionOrHero(c) {
+		if !s.slowable(c) {
 			return false
 		}
-		c.St.add(s.timed(ctx, SKSlow, e, e.Pct))
+		k := SKSlow
+		if e.Burnout {
+			k = SKBurnout // 爆肝: a slow by every rule, shown as itself
+		}
+		c.St.add(s.timed(ctx, k, e, e.Pct))
 	case kit.OpStun, kit.OpRoot, kit.OpSilence, kit.OpTaunt, kit.OpSeize:
 		return s.control(c, s.timed(ctx, controlKind[e.Op], e, 0))
 	case kit.OpAggro:
@@ -77,10 +141,14 @@ func (s *State) applyOn(ctx *castCtx, e kit.Effect, c *Core) bool {
 		c.St.add(s.timed(ctx, SKAggro, e, 0))
 	case kit.OpKnockback, kit.OpPull, kit.OpSwap:
 		return s.displace(ctx, e, c)
-	case kit.OpStrip:
-		s.strip(c)
-	case kit.OpCleanse:
-		s.cleanse(c)
+	case kit.OpMark:
+		c.St.add(s.timed(ctx, SKMark, e, e.Pct))
+	case kit.OpStrip, kit.OpCleanse:
+		if s.holdOff {
+			s.held = append(s.held, heldFx{to: c.ID, op: e.Op})
+			return true
+		}
+		s.takeOff(c, e.Op)
 	default:
 		return s.applyMore(ctx, e, c)
 	}
@@ -125,7 +193,11 @@ func (s *State) applyMore(ctx *castCtx, e kit.Effect, c *Core) bool {
 		if v == nil {
 			return false
 		}
-		cooldownOp(v, e)
+		skip := int8(-1)
+		if v == h {
+			skip = ctx.slot // never the ability being cast (死線提前's own cooldown)
+		}
+		cooldownOp(v, e, skip)
 	default:
 		return false // OpBuildingDisable is the delivery's (disableBuildings)
 	}
@@ -156,6 +228,16 @@ func (s *State) timed(ctx *castCtx, k SK, e kit.Effect, mag float64) Status {
 // (creatures join with M5, the clock never).
 func (s *State) minionOrHero(c *Core) bool { return c.Kind == UnitHero || c.Kind == UnitMinion }
 
+// slowable is whether a slow may land on c: only a 社畜 or a minion, and
+// not under the coffee-cup immunity. design.md has one such immunity (the
+// chain limit's, which cleanse also gives) and it "blocks control and
+// slows", so both statuses that show it (SKImmune from 老闆的咖啡,
+// SKChainImmune from the chain limit) refuse slows. Every slow, an
+// ability's or an attack rider's, goes through here.
+func (s *State) slowable(c *Core) bool {
+	return s.minionOrHero(c) && !c.St.has(SKImmune) && !c.St.has(SKChainImmune)
+}
+
 // amount is effect e's size on c: its base and level steps, with its
 // scale (15% of c's missing health, 40% of what c dealt the caster's team
 // in the last 4 s up to Max). Pct alone on damage is a share of it
@@ -170,6 +252,10 @@ func (s *State) amount(ctx *castCtx, e kit.Effect, c *Core) float64 {
 	case kit.ScaleDealtToTeam:
 		if o := s.heroOfCore(c); o != nil {
 			v += min(e.Pct*o.dealt(), e.Max)
+		}
+	case kit.ScaleDistance:
+		if r := kit.Get(ctx.h.Char).Ab[ctx.slot].Range; r > 0 {
+			v += (e.Max - e.Base) * min(max(ctx.dist/r, 0), 1)
 		}
 	case kit.ScaleNone:
 		if e.Op == kit.OpDamage && e.Pct > 0 {
@@ -198,21 +284,31 @@ func (h *Hero) dealt() float64 {
 }
 
 // abilityDamage queues the damage of effect e on id as a hit of step 10,
-// grown by the caster's damage-dealt modifiers.
+// grown by the caster's damage-dealt modifiers and the context's factor
+// (爆紅's falloff); a zone's tick is damage over time to 甩鍋 (design.md:
+// it throws direct hits only).
 func (s *State) abilityDamage(ctx *castCtx, e kit.Effect, id UnitID) {
 	h := ctx.h
 	v := s.amount(ctx, e, s.coreOf(id)) * h.St.factor(SKDmgDealt, SKDmgDealt)
-	s.queueHit(Hit{From: h.ID, Seat: h.Seat, Team: h.Team, To: id, Dmg: v, Kind: HitAbility})
+	if ctx.mul > 0 {
+		v *= ctx.mul
+	}
+	kind := HitAbility
+	if ctx.tick {
+		kind = HitDoT
+	}
+	s.queueHit(Hit{From: h.ID, Seat: h.Seat, Team: h.Team, To: id, Dmg: v, Kind: kind})
 }
 
 // heal gives c up to amount of health from h, at most to its most: the
 // health really restored counts as h's healing and an EvHeal.
 func (s *State) heal(h *Hero, c *Core, amount float64) {
-	got := min(c.MaxHP, c.HP+amount) - c.HP
+	to := min(c.MaxHP, c.HP+amount)
+	got := to - c.HP
 	if got <= 0 {
 		return
 	}
-	c.HP += got
+	c.HP = to // never c.HP += got: the float sum can land a hair above MaxHP
 	if c.Kind == UnitHero {
 		h.Stats.Healing += got
 	}
@@ -253,13 +349,14 @@ func (s *State) flag(h *Hero, c *Core, e kit.Effect) {
 // flagged 社畜 dies or goes 去開會).
 func (s *State) unflag(h *Hero) { h.Flag.On, h.Flag.Left = 0, 0 }
 
-// cooldownOp is one of the cooldown ops on a 社畜 (M4's 改需求 and
-// 死線提前): add Value to every ability on cooldown, start every ready one
-// at Value, or cut slot Slot's by Pct. A locked ability 3 ignores them
-// all (design.md "Control rules").
-func cooldownOp(v *Hero, e kit.Effect) {
+// cooldownOp is one of the cooldown ops on a 社畜 (改需求 and 死線提前):
+// add Value to every ability on cooldown, start every ready one at Value,
+// or cut slot Slot's by Pct. A locked ability 3 ignores them all
+// (design.md "Control rules"), and slot skip (the caster's own ability
+// being cast, or −1) is left as it is.
+func cooldownOp(v *Hero, e kit.Effect, skip int8) {
 	for k := range v.CD {
-		if k == 2 && v.Level < 3 {
+		if k == 2 && v.Level < 3 || int8(k) == skip {
 			continue
 		}
 		switch e.Op {

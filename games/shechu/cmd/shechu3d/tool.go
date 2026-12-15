@@ -36,18 +36,24 @@ type tool struct {
 	err    error
 }
 
-// spot is one fixed frame: where the camera looks and who stands there.
+// spot is one fixed frame: where the camera looks and who stands there
+// (two 社畜 walking, or with cast set all 14 and both 董事長立牌 in clip
+// at clipT seconds, facing yaw).
 type spot struct {
-	name string
-	x, y float64
+	name  string
+	x, y  float64
+	cast  bool
+	clip  string
+	clipT float32
+	yaw   float32
 }
 
 // spots are the fixed frames of -shot: the middle, both bases, a lane, a
 // ramp of 中路 and the night market; shotSpots adds each lane part way
 // along and an alley, from the world itself.
 var spots = []spot{
-	{"centre", 1280, 720}, {"blue-base", 296, 1144}, {"top-lane", 176, 640},
-	{"mid-ramp", 380, 1060}, {"market", 1100, 860}, {"red-base", 2264, 296},
+	{name: "centre", x: 1280, y: 720}, {name: "blue-base", x: 296, y: 1144}, {name: "top-lane", x: 176, y: 640},
+	{name: "mid-ramp", x: 380, y: 1060}, {name: "market", x: 1100, y: 860}, {name: "red-base", x: 2264, y: 296},
 }
 
 // shotSpots is spots and, from the world, every lane a third of the way
@@ -59,12 +65,12 @@ func shotSpots() []spot {
 		l := &w.Lanes[i]
 		p, _ := l.At(l.Len / 3)
 		x, y := p.PxF()
-		out = append(out, spot{fmt.Sprintf("lane%d", i), x, y})
+		out = append(out, spot{name: fmt.Sprintf("lane%d", i), x: x, y: y})
 	}
 	for i := range w.Shapes {
 		if s := &w.Shapes[i]; s.Kind == world.ShapeAlley {
 			x, y := world.Pt{X: (s.Rect.X0 + s.Rect.X1) / 2, Y: (s.Rect.Y0 + s.Rect.Y1) / 2}.PxF()
-			return append(out, spot{"alley", x, y})
+			return append(out, spot{name: "alley", x: x, y: y})
 		}
 	}
 	return out
@@ -76,31 +82,40 @@ func newTool(a *scene3d.Assets, o opts) *tool {
 	t.hud.SetMinimap(a.World.Minimap)
 	w, h := t.Layout(0, 0)
 	t.screen = ebiten.NewImage(w, h)
-	if o.shot != "" {
+	switch {
+	case o.cast != "":
+		t.shots = castSpots()
+	case o.shot != "":
 		t.shots = shotSpots()
 	}
 	x, y := 1280.0, 720.0
 	if o.at != "" {
 		fmt.Sscanf(o.at, "%f,%f", &x, &y)
 	}
-	t.look(x, y)
+	t.look(spot{x: x, y: y})
 	if o.mask {
 		t.rend.SetMask(scene3d.MaskIDs)
 	}
 	return t
 }
 
-// look puts the camera over (x, y) with two capsules standing near it.
-func (t *tool) look(x, y float64) {
+// look puts the camera over s's point with two 社畜 walking near it, or
+// the whole cast (lineUp).
+func (t *tool) look(s spot) {
+	x, y := s.x, s.y
 	t.frame.Cam = view.CameraPose{FX: x, FY: y - world.PxPerUnit*view.CamSouthBias, Pitch: view.CamPitchDeg,
 		Dist: view.CamDist, FovY: view.CamFovYDeg}
 	t.frame.Units = t.frame.Units[:0]
-	for i, d := range [][2]float64{{-40, 0}, {40, 24}} {
-		px, py := freeNear(x+d[0], y+d[1])
-		team := world.Team(i % 2)
-		t.frame.Units = append(t.frame.Units, view.Unit{ID: uint16(i + 1), Kind: world.KindHero,
-			Char: kit.CharID(i * 3), Team: team, X: px, Y: py, Yaw: float32(i) * math.Pi, Clip: "walk",
-			ClipSpeed: 1, HP: 600, MaxHP: 600, Alpha: 1, Mine: i == 0, Ally: i == 0})
+	if s.cast {
+		t.lineUp(s)
+	} else {
+		for i, d := range [][2]float64{{-40, 0}, {40, 24}} {
+			px, py := freeNear(x+d[0], y+d[1])
+			team := world.Team(i % 2)
+			t.frame.Units = append(t.frame.Units, view.Unit{ID: uint16(i + 1), Kind: world.KindHero,
+				Char: kit.CharID(i * 3), Team: team, X: px, Y: py, Yaw: float32(i) * math.Pi, Clip: "walk",
+				ClipSpeed: 1, HP: 600, MaxHP: 600, Alpha: 1, Mine: i == 0, Ally: i == 0})
+		}
 	}
 	t.frame.Own = 0
 	t.rend.SetTopDown(t.o.mask, x, y)
@@ -131,8 +146,10 @@ func (t *tool) Update() error {
 		return nil
 	}
 	el := time.Since(t.start)
-	for i := range t.frame.Units {
-		t.frame.Units[i].ClipT = float32(el.Seconds())
+	if t.shots == nil || !t.shots[min(t.next, len(t.shots)-1)].cast {
+		for i := range t.frame.Units {
+			t.frame.Units[i].ClipT = float32(el.Seconds())
+		}
 	}
 	switch {
 	case t.shots != nil:
@@ -163,7 +180,7 @@ func (t *tool) fly() {
 	if in.Holds(ui.Down) {
 		y += t.speed * dt
 	}
-	t.look(x, y)
+	t.look(spot{x: x, y: y})
 }
 
 // shoot renders the next fixed frame into the screen image and saves it.
@@ -174,7 +191,7 @@ func (t *tool) shoot() error {
 	s := t.shots[t.next]
 	t.next++
 	name := s.name
-	t.look(s.x, s.y)
+	t.look(s)
 	if t.o.mask {
 		name += "-mask"
 	}
@@ -182,7 +199,11 @@ func (t *tool) shoot() error {
 		name += "-walls"
 	}
 	t.compose(time.Duration(t.next) * time.Second)
-	path := filepath.Join(t.o.shot, fmt.Sprintf("%s-%dx.png", name, t.k))
+	dir := t.o.shot
+	if s.cast {
+		dir = t.o.cast
+	}
+	path := filepath.Join(dir, fmt.Sprintf("%s-%dx.png", name, t.k))
 	if err := save(t.screen, path); err != nil {
 		t.err = err
 		return ebiten.Termination

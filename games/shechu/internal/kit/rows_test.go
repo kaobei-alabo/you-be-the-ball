@@ -24,13 +24,13 @@ type rowPin struct {
 	nums  string // the row's sizes, as rowNums prints them
 }
 
-// meleePins is the 18 rows of the six melee 社畜 (M3). The other eight
-// 社畜's rows are written with M4; until then they must be unwritten.
+// rowPins is all 42 rows: the six melee 社畜 (M3) here, the other eight
+// (M4) in rangedPins, joined by allPins.
 var meleePins = map[string]rowPin{
 	"畫大餅": {aim: AimAllyBuff, miss: MissSelf, ops: []Op{OpShield}, who: []Who{WhoTarget}, move: -1,
 		nums: "cd10 r160 | hit shield 150+25 4s @target shield"},
 	"甩鍋": {aim: AimSelf, ops: []Op{OpDmgTaken, OpReflect}, who: []Who{WhoSelf}, move: -1,
-		nums: "cd14 | self dmgtaken -0.35 3s @self buff | self reflect 0.5 3s r130 @self buff"},
+		nums: "cd14 | self dmgtaken -0.35 3s @self buff | self reflect 0.2 3s r130 @self buff"},
 	"臨時開會": {aim: AimSelf, ops: []Op{OpPull, OpStun, OpDmgTaken}, who: []Who{WhoEnemies, WhoAllyHeroes}, move: -1,
 		area: AreaCircleAtSelf, nums: "cd40 a120 | hit pull 70 @enemies displace | hit stun 1s @enemies control | hit dmgtaken -0.15 3s @ally社畜 buff"},
 	"很高興為您服務": {aim: AimSelf, ops: []Op{OpTaunt, OpAggro, OpDmgTaken}, who: []Who{WhoEnemyHeroes, WhoEnemyUnits, WhoSelf},
@@ -65,23 +65,19 @@ var meleePins = map[string]rowPin{
 		nums: "cd40 r140 | hit damage 120+20 dealt 0.4 max400 @target"},
 }
 
-// TestEveryRowIsPinned: every written row matches its pin exactly (ops,
-// Who values, aim, move, area, delivery, zone and sizes), every melee row
-// is written, and every other row is not yet (M4).
+// TestEveryRowIsPinned: every one of the 42 rows is written and matches
+// its pin exactly (ops, Who values, aim, move, area, delivery, zone and
+// sizes), and no pin names a row the kit does not have.
 func TestEveryRowIsPinned(t *testing.T) {
+	pins := allPins()
 	seen := 0
 	for i := range All() {
 		c := &All()[i]
 		for k := range c.Ab {
 			a := &c.Ab[k]
-			pin, ok := meleePins[a.Name]
-			if ok != c.Melee {
-				t.Errorf("%s: %s pinned %v but melee %v", c.Name, a.Name, ok, c.Melee)
-			}
-			if !ok {
-				if a.Written() {
-					t.Errorf("%s: %s is written but has no pin", c.Name, a.Name)
-				}
+			pin, ok := pins[a.Name]
+			if !ok || !a.Written() {
+				t.Errorf("%s: %s pinned %v, written %v", c.Name, a.Name, ok, a.Written())
 				continue
 			}
 			seen++
@@ -90,9 +86,20 @@ func TestEveryRowIsPinned(t *testing.T) {
 			}
 		}
 	}
-	if seen != len(meleePins) {
-		t.Errorf("%d pinned rows found, want %d", seen, len(meleePins))
+	if seen != len(pins) || seen != 42 {
+		t.Errorf("%d pinned rows found of %d pins, want 42", seen, len(pins))
 	}
+}
+
+// allPins is meleePins and rangedPins together.
+func allPins() map[string]rowPin {
+	out := map[string]rowPin{}
+	for _, m := range []map[string]rowPin{meleePins, rangedPins} {
+		for k, v := range m {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 // pinOf is the pin a row would need.
@@ -145,6 +152,24 @@ func rowNums(a *Ability) string {
 	if a.Deliver.Speed > 0 {
 		fmt.Fprintf(&b, " shot%v", a.Deliver.Speed)
 	}
+	if d := a.Deliver; d.Delay > 0 {
+		fmt.Fprintf(&b, " after%vs", float64(d.Delay))
+		if d.R0 > 0 {
+			fmt.Fprintf(&b, " from%v", d.R0)
+		}
+	}
+	if ar := a.Area; ar.L > 0 {
+		fmt.Fprintf(&b, " line%vx%v", ar.L, ar.W)
+	}
+	if ar := a.Area; ar.Jumps > 0 {
+		fmt.Fprintf(&b, " jumps%d -%v", ar.Jumps, ar.Falloff)
+	}
+	if a.Recast != nil {
+		fmt.Fprintf(&b, " recast%vs", float64(a.Recast.Life))
+	}
+	if m := a.Summon; m != nil {
+		fmt.Fprintf(&b, " summon%d %v+%v %vs at%v", m.Kind, m.HP, m.HPLvl, float64(m.Life), m.Dist)
+	}
 	if m := a.Move; m != nil {
 		switch {
 		case m.Kind == MoveBlink:
@@ -164,6 +189,15 @@ func rowNums(a *Ability) string {
 		}
 		if z.KnockbackMul > 0 {
 			fmt.Fprintf(&b, " knock×%v", z.KnockbackMul)
+		}
+		if z.Every > 0 {
+			fmt.Fprintf(&b, " every%vs ramp%v", float64(z.Every), z.Ramp)
+		}
+		if z.OwnerOn {
+			b.WriteString(" owneron")
+		}
+		if z.NoCast {
+			b.WriteString(" nocast")
 		}
 	}
 	for _, l := range effectLists(a) {
@@ -219,6 +253,9 @@ var opWords = map[Op]string{
 	OpInstantAttack: "instant", OpLifesteal: "lifesteal", OpAtkInterval: "atkinterval", OpHaste: "haste",
 	OpCDOverride: "cdoverride", OpKnockback: "knockback", OpBuildingDisable: "bldgoff", OpHalveCDIfNoHero: "halve",
 	OpNextAttackPct: "nextattack", OpRefund: "refund", OpFlag: "flag", OpConsumeFlag: "consumeflag",
+	OpSilence: "silence", OpRoot: "root", OpSeize: "seize", OpStrip: "strip", OpCleanse: "cleanse", OpImmune: "immune",
+	OpFreeCast: "freecast", OpHeal: "heal", OpHealFull: "healfull", OpCDAdd: "cdadd", OpCDSet: "cdset",
+	OpCDCutPct: "cdcut", OpReach: "reach", OpExtraTarget: "extratarget", OpMark: "mark", OpDoT: "dot",
 }
 
 // effectNums is one effect's sizes for rowNums.
@@ -227,8 +264,13 @@ func effectNums(e Effect) string {
 	if s == "" {
 		s = fmt.Sprintf("op%d", e.Op)
 	}
-	if e.Op == OpCDOverride {
+	switch e.Op {
+	case OpCDOverride:
 		s += fmt.Sprintf(" slot%d %vs", e.Slot, float64(e.Value))
+	case OpCDAdd, OpCDSet:
+		s += fmt.Sprintf(" %vs", float64(e.Value))
+	case OpCDCutPct:
+		s += fmt.Sprintf(" slot%d", e.Slot)
 	}
 	if e.Base != 0 {
 		s += fmt.Sprintf(" %v", e.Base)
@@ -241,6 +283,8 @@ func effectNums(e Effect) string {
 		s += fmt.Sprintf(" missing %v", e.Pct)
 	case e.Scale == ScaleDealtToTeam:
 		s += fmt.Sprintf(" dealt %v max%v", e.Pct, e.Max)
+	case e.Scale == ScaleDistance:
+		s += fmt.Sprintf(" by distance to %v", e.Max)
 	case e.Pct != 0:
 		s += fmt.Sprintf(" %.4g", e.Pct)
 	}
@@ -249,6 +293,12 @@ func effectNums(e Effect) string {
 	}
 	if e.R > 0 {
 		s += fmt.Sprintf(" r%v", e.R)
+	}
+	if e.Delay > 0 {
+		s += fmt.Sprintf(" after%vs", float64(e.Delay))
+	}
+	if e.Once > 0 {
+		s += fmt.Sprintf(" once/%vs", float64(e.Once))
 	}
 	return s
 }
@@ -269,6 +319,18 @@ func TestRowsTheSimRuns(t *testing.T) {
 		"swept, no speed": {Aim: AimEnemy, Range: 9, Move: &Move{Kind: MoveDash, Dist: 9},
 			Hits: []Effect{{Op: OpDamage}}},
 		"circle, no target": {Aim: AimSelf, Area: Area{Kind: AreaCircleAtSelf, R: 9}, Hits: []Effect{{Op: OpDamage}}},
+		"delay, no time": {Aim: AimEnemy, Range: 9, Deliver: Deliver{Kind: DeliverDelay}, Area: Area{Kind: AreaCircleAtTarget, R: 9},
+			Hits: []Effect{{Op: OpDamage}}},
+		"grows to less": {Aim: AimEnemy, Range: 9, Deliver: Deliver{Kind: DeliverGrow, Delay: 1, R0: 50}, Area: Area{Kind: AreaCircleAtTarget, R: 40},
+			Hits: []Effect{{Op: OpDamage}}},
+		"chain, no jumps": {Aim: AimEnemy, Range: 9, Area: Area{Kind: AreaChain, R: 90}, Hits: []Effect{{Op: OpDamage}}},
+		"line, no width":  {Aim: AimEnemy, Range: 9, Area: Area{Kind: AreaLine, L: 200}, Hits: []Effect{{Op: OpDamage}}},
+		"aimed recast":    {Aim: AimEnemy, Range: 9, Recast: &Recast{Life: 6}, Hits: []Effect{{Op: OpDamage}}},
+		"summon, no life": {Aim: AimEnemy, Range: 9, Summon: &Summon{HP: 1, Dist: 60}},
+		"ramp, no clock":  {Aim: AimEnemy, Range: 9, Zone: &Zone{R: 9, Dur: 1, Ramp: []float64{1}}},
+		"distance down":   {Aim: AimEnemy, Range: 9, Hits: []Effect{{Op: OpDamage, Base: 50, Max: 40, Scale: ScaleDistance}}},
+		"negative delay":  {Aim: AimSelf, Self: []Effect{{Op: OpSlow, Class: ClassSlow, Pct: 0.3, Dur: 2, Delay: -1}}},
+		"mark as buff":    {Aim: AimSelf, Self: []Effect{{Op: OpMark, Class: ClassBuff, Pct: 0.3}}},
 	} {
 		if err := validRow(&bad); err == nil {
 			t.Errorf("%s: accepted", name)

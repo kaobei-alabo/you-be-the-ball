@@ -34,6 +34,22 @@ const (
 	MeshBurst           // an eight-point burst: impacts, puffs
 	MeshCross           // a red cross: 帳目不符
 	MeshShade           // a dark disc with a soft rim: 全棟停電's blackout
+
+	// Since M4 (fxmesh_decal2.go).
+	MeshCode      // three rows of code from x 0 to x 1: 緊急上線's line
+	MeshGlow      // a soft disc fading to its rim: 通宵加班's screen glow
+	MeshLedger    // 對帳中勿擾's ledger mat: ruled paper with a red margin
+	MeshReticle   // a rim with four ticks and a dot: 查帳's mark
+	MeshSplat     // a splash of paint in four colours: 設計師
+	MeshCrop      // four crop marks at a square's corners: 改稿第 27 版
+	MeshStrap     // a rim with four buckles: a root strap
+	MeshSummons   // two rims with ticks between: 法院傳票's circle
+	MeshContract  // a parchment disc in a gold double rim with seals: 競業禁止
+	MeshNoCast    // a rim crossed by a bar: no abilities here
+	MeshStory     // a rim shading pink to orange to yellow: 限時動態's marker
+	MeshCarpet    // a purple carpet with a gold border: under the 董事長立牌
+	MeshCardboard // the 董事長立牌 knocked flat
+	MeshRingS     // a thin rim in fewer segments, for small rings (a few dozen px)
 	nDecals
 )
 
@@ -52,6 +68,32 @@ const (
 	MeshBadge                         // 轉正機會: a staff badge
 	MeshGlass                         // 突擊檢查: a magnifying glass
 	MeshDrop                          // 送水來了: a water drop
+
+	// Since M4 (fxmesh_fly2.go): the ranged 社畜's shots and pieces.
+	MeshBug      // 丟 Bug: a green pixel bug
+	MeshPaint    // 潑色塊: a blob of paint
+	MeshPlane    // 發公文: a paper plane
+	MeshNote     // 貼便利貼, 改需求: a sticky note
+	MeshLetter   // 存證信函: an envelope with a red seal
+	MeshHeart    // 按讚: a pink heart
+	MeshFolder   // 遞文件: a manila folder
+	MeshBubble   // 已讀不回: a grey speech bubble
+	MeshMonitor  // 通宵加班: a little monitor glowing in the night
+	MeshCloud    // 爆肝: a grey cloud over the head
+	MeshDabs     // 可以再跳一點嗎: three drops of paint
+	MeshLogo     // Logo 再大一點: a star in a ring
+	MeshPlus     // 員工關懷: a green plus
+	MeshEnvelope // 尾牙紅包: a red envelope
+	MeshDoor     // 來我辦公室一下: an office door
+	MeshBoard    // 站立會議: a little kanban board
+	MeshBanner   // 死線提前: a banner with a clock
+	MeshGavel    // 法院傳票: a judge's gavel
+	MeshTape     // 假扣押: a loop of yellow and black tape
+	MeshPost     // 觸及率: a social media post
+	MeshShare    // 爆紅: the share icon
+	MeshPin      // 限時動態: a map pin over the marker
+	MeshCup      // 老闆的咖啡: a cup of coffee on its saucer
+	MeshCalendar // 幫您排開行程: a cleared calendar page
 	NMeshes
 )
 
@@ -117,9 +159,22 @@ func makeMesh(id MeshID) FxMesh {
 	return b.m
 }
 
-var meshNames = [NMeshes]string{"", "zone", "ring", "pull", "taunt", "dashring", "hazard", "dot", "streak", "dash",
-	"puddle", "burst", "cross", "shade", "pie", "pan", "seal", "flag", "mug", "chart", "clock", "bolt", "card",
-	"paper", "badge", "glass", "drop"}
+var meshNames = [NMeshes]string{
+	MeshZone: "zone", MeshRing: "ring", MeshPull: "pull", MeshTaunt: "taunt", MeshDashRing: "dashring",
+	MeshHazard: "hazard", MeshDot: "dot", MeshStreak: "streak", MeshDash: "dash", MeshPuddle: "puddle",
+	MeshBurst: "burst", MeshCross: "cross", MeshShade: "shade",
+	MeshCode: "code", MeshGlow: "glow", MeshLedger: "ledger", MeshReticle: "reticle", MeshSplat: "splat",
+	MeshCrop: "crop", MeshStrap: "strap", MeshSummons: "summons", MeshContract: "contract", MeshNoCast: "nocast",
+	MeshStory: "story", MeshCarpet: "carpet", MeshCardboard: "cardboard", MeshRingS: "rings",
+	MeshPie: "pie", MeshPan: "pan", MeshSeal: "seal", MeshFlag: "flag", MeshMug: "mug", MeshChart: "chart",
+	MeshClock: "clock", MeshBolt: "bolt", MeshCard: "card", MeshPaper: "paper", MeshBadge: "badge",
+	MeshGlass: "glass", MeshDrop: "drop",
+	MeshBug: "bug", MeshPaint: "paint", MeshPlane: "plane", MeshNote: "note", MeshLetter: "letter",
+	MeshHeart: "heart", MeshFolder: "folder", MeshBubble: "bubble", MeshMonitor: "monitor", MeshCloud: "cloud",
+	MeshDabs: "dabs", MeshLogo: "logo", MeshPlus: "plus", MeshEnvelope: "envelope", MeshDoor: "door",
+	MeshBoard: "board", MeshBanner: "banner", MeshGavel: "gavel", MeshTape: "tape", MeshPost: "post",
+	MeshShare: "share", MeshPin: "pin", MeshCup: "cup", MeshCalendar: "calendar",
+}
 
 // mb builds a mesh.
 type mb struct{ m FxMesh }

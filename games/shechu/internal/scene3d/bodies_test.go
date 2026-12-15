@@ -66,13 +66,16 @@ func layeredVsSingle(r *Renderer, f *view.Frame, mode bodyMode, noSolids bool) (
 }
 
 // crowd is the teamfight bench's melee (cmd/devplay -scene teamfight): 54
-// minions round 宵夜圓環 and six 社畜 among them, mid-swing, mid-walk and
-// fallen, every body seen by the follow camera over the centre.
+// minions round 宵夜圓環 and six 社畜 among them, mid-swing, mid-walk,
+// casting and fallen, every body seen by the follow camera over the centre.
+// Since M4 the six are drawn from all 14 in turn (crowdChars) and a
+// 董事長立牌 stands among them: the long hair, hats and the flat card are
+// in the melee too.
 func crowd() *view.Frame {
 	cx, cy := float64(world.WorldW)/2, float64(world.WorldH)/2
 	f := &view.Frame{Own: 0, Cam: view.CameraPose{FX: cx, FY: cy, Pitch: view.CamPitchDeg, Dist: view.CamDist, FovY: view.CamFovYDeg}}
-	clips := []string{models.ClipWalk, models.ClipAttack, models.ClipIdle, models.ClipDie}
-	for n := 1; n <= 60; n++ {
+	clips := []string{models.ClipWalk, models.ClipAttack, models.ClipCast, models.ClipDie}
+	for n := 1; n <= 61; n++ {
 		a := float64(n) * 2.39996
 		u := view.Unit{ID: uint16(n), Kind: world.KindDispatch, Team: world.Team(n % 2), Clip: clips[n%4], ClipT: float32(n%7) * 0.13,
 			ClipSpeed: 1, Alpha: 1, Yaw: float32(a), Down: n%4 == 3, Mine: n == 1, Ally: n%2 == 1}
@@ -80,13 +83,26 @@ func crowd() *view.Frame {
 		if n%3 == 0 {
 			u.Kind = world.KindTemp
 		}
-		if n <= 6 {
-			u.Kind, u.Char = world.KindHero, kit.CharID(n-1)
+		switch {
+		case n <= 6:
+			u.Kind, u.Char = world.KindHero, crowdChars[(n-1+crowdTurn)%kit.NChars]
+		case n == 61:
+			u.ID, u.Kind, u.Clip, u.Down = 48, world.KindDecoy, models.ClipIdle, false
 		}
 		f.Units = append(f.Units, u)
 	}
 	return f
 }
+
+// crowdChars is the order the crowd's six 社畜 are drawn from, and
+// crowdTurn where it starts (TestLayersDrawLikeSingles turns it through all
+// 14).
+var (
+	crowdChars = [kit.NChars]kit.CharID{kit.CharManager, kit.CharDesigner, kit.CharSales, kit.CharLegal, kit.CharIntern,
+		kit.CharSecretary, kit.CharService, kit.CharHR, kit.CharGeneral, kit.CharMarketing, kit.CharEngineer, kit.CharPM,
+		kit.CharAccount, kit.CharAuditor}
+	crowdTurn = 0
+)
 
 // TestLayersDrawLikeSingles: the bodies drawn in layers give the picture
 // of every body drawn on its own, lit and in ID colours, from the follow
@@ -104,10 +120,14 @@ func TestLayersDrawLikeSingles(t *testing.T) {
 	}{{"lit k=1", MaskOff, 1}, {"lit k=2", MaskOff, 2}, {"ids k=2", MaskIDs, 2}} {
 		r.SetMask(c.mask)
 		r.SetDetail(c.k)
-		f := crowd()
-		if wrong, tied := layeredVsSingle(r, f, bodiesLayered, false); wrong+tied > 0 {
-			t.Errorf("teamfight %s: %d pixels differ from the bodies drawn one by one (%d of them depth ties)", c.name, wrong+tied, tied)
+		for _, turn := range []int{6, 12, 0} { // all 14 社畜 in the melee, six at a time
+			crowdTurn = turn
+			if wrong, tied := layeredVsSingle(r, crowd(), bodiesLayered, false); wrong+tied > 0 {
+				t.Errorf("teamfight %s, 社畜 from %d: %d pixels differ from the bodies drawn one by one (%d of them depth ties)",
+					c.name, turn, wrong+tied, tied)
+			}
 		}
+		f := crowd()
 		if os.Getenv("SHECHU_PNG_DIR") != "" {
 			single, layered := shot(r, f, bodiesSingle, false), shot(r, f, bodiesLayered, false)
 			w, h := r.cam.Size()

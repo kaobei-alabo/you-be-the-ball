@@ -1,6 +1,9 @@
 package sim
 
-import "github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
+import (
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
+)
 
 // Statuses on units (architecture 4.6): one fixed array per unit, so
 // ticking allocates nothing. How each kind combines is here: modifiers
@@ -36,6 +39,10 @@ func (ss *Statuses) find(k SK) int {
 	}
 	return -1
 }
+
+// slowShare is the share of speed the strongest slow takes: a plain slow
+// or 爆肝 (SKBurnout, a slow by every rule).
+func (ss *Statuses) slowShare() float64 { return max(ss.strongest(SKSlow), ss.strongest(SKBurnout)) }
 
 // strongest is the largest Mag of the statuses of kind k (0 if none): the
 // strongest slow and the biggest haste win, they do not add.
@@ -156,7 +163,8 @@ func (ss *Statuses) tick(dot func(src UnitID, dmg float64)) (ccEnded bool) {
 // play and every minion counts its statuses down and keeps its control
 // record, the damage over time due is queued as hits from its source, a
 // taunt whose taunter has left play ends, and last tick's frying pans
-// become this tick's hits. Then the zones tick (zone.go).
+// become this tick's hits. Then the decoys, the held-back effects (爆肝),
+// the areas waiting to land and the zones tick.
 func (s *State) statusTicks() {
 	for i := range s.NHeroes {
 		h := &s.Heroes[i]
@@ -168,9 +176,12 @@ func (s *State) statusTicks() {
 	for i := range s.Minions {
 		s.tickUnit(&s.Minions[i].Core)
 	}
+	s.decoyTicks()
 	s.Hits = append(s.Hits, s.pans...)
 	clear(s.pans)
 	s.pans = s.pans[:0]
+	s.laterTicks()
+	s.dropTicks()
 	s.zoneTicks()
 }
 
@@ -193,7 +204,7 @@ func (s *State) tickUnit(c *Core) {
 }
 
 // tickHero counts a 社畜's own clocks down one tick: its cooldowns, its
-// flag on an enemy, and the 帳目不符 record's slot that is starting over
+// flag on an enemy, its 限時動態 marker, and the 帳目不符 record's slot that is starting over
 // (each slot holds DealtBucket of damage dealt; the 16 together are 4 s).
 func (h *Hero) tickHero(clock int32) {
 	for k := range h.CD {
@@ -204,6 +215,11 @@ func (h *Hero) tickHero(clock int32) {
 	if h.Flag.Left > 0 {
 		if h.Flag.Left--; h.Flag.Left == 0 {
 			h.Flag.On = 0
+		}
+	}
+	if h.Recast.Left > 0 {
+		if h.Recast.Left--; h.Recast.Left == 0 {
+			h.Recast.Marker = world.Pt{} // the 限時動態 marker has run out
 		}
 	}
 	if b := Ticks(DealtBucket); clock%b == 0 {

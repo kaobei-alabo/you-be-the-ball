@@ -66,14 +66,14 @@ type opts struct {
 func parse() opts {
 	var o opts
 	flag.IntVar(&o.seats, "seats", 2, "seats in the match: 2, 4 or 6")
-	flag.StringVar(&o.drive, "drive", "stand", "what the other seats hold: stand, lane, duel (seat pairs fight down a lane), mid, wave (walks with its own wave), push (blue waves 中路, red stands), centre (holds a spot at 宵夜圓環), caster (fights the nearest enemy 社畜, casting on cooldown), bully (casts to put enemies into walls), centre-caster (centre, casting on cooldown), chaos, wallhug")
-	flag.StringVar(&o.self, "self", "keys", "what seat 0 holds: keys (the keyboard) or a driver: stand, lane, duel, mid, wave, push, centre, caster, bully, centre-caster, showcase, chaos, wallhug, walk, hq")
+	flag.StringVar(&o.drive, "drive", "stand", "what the other seats hold: stand, lane, duel (seat pairs fight down a lane), mid, wave (walks with its own wave), push (blue waves 中路, red stands), centre (holds a spot at 宵夜圓環), caster (fights the nearest enemy 社畜, casting on cooldown), bully (casts to put enemies into walls), centre-caster (centre, casting on cooldown), fighter (each 社畜 as its kind plays: walks 中路 with its wave, then melee close in, ranged keep at reach, supports keep by a teammate, all casting on cooldown), chaos, wallhug")
+	flag.StringVar(&o.self, "self", "keys", "what seat 0 holds: keys (the keyboard) or a driver: stand, lane, duel, mid, wave, push, centre, caster, bully, centre-caster, fighter, showcase, chaos, wallhug, walk, hq")
 	flag.StringVar(&o.pick, "pick", "", "the 社畜 the scripted seats pick, in seat order, by job name or number (業務,工程師); the rest take the M2 six")
 	flag.BoolVar(&o.skipPick, "skip-pick", false, "skip the pick screen: every seat gets its -pick 社畜 at once")
 	flag.DurationVar(&o.pickWait, "pick-wait", 0, "seat n's script waits n times this on the pick screen before it picks (to see a pick in progress)")
 	flag.IntVar(&o.speed, "speed", 1, "run the match this many times faster than real time (the host steps more ticks a frame)")
 	flag.BoolVar(&o.untilOver, "until-over", false, "play the whole match to its result, then exit 0 with how long it took (-shots waits for 'result')")
-	flag.StringVar(&o.scene, "scene", "", "a set scene: teamfight (every seat on 中路 and the minion cap of the whole map, 54, kept in a melee at 宵夜圓環), teamfight-worst (… with the six melee 社畜 at level 8 casting on cooldown), siege (a blue squad kept at red's 中路 營業所), hq (… at red's 總公司 from 15:00) or abilities (seat 0's three abilities lined up one by one for screenshots, then its kit card)")
+	flag.StringVar(&o.scene, "scene", "", "a set scene: teamfight (every seat on 中路 and the minion cap of the whole map, 54, kept in a melee at 宵夜圓環), teamfight-worst (… with the six 社畜 of the heaviest effects, melee and ranged, at level 8 casting on cooldown), siege (a blue squad kept at red's 中路 營業所), hq (… at red's 總公司 from 15:00) or abilities (seat 0's three abilities lined up one by one for screenshots, any of the 14 by -pick, then its kit card)")
 	flag.Func("marks", "with -scene abilities: the map point x,y px the four marks stand round (default 宵夜圓環's centre; a spot by a wall shows knockbacks and dashes stopping at it)", func(v string) error {
 		var x, y float64
 		if _, err := fmt.Sscanf(v, "%g,%g", &x, &y); err != nil {

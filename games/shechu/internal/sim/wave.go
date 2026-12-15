@@ -30,22 +30,27 @@ func (s *State) waves() {
 	if s.noWaves || s.Clock < first || (s.Clock-first)%period != 0 {
 		return
 	}
-	w := world.Get()
+	slots := WaveSlots()
 	for lane := range int8(3) {
 		twin := twinLane(lane)
 		for slot, k := range minionFormation {
 			n := s.pairs
 			s.pairs++
 			if s.MinionsOn(world.TeamBlue, lane) < MinionCap {
-				s.addMinion(world.TeamBlue, lane, k, w.WaveSlots[world.TeamBlue][lane][slot], n)
+				s.addMinion(world.TeamBlue, lane, k, slots[world.TeamBlue][lane][slot], n)
 			}
 			if s.MinionsOn(world.TeamRed, twin) < MinionCap {
-				s.addMinion(world.TeamRed, twin, k, w.WaveSlots[world.TeamRed][twin][slot], n)
+				s.addMinion(world.TeamRed, twin, k, slots[world.TeamRed][twin][slot], n)
 			}
 		}
 	}
 	s.emit(Event{K: EvWave, N: int16(min((s.Clock-first)/period+1, math.MaxInt16))})
 }
+
+// WaveSlots is where each wave appears: world.WaveSlots (WaveShift px
+// along each lane from the 總公司, architecture question 14), where
+// world.Check, its foot checks and mapcheck's picture cover them too.
+func WaveSlots() [2][3][3]world.Pt { return world.Get().WaveSlots }
 
 // NextWave is how many ticks until the next wave leaves (Picture.WaveIn);
 // 0 outside the fight.
@@ -104,8 +109,9 @@ func (s *State) minionTargets() {
 // within MinionLaneR of the lane's centreline (ties as every search:
 // distance, HP share, kind, then seat or spawn pair, never the team);
 // else the next standing enemy building of its lane, 營業所, 分公司, then
-// 總公司. A minion under 很高興為您服務's aggro goes for its caster. Buildings of other lanes and neutral creatures are never its
-// business; the decoy joins the units with M4.
+// 總公司. A minion under 很高興為您服務's aggro goes for its caster. The
+// decoy counts as a 社畜. Buildings of other lanes and neutral creatures
+// are never its business.
 func (s *State) minionTarget(m *Minion) UnitID {
 	at := m.Body.Pos()
 	if i := m.St.find(SKAggro); i >= 0 && s.live(m.St.A[i].Src) {
@@ -122,6 +128,9 @@ func (s *State) minionTarget(m *Minion) UnitID {
 			p.offer(cand{id: h.ID, d: world.DistPx(at, h.Body.Pos()), hp: share(h.HP, h.MaxHP), index: uint32(i)})
 		}
 	}
+	if d := &s.Decoy[foe]; d.Body.Live() && d.HP > 0 && s.inCorridor(m, d.Body.Pos()) {
+		p.offer(cand{id: d.ID, d: world.DistPx(at, d.Body.Pos()), hp: share(d.HP, d.MaxHP), index: MaxSeats})
+	}
 	for i := range s.Minions {
 		o := &s.Minions[i]
 		if o.Team == foe && o.HP > 0 && o.Body.Live() && s.inCorridor(m, o.Body.Pos()) {
@@ -135,7 +144,7 @@ func (s *State) minionTarget(m *Minion) UnitID {
 }
 
 // minionMayFight is whether unit id is still a fair unit target for m:
-// alive, an enemy 社畜 or minion, within reach of the rule.
+// alive, an enemy 社畜, decoy or minion, within reach of the rule.
 func (s *State) minionMayFight(m *Minion, id UnitID) bool {
 	if _, isBldg := bldgIndex(id); isBldg || !s.live(id) || s.teamOf(id) != enemy(m.Team) {
 		return false

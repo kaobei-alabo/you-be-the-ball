@@ -27,6 +27,8 @@ const (
 	EvPickLock
 	EvEnd
 	EvCancel // a wind-up cancelled by a stun or silence, or an ability whose target was gone at release
+	EvRecast // the 限時動態 return: A the caster, X/Y the marker it warps to, N the ability
+	EvLand   // an area that lands later (法院傳票, Logo 再大一點) lands: A the caster, X/Y where, N the ability
 )
 
 // Event is one passing thing to show or play: one concrete struct, so it
@@ -66,4 +68,9 @@ const (
 //   - EvNoTarget: a press refused for want of a target: A, N as EvCast;
 //   - EvCancel: A, N as EvCast; the cooldown stays spent;
 //   - EvHeal: A the healer, B the healed, X/Y where, N the health restored;
-//   - EvShot with T ShotAbility (稽核's stamp) or ShotPan (甩鍋, N 1).
+//   - EvShot with T ShotAbility (稽核's stamp, 觸及率's post) or ShotPan
+//     (甩鍋, N 1);
+//   - EvChain: one jump of 爆紅: A the unit it leaves, B the one it
+//     reaches, X/Y where B stands, N the jump (1..4), all in one tick;
+//   - EvRecast: the 限時動態 return pressed: A, X/Y the marker, N as EvCast;
+//   - EvLand: a delayed or growing area landing: A, X/Y, N as EvCast.

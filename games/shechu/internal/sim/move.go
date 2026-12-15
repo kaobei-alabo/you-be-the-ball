@@ -111,7 +111,7 @@ func (h *Hero) speed(clock int32) float64 {
 	if clock >= h.Hurt && world.Get().HalfOf(h.Body.Pos()) == h.Team {
 		haste = max(haste, RushPct)
 	}
-	return math.Round(kit.Get(h.Char).Speed * (1 + haste) * (1 - h.St.strongest(SKSlow)))
+	return math.Round(kit.Get(h.Char).Speed * (1 + haste) * (1 - h.St.slowShare()))
 }
 
 // Rushing is whether seat's 社畜 has 趕打卡 now (the HUD's shoe).

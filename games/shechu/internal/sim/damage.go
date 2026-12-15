@@ -179,8 +179,14 @@ func (s *State) hurtHero(v *Hero, h *Hit) {
 // ride puts a hit's riders on the unit it struck.
 func (s *State) ride(c *Core, h *Hit) {
 	for _, e := range h.Ride {
+		if c.Kind == UnitDecoy && !decoyTakes(e.Op) {
+			continue // a decoy takes damage only
+		}
 		switch e.Op {
 		case kit.OpSlow:
+			if !s.slowable(c) {
+				continue // the coffee-cup immunity blocks a rider's slow too
+			}
 			c.St.add(Status{Kind: SKSlow, Class: e.Class, Src: h.From, Left: Ticks(e.Dur), Mag: e.Pct})
 		case kit.OpDoT:
 			every := Ticks(DoTEvery)

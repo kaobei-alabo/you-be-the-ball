@@ -36,10 +36,10 @@ func TestBuildingDamage(t *testing.T) {
 		minion bool // a blue minion stands 40 px from the building
 		want   float64
 	}{
-		{"protected 營業所", 0, office, false, 52 * 0.5 * 0.3},
-		{"營業所 with a wave", 0, office, true, 52 * 0.5},
-		{"營業所 after 15:00", LastTrain, office, false, 52 * 0.5},
-		{"總公司 after 15:00", LastTrain, hq, false, 52},
+		{"protected 營業所", 0, office, false, 48 * 0.5 * 0.3},
+		{"營業所 with a wave", 0, office, true, 48 * 0.5},
+		{"營業所 after 15:00", LastTrain, office, false, 48 * 0.5},
+		{"總公司 after 15:00", LastTrain, hq, false, 48},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := fightT(t, tc.start, kit.CharSales, kit.CharManager)

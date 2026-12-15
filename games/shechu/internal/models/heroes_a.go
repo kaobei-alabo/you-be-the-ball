@@ -137,7 +137,10 @@ func briefcase(b *body, h v3) {
 // hoodie with green strings and hem, headphones round his neck, an open
 // laptop held up in his left hand.
 func lookEngineer() *look {
-	hood := hex(0x4c5870)
+	// A light heather-grey hoodie with green strings and hem: the slate one
+	// went near-black at night beside 會計's dark cardigan (the look review
+	// of M4), and grey is no team's colour.
+	hood := hex(0xa8acb4)
 	green := hex(0x58c870)
 	l := &look{
 		skin: hex(0xf0c6a0), hair: hex(0x30262c), top: hood, pants: hex(0x2c3448), shoes: hex(0xc8ccd4),

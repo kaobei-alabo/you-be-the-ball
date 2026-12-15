@@ -79,6 +79,7 @@ func (m *Model) play(r float64, us []Unit) {
 
 // handle turns one event into what it shows.
 func (m *Model) handle(e rules.Event, t float64, us []Unit) {
+	m.noteCast(e, t)
 	if m.fx.event(e, t, us, heroID(int(m.me)), m.w) {
 		return // a cast or a refused press: only an effect's
 	}
@@ -86,7 +87,7 @@ func (m *Model) handle(e rules.Event, t float64, us []Unit) {
 	case rules.EvShot:
 		m.launch(e, t, us)
 	case rules.EvHit:
-		if isHero(uint16(e.A)) || isHero(uint16(e.B)) || bldgOf(uint16(e.B)) >= 0 || e.N == 0 {
+		if m.showHit(e, t) {
 			m.float(int32(e.N), false, uint16(e.B), float64(e.X), float64(e.Y), t, us)
 		}
 	case rules.EvHeal:
@@ -100,6 +101,27 @@ func (m *Model) handle(e rules.Event, t float64, us []Unit) {
 	default:
 		m.announce(e, t)
 	}
+}
+
+// showHit is whether hit e at render tick t gets a number: every hit on a
+// 社畜 or a building and every grey 0; a 社畜's hit on a minion only when
+// it is that 社畜's first minion number of the tick. An area landing on a wave
+// (Logo 再大一點 on twenty units) used to raise twenty equal numbers that
+// merged into one unreadable string over the fight (the look review of
+// M4); now the 社畜 hit show theirs and the minions one between them.
+func (m *Model) showHit(e rules.Event, t float64) bool {
+	a, b := uint16(e.A), uint16(e.B)
+	if isHero(b) || bldgOf(b) >= 0 || e.N == 0 {
+		return true
+	}
+	if !isHero(a) {
+		return false // a minion's or a building's blow on a minion: no number
+	}
+	if m.hitSrc[a-1] == t {
+		return false
+	}
+	m.hitSrc[a-1] = t
+	return true
 }
 
 // launch starts a shot's flight.

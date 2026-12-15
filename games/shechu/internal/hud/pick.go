@@ -54,7 +54,7 @@ func (h *HUD) pickScreen(l *ebiten.Image, p *view.PickModel) {
 	for i := range kit.NChars {
 		h.pickCard(l, p, i, me)
 	}
-	h.pickInfo(l, me)
+	h.pickInfo(l, p, me)
 	for t := world.TeamBlue; t <= world.TeamRed; t++ {
 		h.lineup(l, p, t, me)
 	}
@@ -105,7 +105,7 @@ func (h *HUD) pickCard(l *ebiten.Image, p *view.PickModel, i int, me view.PickSe
 		h.badges(l, ch, r, false)
 	}
 	if p.Solo && ch.NeedsTeammate {
-		h.tag(l, StrNeedMate, r.Max.X-3, r.Min.Y+3, colNeutral, true)
+		mateBadge(l, r.Max.X-3-mateW, r.Min.Y+3)
 	}
 	for j, s := range p.Seats {
 		if j == p.Me || s.Locked || int(s.Cursor) != i || s.Team != me.Team {
@@ -159,8 +159,30 @@ func outline(l *ebiten.Image, r image.Rectangle, t int, c color.Color) {
 	ui.Fill(l, image.Rect(r.Max.X-t, r.Min.Y, r.Max.X, r.Max.Y), c)
 }
 
-// pickInfo is one line about the 社畜 you hover: its numbers at level 1.
-func (h *HUD) pickInfo(l *ebiten.Image, me view.PickSeat) {
+// mateW, mateH are the 「需要隊友」 badge's size, 1x px: two heads on a
+// small tag in a card's top-right corner, clear of the face.
+const mateW, mateH = 15, 11
+
+// mateBadge is the small mark on the card of a 社畜 that needs teammates
+// (in a 1v1 random never gives it, design.md "Flow"): two people on a
+// yellow-edged tag, its top-left at (x, y); the info line says the words.
+func mateBadge(l *ebiten.Image, x, y int) {
+	r := image.Rect(x, y, x+mateW, y+mateH)
+	ui.Fill(l, r, colNeutral)
+	ui.Fill(l, r.Inset(1), colFrame)
+	for i, cx := range [2]float64{float64(x) + 5, float64(x) + 10} {
+		c := color.Color(colNeutral)
+		if i == 0 {
+			c = ui.ColDim
+		}
+		rect(l, cx-1.5, float64(y)+2, 3, 3, c)
+		rect(l, cx-2.5, float64(y)+6, 5, 3, c)
+	}
+}
+
+// pickInfo is one line about the 社畜 you hover: its numbers at level 1,
+// and in a 1v1 that it needs teammates (the badge's words).
+func (h *HUD) pickInfo(l *ebiten.Image, p *view.PickModel, me view.PickSeat) {
 	c := int(me.Cursor)
 	if me.Locked {
 		c = int(me.Char)
@@ -174,7 +196,16 @@ func (h *HUD) pickInfo(l *ebiten.Image, me view.PickSeat) {
 		reach = StrMelee
 	}
 	s := fmt.Sprintf(StrPickInfoFmt, ch.Name, roleName[ch.Role], reach, int(ch.HP), int(ch.Atk.Dmg), int(ch.Atk.Reach), int(ch.Speed))
-	h.text(l, s, ui.ScreenW/2, infoY, ui.ScreenW-2*gridX, ui.Style{Color: ui.ColDim, Align: ui.AlignCenter})
+	room := float64(ui.ScreenW - 2*gridX)
+	if !p.Solo || !ch.NeedsTeammate {
+		h.text(l, s, ui.ScreenW/2, infoY, room, ui.Style{Color: ui.ColDim, Align: ui.AlignCenter})
+		return
+	}
+	mate := "　" + StrNeedMate
+	w, mw := ui.Width(ui.Font(), s), ui.Width(ui.Font(), mate)
+	x := math.Round(ui.ScreenW/2 - (w+mw)/2)
+	h.text(l, s, x, infoY, w, ui.Style{Color: ui.ColDim})
+	h.text(l, mate, x+w, infoY, mw, ui.Style{Color: colNeutral})
 }
 
 // lineup is one team's panel: each of its players and their 社畜 once
@@ -212,12 +243,6 @@ func (h *HUD) lineup(l *ebiten.Image, p *view.PickModel, t world.Team, me view.P
 	}
 }
 
-// roleName is what a role is called on the pick screen.
-var roleName = [...]string{
-	kit.RoleTank:     "坦克",
-	kit.RoleFighter:  "戰士",
-	kit.RoleAssassin: "刺客",
-	kit.RoleMarksman: "射手",
-	kit.RoleMage:     "法師",
-	kit.RoleSupport:  "輔助",
-}
+// roleName is what a role is called on the pick screen: the kit card's
+// names, so a 社畜 is the same role on both.
+var roleName = StrRoles

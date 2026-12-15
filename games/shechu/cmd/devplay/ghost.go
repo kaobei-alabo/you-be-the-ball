@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/rules"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
 )
@@ -21,6 +22,26 @@ type picGuard struct {
 	w     *world.World
 	last  map[uint16]picAt
 	kinds [world.KindClock + 1]int // unit-pictures checked, by kind
+	// decoyMoves counts decoys set anew somewhere else, as their warp: a
+	// placement is never lerped across.
+	decoyMoves [2]uint8
+	// cast counts the presses that locked each of the 42 abilities
+	// (EvCast, char*3+slot) and returns counts the 限時動態 returns, so a
+	// run's summary shows that the abilities really were used.
+	cast    [3 * kit.NChars]int
+	returns int
+}
+
+// casts tallies the ability presses and returns among evs.
+func (g *picGuard) casts(evs []rules.Event) {
+	for _, e := range evs {
+		switch {
+		case e.K == rules.EvCast && e.N >= 0 && int(e.N) < len(g.cast):
+			g.cast[e.N]++
+		case e.K == rules.EvRecast:
+			g.returns++
+		}
+	}
 }
 
 type picAt struct {
@@ -54,8 +75,32 @@ func (g *picGuard) check(p *rules.Picture) error {
 			return err
 		}
 	}
+	return g.decoys(p)
+}
+
+// decoys tests every 董事長立牌 of p (a zone record: M4). The host places
+// one through phys and never moves it; a new one replaces the old, which
+// is a placement, a warp: so only its point is tested, never a hull
+// between two placements.
+func (g *picGuard) decoys(p *rules.Picture) error {
+	for _, z := range p.Zones {
+		if z.Kind != rules.ZoneKindDecoy {
+			continue
+		}
+		t := z.Owner % 2 // the owner's team in the default 輪流
+		id := uint16(decoyFirstID) + uint16(t)
+		if last, ok := g.last[id]; ok && (last.x != z.X || last.y != z.Y) {
+			g.decoyMoves[t]++
+		}
+		if err := g.unit(id, world.KindDecoy, z.X, z.Y, g.decoyMoves[t], p.Tick); err != nil {
+			return err
+		}
+	}
 	return nil
 }
+
+// decoyFirstID is blue's decoy id (sim.DecoyID).
+const decoyFirstID = 48
 
 // unit tests one pictured unit and remembers it.
 func (g *picGuard) unit(id uint16, k world.BodyKind, x, y int16, warp uint8, tick uint32) error {
@@ -99,7 +144,18 @@ func (g *picGuard) summary() string {
 			parts = append(parts, fmt.Sprintf("%s %d", kindName(world.BodyKind(k)), n))
 		}
 	}
-	return strings.Join(parts, ", ")
+	used, n := 0, 0
+	for _, c := range g.cast {
+		if c > 0 {
+			used++
+		}
+		n += c
+	}
+	out := strings.Join(parts, ", ")
+	if n > 0 {
+		out += fmt.Sprintf("; abilities cast %d times, %d of the 42 kinds, %d 限時動態 returns", n, used, g.returns)
+	}
+	return out
 }
 
 // kindName names a body kind for devplay's messages.

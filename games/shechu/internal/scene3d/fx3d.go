@@ -47,6 +47,22 @@ const (
 	thrownMinH  = 1.3
 )
 
+// A ranged 社畜's attack (a bug, a receipt, a heart …) flies head first
+// at attackScale times its mesh, leaned attackTilt toward the camera, its
+// middle attackMinH up or higher; flat paper flutters (attackSpin turns a
+// second). 觸及率's post grows from postFrom to postTo times its mesh over
+// its first postGrowSecs, so a post from far away lands bigger: it hits
+// harder from afar.
+const (
+	attackScale  = 1.3
+	attackTilt   = 0.35
+	attackMinH   = 0.85
+	attackSpin   = 1.5
+	postFrom     = 0.9
+	postTo       = 1.7
+	postGrowSecs = 0.55
+)
+
 // shotPool is the renderer's effect pieces: pooled models in two batches,
 // made as they are first needed and reused frame after frame.
 type shotPool struct {
@@ -153,11 +169,9 @@ func (p *shotPool) putShot(m *tetra3d.Model, s *view.Shot) {
 		pose(m, s.Pose)
 		return
 	}
-	if id := view.ShotMesh(s.Kind, s.Char); id != view.MeshNone { // a pan, a seal: flying as itself
-		t := float64(s.T)
+	if id := view.ShotMesh(s.Kind, s.Char); id != view.MeshNone { // a pan, a seal, a bug: flying as itself
 		m.SetMesh(p.fxMesh(id))
-		pose(m, view.FxPose{X: s.X, Y: s.Y, H: max(s.H, thrownMinH), Yaw: view.YawOf(s.X, s.Y, s.TX, s.TY),
-			Tilt: float32(2 * math.Pi * 1.5 * t), Spin: float32(2 * math.Pi * 2 * t), SX: thrownScale, SY: thrownScale, SZ: thrownScale})
+		pose(m, thrownPose(s, id))
 		return
 	}
 	kind := int(min(s.Kind, view.ShotFromMinion))
@@ -168,6 +182,33 @@ func (p *shotPool) putShot(m *tetra3d.Model, s *view.Shot) {
 	head := float32(math.Atan2(s.TY-s.Y, s.TX-s.X))
 	m.SetLocalRotation(tetra3d.NewMatrix4Rotate(0, 1, 0, -head).Rotated(0, 0, 1, turn))
 	m.SetLocalScale(1, 1, 1)
+}
+
+// thrownPose is how shot s flies as mesh id: a ranged attack head first,
+// 觸及率's post facing the camera and growing, a pan or seal tumbling.
+func thrownPose(s *view.Shot, id view.MeshID) view.FxPose {
+	t := float64(s.T)
+	yaw := view.YawOf(s.X, s.Y, s.TX, s.TY)
+	switch {
+	case s.Kind == view.ShotFromHero:
+		var spin float32
+		if flutters(id) {
+			spin = float32(2 * math.Pi * attackSpin * t)
+		}
+		return view.FxPose{X: s.X, Y: s.Y, H: max(s.H, attackMinH), Yaw: yaw, Tilt: attackTilt, Spin: spin,
+			SX: attackScale, SY: attackScale, SZ: attackScale}
+	case id == view.MeshPost:
+		k := float32(postFrom + (postTo-postFrom)*min(t/postGrowSecs, 1))
+		return view.FxPose{X: s.X, Y: s.Y, H: max(s.H, thrownMinH), Tilt: view.FaceCam, SX: k, SY: k, SZ: k}
+	}
+	return view.FxPose{X: s.X, Y: s.Y, H: max(s.H, thrownMinH), Yaw: yaw,
+		Tilt: float32(2 * math.Pi * 1.5 * t), Spin: float32(2 * math.Pi * 2 * t), SX: thrownScale, SY: thrownScale, SZ: thrownScale}
+}
+
+// flutters is whether an attack's piece is flat paper that spins as it
+// flies (a receipt, a sticky note, a folder) rather than going head first.
+func flutters(id view.MeshID) bool {
+	return id == view.MeshPaper || id == view.MeshNote || id == view.MeshFolder
 }
 
 // pose puts model m in pose q: its rotation from q.Basis (Tetra3D's

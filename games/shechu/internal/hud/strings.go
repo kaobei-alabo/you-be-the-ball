@@ -80,6 +80,8 @@ const (
 	StrCardAttack = "普攻"
 	StrCardKeyFmt = "%s／%s"
 	StrStatusRow  = "狀態"
+	StrRecast     = "回到標記" // 限時動態: the press is the return
+	StrFreeCast   = "免冷卻"  // 幫您排開行程: the next ability 1 or 2 costs no cooldown
 )
 
 // The roles as the kit card names them (kit.Role order).

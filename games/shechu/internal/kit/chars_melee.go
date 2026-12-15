@@ -17,7 +17,7 @@ var melee = [...]Char{
 	{ID: CharSales, Key: "sales", Name: "業務", Role: RoleFighter, Melee: true,
 		HP: 900, HPLvl: 85, Speed: 94, Regen: 4.5, RegenLvl: 0.45,
 		// Every third hit also flicks a business card for +20 (+3/level).
-		Atk: Attack{Name: "公事包揮擊", Dmg: 52, DmgLvl: 5, Interval: 0.9, Reach: 36,
+		Atk: Attack{Name: "公事包揮擊", Dmg: 48, DmgLvl: 5, Interval: 1.0, Reach: 36,
 			Passive: []Passive{{Every: 3, Effects: []Effect{{Op: OpDamage, Base: 20, Lvl: 3}}}}},
 		Ab: salesAb},
 	{ID: CharGeneral, Key: "general", Name: "總務", Role: RoleFighter, Melee: true,
@@ -49,7 +49,7 @@ var managerAb = [3]Ability{
 	{Name: "甩鍋", CD: 14, Aim: AimSelf,
 		Self: []Effect{
 			{Op: OpDmgTaken, Class: ClassBuff, Who: WhoSelf, Pct: -0.35, Dur: 3},
-			{Op: OpReflect, Class: ClassBuff, Who: WhoSelf, Pct: 0.5, R: 130, Dur: 3},
+			{Op: OpReflect, Class: ClassBuff, Who: WhoSelf, Pct: 0.2, R: 130, Dur: 3},
 		}},
 	{Name: "臨時開會", CD: 40, Aim: AimSelf, Area: Area{Kind: AreaCircleAtSelf, R: 120},
 		Hits: []Effect{

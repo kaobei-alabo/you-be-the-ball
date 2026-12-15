@@ -79,6 +79,7 @@ func (m *checkedMatch) Step(in map[game.SeatID]rules.Input) (rules.Picture, []ru
 	if err := m.g.pics.check(&p); err != nil {
 		m.g.first = err
 	}
+	m.g.pics.casts(evs)
 	if m.g.ticks%60 == 0 {
 		m.g.pics.forget(p.Tick)
 	}
@@ -190,6 +191,8 @@ func driverFor(name string, seat game.SeatID, seed uint64) (devdrive.Driver, err
 		return devdrive.Bully(s), nil
 	case "centre-caster":
 		return CentreCaster(seat), nil
+	case "fighter":
+		return Fighter(seat), nil
 	case "showcase":
 		return showcase(), nil
 	case "chaos":
@@ -201,7 +204,7 @@ func driverFor(name string, seat game.SeatID, seed uint64) (devdrive.Driver, err
 	case "hq":
 		return hqScript(), nil
 	}
-	return nil, fmt.Errorf("no driver %q (stand, lane, duel, mid, wave, push, centre, caster, bully, centre-caster, showcase, chaos, wallhug, walk, hq)", name)
+	return nil, fmt.Errorf("no driver %q (stand, lane, duel, mid, wave, push, centre, caster, bully, centre-caster, fighter, showcase, chaos, wallhug, walk, hq)", name)
 }
 
 // duelLane is the lane a duelling pair takes: seats 0 and 1 中路, 2 and 3

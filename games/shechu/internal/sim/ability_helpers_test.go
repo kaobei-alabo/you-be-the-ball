@@ -15,8 +15,8 @@ import (
 func at(dx, dy float64) world.Pt { return px(centre, dx, dy) }
 
 // sceneT is fightT with seat i put at spots[i] (seats beyond spots stay
-// at their respawn, far away). An odd cast gets a 秘書 (whose rows are not
-// written yet, so she does nothing) to make the seats even.
+// at their respawn, far away). An odd cast gets a 秘書 to make the seats
+// even; she stands at her respawn and presses nothing (she has no aura).
 func sceneT(t testing.TB, picks []kit.CharID, spots ...world.Pt) *State {
 	t.Helper()
 	if len(picks)%2 == 1 {
@@ -108,6 +108,12 @@ const (
 	aud = kit.CharAuditor
 	eng = kit.CharEngineer
 	acc = kit.CharAccount
+	dsg = kit.CharDesigner
+	hr  = kit.CharHR
+	pm  = kit.CharPM
+	lgl = kit.CharLegal
+	mkt = kit.CharMarketing
+	sec = kit.CharSecretary
 )
 
 // noRush keeps 趕打卡 off seat's 社畜 (as if it had just been hurt), so a

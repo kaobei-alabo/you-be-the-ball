@@ -99,7 +99,7 @@ func validChar(i int, c *Char, names map[string]bool) error {
 // validPassive checks one attack rider: a known condition, effects that
 // the attack interpreter runs, sizes that make sense.
 func validPassive(c *Char, p Passive) error {
-	if p.Every < 0 || p.If > CondIsolated || len(p.Effects) == 0 || (p.Row && p.Every < 2) {
+	if p.Every < 0 || p.If > CondIsolated || p.Or > CondIsolated || (p.Or != CondAlways && p.If == CondAlways) || len(p.Effects) == 0 || (p.Row && p.Every < 2) {
 		return fmt.Errorf("kit: %s: rider %+v", c.Name, p)
 	}
 	for _, e := range p.Effects {
@@ -135,7 +135,7 @@ var opClass = map[Op]Class{
 	OpSlow: ClassSlow, OpKnockback: ClassDisplace, OpPull: ClassDisplace, OpSwap: ClassDisplace,
 	OpShield: ClassShield, OpHaste: ClassBuff, OpAtkInterval: ClassBuff, OpReach: ClassBuff, OpLifesteal: ClassBuff,
 	OpReflect: ClassBuff, OpNextAttackPct: ClassBuff, OpCDOverride: ClassBuff, OpFreeCast: ClassBuff,
-	OpImmune: ClassBuff, OpExtraTarget: ClassBuff, OpDoT: ClassDebuff, OpFlag: ClassDebuff,
+	OpImmune: ClassBuff, OpExtraTarget: ClassBuff, OpDoT: ClassDebuff, OpFlag: ClassDebuff, OpMark: ClassDebuff,
 }
 
 // classOf is the Class effect e must carry: its op's, or for the damage
@@ -170,6 +170,18 @@ func validRow(a *Ability) error {
 		return fmt.Errorf("wind-up %v, delivery %+v", a.WindUp, a.Deliver)
 	case a.Line && (a.Move == nil || a.Move.Kind == MoveAway || a.Move.Kind == MoveWarpPast):
 		return fmt.Errorf("a clear line is only for moving to the target")
+	case (a.Deliver.Kind == DeliverDelay || a.Deliver.Kind == DeliverGrow) && a.Deliver.Delay <= 0:
+		return fmt.Errorf("a delayed delivery with no delay")
+	case a.Deliver.Kind == DeliverGrow && (a.Deliver.R0 <= 0 || a.Deliver.R0 >= a.Area.R):
+		return fmt.Errorf("a growing area from %v to %v px", a.Deliver.R0, a.Area.R)
+	case a.Area.Kind == AreaLine && (a.Area.L <= 0 || a.Area.W <= 0):
+		return fmt.Errorf("a line with no length or width")
+	case a.Area.Kind == AreaChain && (a.Area.R <= 0 || a.Area.Jumps <= 0 || a.Area.Falloff < 0 || a.Area.Falloff >= 1):
+		return fmt.Errorf("a chain %+v", a.Area)
+	case a.Recast != nil && (a.Recast.Life <= 0 || a.Aim != AimSelf):
+		return fmt.Errorf("a recast %+v on aim %d", *a.Recast, a.Aim)
+	case a.Summon != nil && (a.Summon.HP <= 0 || a.Summon.Life <= 0 || a.Summon.Dist <= 0):
+		return fmt.Errorf("a summon %+v", *a.Summon)
 	}
 	if m := a.Move; m != nil {
 		swept := m.Kind == MoveDash || m.Kind == MoveCharge || m.Kind == MoveRunThrough || m.Kind == MoveAway
@@ -194,7 +206,7 @@ func validRow(a *Ability) error {
 		}
 	}
 	if z := a.Zone; z != nil {
-		if z.R <= 0 || z.Dur <= 0 || z.Every < 0 {
+		if z.R <= 0 || z.Dur <= 0 || z.Every < 0 || len(z.Ramp) > 0 && z.Every <= 0 {
 			return fmt.Errorf("zone %+v", *z)
 		}
 		for _, e := range append(append([]Effect(nil), z.Tick...), z.End...) {
@@ -210,8 +222,10 @@ func validRow(a *Ability) error {
 // known Who and scale, no negative time.
 func validEffect(e Effect) error {
 	switch {
-	case e.Op >= NOps || e.Who > WhoAll || e.Scale > ScaleCombo || e.Dur < 0:
+	case e.Op >= NOps || e.Who > WhoAll || e.Scale > ScaleCombo || e.Dur < 0 || e.Delay < 0 || e.Once < 0:
 		return fmt.Errorf("effect %+v", e)
+	case e.Scale == ScaleDistance && e.Max <= e.Base:
+		return fmt.Errorf("damage by distance from %v to %v", e.Base, e.Max)
 	case e.Class != classOf(e):
 		return fmt.Errorf("%v carries class %d, want %d", e.Op, e.Class, classOf(e))
 	}

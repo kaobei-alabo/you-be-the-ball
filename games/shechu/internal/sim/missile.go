@@ -34,6 +34,7 @@ type Missile struct {
 	Hit   HitKind
 	Ride  []kit.Effect // riders that land with it
 	Ab    int8         // an ability's (slot+1): its row's hits land with it; 0 for an attack
+	Dist  float64      // an ability's: how far the target was at the press, px (觸及率)
 }
 
 // launch puts a missile in the air and tells every screen with an EvShot

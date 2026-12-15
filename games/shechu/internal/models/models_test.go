@@ -79,13 +79,17 @@ func TestGLBShape(t *testing.T) {
 	}
 }
 
-// TestClips: every kind has the clips M2 needs (2.9): 社畜, minions and
-// creatures idle, walk, attack and go down; the decoy (M4) only idles and
-// walks. Idle and walk are what the renderer falls back on.
+// TestClips: every kind has its clips (2.9): 社畜 idle, walk, attack,
+// cast an ability and go down; minions and creatures the same but cast;
+// the decoy only idles and walks. Idle and walk are what the renderer
+// falls back on.
 func TestClips(t *testing.T) {
 	want := func(k world.BodyKind) []string {
-		if k == world.KindDecoy {
+		switch k {
+		case world.KindDecoy:
 			return []string{ClipIdle, ClipWalk}
+		case world.KindHero:
+			return []string{ClipIdle, ClipWalk, ClipAttack, ClipCast, ClipDie}
 		}
 		return []string{ClipIdle, ClipWalk, ClipAttack, ClipDie}
 	}
@@ -239,7 +243,7 @@ func TestPoseErrors(t *testing.T) {
 // TestDeterministic: the same spec gives the same bytes, also when many
 // models are built at once on other goroutines (the load runs on up to 2).
 func TestDeterministic(t *testing.T) {
-	specs := Needed([]kit.CharID{kit.CharManager, kit.CharAuditor})
+	specs := Needed([]kit.CharID{kit.CharManager, kit.CharGeneral, kit.CharDesigner, kit.CharSecretary, kit.CharAuditor})
 	first := make([][]byte, len(specs))
 	for i, s := range specs {
 		m, err := Build(s)

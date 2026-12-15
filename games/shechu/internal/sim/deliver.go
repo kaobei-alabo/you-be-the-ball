@@ -8,9 +8,10 @@ import (
 )
 
 // An ability going off (architecture 4.7 step 5): on release the row runs
-// its Self effects, then lays its zone, then either starts the caster's
-// own Move (its hits come when the move ends, forced.go) or delivers its
-// hits now or by a flying stamp. A target dead or 去開會 by the release
+// its Self effects, then lays its zone, sets its decoy or its recast
+// marker, then either starts the caster's own Move (its hits come when the
+// move ends, forced.go) or delivers its hits now, by a flying thing, or
+// later where it was cast (a Drop). A target dead or 去開會 by the release
 // fizzles: nothing happens and the cooldown stays spent.
 
 // release is ability job.Slot of h going off.
@@ -23,21 +24,36 @@ func (s *State) release(h *Hero, job CastJob) {
 	}
 	ctx := s.ctxOf(h, job.Slot, job.Target)
 	ctx.centre = job.From
-	if a.Area.Kind == kit.AreaCircleAtTarget {
-		ctx.centre = job.At
+	if a.Area.Kind == kit.AreaCircleAtTarget || a.Area.Kind == kit.AreaLine {
+		ctx.centre = job.At // a line runs from the caster toward the locked point
 	}
+	ctx.dist = world.DistPx(job.From, job.At)
 	for _, e := range a.Self {
 		s.apply(&ctx, e, h.ID)
 	}
 	if a.Zone != nil {
 		s.addZone(h, job, a)
 	}
+	if a.Summon != nil {
+		if s.holdOff { // it stands once every release of the tick has gone off
+			s.held = append(s.held, heldFx{to: h.ID, job: job})
+		} else {
+			s.summon(h, job, a)
+		}
+	}
+	if a.Recast != nil {
+		h.Recast.Marker, h.Recast.Left = h.Body.Pos(), Ticks(a.Recast.Life)
+	}
 	switch {
 	case a.Move != nil:
 		s.startMove(h, job, a)
 	case a.Deliver.Kind == kit.DeliverMissile:
 		s.launch(Missile{From: h.ID, Seat: h.Seat, Team: h.Team, To: job.Target, At: h.Body.Pos(),
-			Speed: a.Deliver.Speed, Kind: ShotAbility, Hit: HitAbility, Ab: job.Slot + 1})
+			Speed: a.Deliver.Speed, Kind: ShotAbility, Hit: HitAbility, Ab: job.Slot + 1, Dist: ctx.dist})
+	case a.Deliver.Kind == kit.DeliverDelay || a.Deliver.Kind == kit.DeliverGrow:
+		n := Ticks(a.Deliver.Delay)
+		s.Drops = append(s.Drops, Drop{Owner: h.ID, Seat: h.Seat, Char: h.Char, Slot: job.Slot, At: ctx.centre,
+			Target: job.Target, Left: n, N: n})
 	default:
 		s.deliver(&ctx, a, job.Target)
 	}
@@ -51,8 +67,16 @@ func (s *State) ctxOf(h *Hero, slot int8, target UnitID) castCtx {
 // deliver runs a row's hits: every effect, in the row's order, on every
 // unit of its area that matches the effect's Who. An effect on the caster
 // (WhoSelf) runs once; a building disable looks for buildings itself.
+//
+// A chain's units come in jump order: each jump is told with an EvChain
+// (A the unit it leaves, B the one it reaches, X/Y where, N the jump),
+// and its damage falls off by the row's Falloff a jump (爆紅: 15%).
 func (s *State) deliver(ctx *castCtx, a *kit.Ability, target UnitID) {
 	units := s.areaUnits(ctx, a, target)
+	chain := a.Area.Kind == kit.AreaChain
+	if chain {
+		s.tellChain(units)
+	}
 	for _, e := range a.Hits {
 		switch {
 		case e.Who == kit.WhoSelf:
@@ -60,12 +84,66 @@ func (s *State) deliver(ctx *castCtx, a *kit.Ability, target UnitID) {
 		case e.Op == kit.OpBuildingDisable:
 			s.disableBuildings(ctx, e)
 		default:
-			for _, id := range units {
+			ctx.mul = 0
+			for j, id := range units {
+				if chain {
+					ctx.mul = math.Pow(1-a.Area.Falloff, float64(j))
+				}
 				if s.who(ctx, e.Who, id, target) {
 					s.apply(ctx, e, id)
 				}
 			}
+			ctx.mul = 0
 		}
+	}
+}
+
+// tellChain emits an EvChain for every jump of a chain (units in order).
+func (s *State) tellChain(units []UnitID) {
+	for j := 1; j < len(units); j++ {
+		p, _ := s.pointOf(units[j], world.Pt{})
+		x, y := pxOf(p)
+		s.emit(Event{K: EvChain, A: units[j-1], B: units[j], X: x, Y: y, N: int16(j)})
+	}
+}
+
+// drops is step 9's part for the areas that land later (Drop): each counts
+// down in step 3 (dropTicks) and lands here when its time is up, at the
+// point locked at the press, on whoever is inside then (the target it was
+// cast on need not be: an area wind-up does not follow anyone). A caster
+// who died since still lands it; one gone 去開會 does not (the same rule as
+// an ability's missile).
+func (s *State) drops() {
+	if len(s.Drops) == 0 {
+		return
+	}
+	keep := s.Drops[:0]
+	for _, d := range s.Drops {
+		if d.Left > 0 {
+			keep = append(keep, d)
+			continue
+		}
+		h := s.heroOf(d.Owner)
+		if gone(h) {
+			// Its caster went 去開會: like an ability's missile
+			// (missileLands), it never lands; the screen drops its circle.
+			s.emit(Event{K: EvCancel, A: d.Owner, N: int16(abilityKind(d.Char, d.Slot))})
+			continue
+		}
+		ctx := s.ctxOf(h, d.Slot, d.Target)
+		ctx.centre = d.At
+		x, y := pxOf(d.At)
+		s.emit(Event{K: EvLand, A: h.ID, X: x, Y: y, N: int16(abilityKind(d.Char, d.Slot))})
+		s.deliver(&ctx, &kit.Get(d.Char).Ab[d.Slot], d.Target)
+	}
+	clear(s.Drops[len(keep):])
+	s.Drops = keep
+}
+
+// dropTicks counts every Drop down a tick (step 3).
+func (s *State) dropTicks() {
+	for i := range s.Drops {
+		s.Drops[i].Left--
 	}
 }
 
@@ -73,13 +151,21 @@ func (s *State) deliver(ctx *castCtx, a *kit.Ability, target UnitID) {
 // (Missile.Ab), the row's hits delivered to it then.
 func (s *State) missileLands(m *Missile) {
 	h := s.heroOf(m.From)
-	if h == nil || !h.Body.Live() && !h.Dead {
-		return
+	if gone(h) {
+		return // its caster went 去開會 since the press
 	}
 	slot := m.Ab - 1
 	ctx := s.ctxOf(h, slot, m.To)
+	ctx.dist = m.Dist
 	s.deliver(&ctx, &kit.Get(h.Char).Ab[slot], m.To)
 }
+
+// gone is whether h has left the match's play for a meeting (去開會):
+// what it had in flight or waiting to land is called off then, as its
+// marker and its held-back effects are (leavePlay). A caster who died in
+// between still lands it, as a normal attack's shot already thrown does
+// (architecture question 20 has the reading).
+func gone(h *Hero) bool { return h == nil || h.Meeting }
 
 // disableBuildings is 全棟停電's darkness: every enemy building whose box
 // is within e.R of the area's centre stops shooting for e.Dur (a locked

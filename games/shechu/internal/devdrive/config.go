@@ -27,8 +27,11 @@ const (
 	duelSight = 320.0
 	duelClose = 28.0
 
-	// Caster and Bully press each ready ability once every pressGap frames.
-	pressGap = 15
+	// Caster and Bully press each ready ability once every pressGap frames,
+	// and go back to a 限時動態 marker in a window of every returnAfter
+	// frames (so the return comes 0-2 s after the cast).
+	pressGap    = 15
+	returnAfter = 120
 
 	// Caster: close on the foe until within casterClose px, strafing one
 	// time in casterStrafe frames once there.

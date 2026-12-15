@@ -39,6 +39,8 @@ func TestTopDownNoUnitUnderASolid(t *testing.T) {
 		}
 	}
 	spots = append(spots, lane...)
+	spots = append(spots, castSpots(stride)...)                                     // a hand raised to cast (M4)
+	spots = append(spots, wallSpots(stride*2, world.LayerWalk, world.KindDecoy)...) // the 董事長立牌 (M4)
 	spots = append(spots, recordedSpots(t, secs)...)
 	if len(spots) < 1000 {
 		t.Fatalf("only %d spots: the test would prove little", len(spots))

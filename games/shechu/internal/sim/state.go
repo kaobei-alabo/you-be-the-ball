@@ -155,6 +155,7 @@ const (
 	SKMeeting
 	SKRefund // 轉正機會: the caster gets Mag of the cooldown of slot Abil back if this unit dies first
 	SKAggro  // a minion or creature goes for Src (很高興為您服務); not control
+	SKOnce   // hidden: an effect with kit.Effect.Once landed from Src's ability Abil (Aux: its op) and may not again yet
 )
 
 // Status is one status on a unit: its kind and class, the unit it came
@@ -231,11 +232,41 @@ type Building struct {
 	HitAt     int32
 }
 
-// Decoy is the 董事長立牌.
+// Decoy is a 董事長立牌: a fixed, non-blocking body on free ground that
+// the enemy aims at as if it were a 社畜 and that takes damage only
+// (design.md "Control rules"); Owner is the 秘書 who set it, Left the
+// ticks it has left.
 type Decoy struct {
 	Core
 	Owner UnitID
 	Left  int32
+}
+
+// Drop is an ability's area that lands later where it was cast (法院傳票's
+// summons 0.8 s on, Logo 再大一點's logo growing for 1 s): whose and which
+// row, the point and the target locked at the press, the ticks left and
+// in all (a growing area's radius is worked out from them).
+type Drop struct {
+	Owner  UnitID
+	Seat   int8
+	Char   kit.CharID
+	Slot   int8
+	At     world.Pt
+	Target UnitID
+	Left   int32
+	N      int32
+}
+
+// Later is an effect held back by its kit.Effect.Delay (通宵加班's 爆肝):
+// the unit it lands on, the caster, the slot and level it was cast at, the
+// ticks left and the effect itself.
+type Later struct {
+	To   UnitID
+	Src  UnitID
+	Slot int8
+	Lvl  int8 // the caster's level when it was cast
+	Left int32
+	E    kit.Effect // the row's effect (kit data, never changed), its Delay done
 }
 
 // CastJob is an ability locked at its press (design.md "Aim rules": the
@@ -265,6 +296,7 @@ type Zone struct {
 	At    world.Pt
 	Left  int32
 	Next  int32
+	N     int32 // ticks of effects it has run (a Ramp's step)
 }
 
 // PickSlot is one seat in the Pick phase: the card its cursor is on (0..13
@@ -324,11 +356,13 @@ type State struct {
 	NHeroes   int
 	Bldg      [14]Building
 	Creatures [16]Creature
-	Decoy     Decoy
+	Decoy     [2]Decoy // by team (DecoyID)
 	Minions   []Minion
 	Missiles  []Missile
 	Zones     []Zone
 	Hits      []Hit
+	Drops     []Drop
+	Later     []Later
 	Pick      [6]PickSlot
 	Kills     [2]int // enemy 社畜 deaths credited to each team's 社畜 (the sum of its seats' kills)
 	End       EndInfo
@@ -342,6 +376,8 @@ type State struct {
 	walks     []world.Pt        // … and their steps, worked out before any moves
 	area      []UnitID          // scratch: the units of the area being delivered
 	disp      []dispReq         // scratch: displacements asked for since the last settle (displace.go)
+	held      []heldFx          // scratch: strips and cleanses of this tick's releases (takeOffHeld)
+	holdOff   bool              // the releases of step 4 are running: strips and cleanses wait
 	steal     [MaxSeats]float64 // scratch: lifesteal healed at the end of step 10 (stealBack)
 	noWaves   bool              // tests only: no wave leaves (scripted scenes place their own minions)
 	noRegen   bool              // tests only: no 社畜 regenerates (scenes that count one rule's health exactly)

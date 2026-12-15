@@ -147,11 +147,22 @@ func Cast(n int) []kit.CharID {
 	return []kit.CharID{kit.CharSales, kit.CharIntern, kit.CharService, kit.CharGeneral, kit.CharMarketing, kit.CharLegal}[:n]
 }
 
-// MeleeCast is n of the six melee 社畜, whose abilities are written (M3),
-// for RunConfig.Picks: 主管, 客服, 業務, 總務, 實習生, 稽核 by seat, so a
-// 1v1 is 主管 against 客服 and a 3v3 has every melee ability.
+// MeleeCast is n of the six melee 社畜 for RunConfig.Picks: 主管, 客服,
+// 業務, 總務, 實習生, 稽核 by seat, so a 1v1 is 主管 against 客服 and a 3v3
+// has every melee ability.
 func MeleeCast(n int) []kit.CharID {
 	return []kit.CharID{kit.CharManager, kit.CharService, kit.CharSales, kit.CharGeneral, kit.CharIntern, kit.CharAuditor}[:n]
+}
+
+// CastOf is n different 社畜 for RunConfig.Picks, taken from all 14 in
+// turn from seed: seed k starts at 社畜 k×n mod 14, so seeds 0..6 of a 3v3
+// field each 社畜 three times and every ability is in the soak.
+func CastOf(seed uint64, n int) []kit.CharID {
+	out := make([]kit.CharID, n)
+	for i := range out {
+		out[i] = kit.CharID((int(seed)*n + i) % kit.NChars)
+	}
+	return out
 }
 
 // seatNames are n players' names.
@@ -172,12 +183,29 @@ type guard struct {
 func newGuard(sp *phys.Space) guard { return guard{sp: sp, foot: world.FootOf(world.KindHero)} }
 
 // check is the picture-level hard rule (architecture 8.2) for the 社畜 in
-// play and the minions in p, against the one before it.
+// play, the minions and the decoys in p, against the one before it.
 func (g guard) check(prev, p *rules.Picture) error {
 	if err := g.checkHeroes(prev, p); err != nil {
 		return err
 	}
+	if err := g.checkDecoys(p); err != nil {
+		return err
+	}
 	return g.checkMinions(prev, p)
+}
+
+// checkDecoys is the picture-level rule for the 董事長立牌 records
+// (Picture.Zones of kind rules.ZoneKindDecoy): each pictured point free
+// for the decoy's foot on the Walk layer. A decoy is placed, never moved,
+// and the screen snaps it (a warp), so there is no lerp to check.
+func (g guard) checkDecoys(p *rules.Picture) error {
+	f := world.FootOf(world.KindDecoy)
+	for _, z := range p.Zones {
+		if z.Kind == rules.ZoneKindDecoy && !g.sp.Free(world.LayerWalk, f, pxPt(z.X, z.Y)) {
+			return fmt.Errorf("tick %d: decoy of seat %d pictured at (%d, %d) px, not free", p.Tick, z.Owner, z.X, z.Y)
+		}
+	}
+	return nil
 }
 
 // checkHeroes is the picture-level rule for the 社畜.

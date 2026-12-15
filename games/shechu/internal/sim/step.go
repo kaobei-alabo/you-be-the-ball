@@ -177,7 +177,8 @@ func (s *State) stepFight() {
 	s.moveHeroes()          // 8
 	s.moveMinions()         // 8
 	s.arrivals()            // 8: the ends of the 社畜's own moves
-	s.flights()             // 9
+	s.flights()             // 9: shots …
+	s.drops()               // 9: … and the areas that land later
 	s.resolveHits()         // 10
 	s.deaths()              // 11
 	s.endRules()            // 12

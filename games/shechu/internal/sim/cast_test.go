@@ -28,7 +28,7 @@ func TestHoldingCastsOnce(t *testing.T) {
 
 // TestCooldowns: the cooldown is spent at the press; a press while it
 // runs does nothing; ability 3 does nothing (and costs nothing) below
-// level 3; unwritten rows (M4's 社畜) do nothing.
+// level 3.
 func TestCooldowns(t *testing.T) {
 	s := sceneT(t, []kit.CharID{mgr, sal}, at(0, 0))
 	cast0(t, s, 0, 1)
@@ -45,11 +45,6 @@ func TestCooldowns(t *testing.T) {
 	waitT(t, s, 1)
 	if n := len(casts(cast0(t, s, 0, 2))); n != 1 {
 		t.Fatal("ability 3 at level 3 did not go")
-	}
-
-	s = sceneT(t, []kit.CharID{eng, sal}, at(0, 0), at(60, 0))
-	if evs := cast0(t, s, 0, 0); len(evs) != 0 || s.Heroes[0].CD[0] != 0 {
-		t.Fatalf("an unwritten row: %+v", evs)
 	}
 }
 

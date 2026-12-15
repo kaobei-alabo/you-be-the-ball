@@ -55,8 +55,11 @@ func (h *HUD) DrawWorld(dst *ebiten.Image, f *view.Frame, p Projector, k int) {
 	h.nameBoxes = h.nameBoxes[:0]
 	for _, d := range h.order {
 		if u := &f.Units[d.i]; u.Kind == world.KindHero {
-			h.heroBar(dst, u, shieldOf(f, u), d.sx, d.sy, k, fs)
-			h.headIcons(dst, u, d.sx, d.sy-heroBarH*kk-2*kk-ui.LineHeight(fs.name), kk)
+			sx, sy := h.clearOfLabels(d.sx, d.sy, kk, fs)
+			h.heroBar(dst, u, shieldOf(f, u), sx, sy, k, fs)
+			iy := sy - heroBarH*kk - 2*kk - ui.LineHeight(fs.name)
+			h.headIcons(dst, u, sx, iy, kk)
+			h.nameBoxes[len(h.nameBoxes)-1].y0 = iy - iconPx*kk // shouts keep off the icons too
 		}
 	}
 	h.stamps(dst, f, p, k, fs)
@@ -85,12 +88,49 @@ func (h *HUD) clearOfNames(x, y, w, lh float64) float64 {
 	return y
 }
 
+// clearOfLabels is where a 社畜's head bar goes, bottom centre, given its
+// head point (sx, sy): there, unless it would overlap a 社畜 label already
+// drawn; then one step up above that label (labelDodges), and if it still
+// overlaps one, slid sideways away from it by at most half a label. Two
+// 社畜 standing close in a crowd would otherwise merge their names
+// (「行銷」 and 「工程師」 read as 「行銷師」, the look review of M4); a label
+// never moves more than a step and half a label from its 社畜, so a crowd
+// of three does not pile its names high over the wrong heads. Labels are
+// drawn far to near, so the nearer one moves.
+func (h *HUD) clearOfLabels(sx, sy, k float64, fs *faceSet) (float64, float64) {
+	w := heroBarW*k + 24*k // the bar, the level badge and a little air
+	tall := heroBarH*k + k + ui.LineHeight(fs.name)
+	hit := func(x, y float64) *nameBox {
+		for i := range h.nameBoxes {
+			if b := &h.nameBoxes[i]; x-w/2 < b.x1 && b.x0 < x+w/2 && y-tall < b.y1 && b.y0 < y {
+				return b
+			}
+		}
+		return nil
+	}
+	for range labelDodges {
+		b := hit(sx, sy)
+		if b == nil {
+			return sx, sy
+		}
+		sy = b.y0 - k
+	}
+	if b := hit(sx, sy); b != nil {
+		if cx := (b.x0 + b.x1) / 2; sx < cx {
+			sx = max(sx-w/2, b.x0-w/2)
+		} else {
+			sx = min(sx+w/2, b.x1+w/2)
+		}
+	}
+	return sx, sy
+}
+
 // unitH is how tall a kind of unit stands, in units.
 func unitH(k world.BodyKind) float64 {
 	switch k {
-	case world.KindHero:
+	case world.KindHero, world.KindDecoy: // the 董事長立牌 is as tall as a 社畜 (models)
 		return heroH
-	case world.KindDispatch, world.KindTemp, world.KindDecoy:
+	case world.KindDispatch, world.KindTemp:
 		return minionH
 	}
 	return creatureH
@@ -265,6 +305,8 @@ func (h *HUD) stamps(dst *ebiten.Image, f *view.Frame, p Projector, k int, fs *f
 		if !s.Small { // a shout: the names stay readable, the shout moves up …
 			w := ui.Width(face, s.Text)
 			y = h.clearOfNames(sx, y, w, lh)
+			// Never under the top bar, where it would be cut off.
+			y = max(y, (worldY0+2)*float64(k))
 			h.nameBoxes = append(h.nameBoxes, nameBox{sx - w/2, y, sx + w/2, y + lh}) // … and the numbers keep off it
 		}
 		h.text(dst, s.Text, math.Round(sx), math.Round(y), 220*float64(k),
@@ -279,8 +321,9 @@ func fade(c color.RGBA, a float32) color.RGBA {
 }
 
 // numbers draws the floating damage and heal numbers, each centred on its
-// point (moved up clear of any 社畜's name and bar): white damage, green heals with a plus, and the grey 0 of a hit on
-// a locked building.
+// point (moved up clear of any 社畜's name and bar, and of the numbers
+// already drawn): white damage, green heals with a plus, and the grey 0
+// of a hit on a locked building.
 func (h *HUD) numbers(dst *ebiten.Image, f *view.Frame, p Projector, k int, fs *faceSet) {
 	for i := range f.Numbers {
 		n := &f.Numbers[i]
@@ -301,7 +344,11 @@ func (h *HUD) numbers(dst *ebiten.Image, f *view.Frame, p Projector, k int, fs *
 		c.A = uint8(255 * max(0, min(n.Alpha, 1)))
 		c.R, c.G, c.B = uint8(int(c.R)*int(c.A)/255), uint8(int(c.G)*int(c.A)/255), uint8(int(c.B)*int(c.A)/255)
 		lh := ui.LineHeight(fs.name)
-		y := h.clearOfNames(sx, sy-lh/2, ui.Width(fs.name, s), lh) // a number never sits on a 社畜's name
+		w := ui.Width(fs.name, s)
+		y := h.clearOfNames(sx, sy-lh/2, w, lh) // a number never sits on a 社畜's name …
+		// … nor on another number: numbers landing together on one spot
+		// read as one long one (「10000」 for 100 and 00, the look review).
+		h.nameBoxes = append(h.nameBoxes, nameBox{sx - w/2 - float64(k), y, sx + w/2 + float64(k), y + lh})
 		h.text(dst, s, math.Round(sx), math.Round(y), 60*float64(k), ui.Style{Face: fs.name, Color: c, Align: ui.AlignCenter, Shadow: true})
 	}
 }

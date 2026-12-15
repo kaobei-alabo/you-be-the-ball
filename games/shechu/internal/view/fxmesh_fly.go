@@ -53,6 +53,8 @@ func makeFlyer(b *mb, id MeshID) {
 		b.magnifier()
 	case MeshDrop:
 		b.drop()
+	default:
+		makeFlyer2(b, id)
 	}
 }
 

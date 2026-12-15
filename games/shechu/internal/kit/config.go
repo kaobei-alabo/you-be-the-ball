@@ -30,4 +30,20 @@ const (
 	// AwayLook is how far 準時下班 looks for the enemy to dash away from;
 	// design.md says "the nearest enemy" with no range.
 	AwayLook = 300
+
+	// LineRange is how far 緊急上線 looks for the enemy it fires toward:
+	// the line's own length (design.md gives the line, not a range).
+	LineRange = 200
+	// PostSpeed is 觸及率's flying post, px/s: 行銷's own heart's speed,
+	// since design.md gives the post none.
+	PostSpeed = 380
+	// MarkerLife is how long a 限時動態 marker waits for the return, s:
+	// design.md says "while the marker lives" and names no time.
+	MarkerLife = 6
+	// DecoyLook is how far 董事長立牌 looks for the nearest enemy to face;
+	// with none it is set along the facing (design.md names no range).
+	DecoyLook = 300
+	// DecoyKind is world.KindDecoy's number, for Summon.Kind (the kit
+	// imports nothing of this module; sim's tests check the two agree).
+	DecoyKind = 3
 )

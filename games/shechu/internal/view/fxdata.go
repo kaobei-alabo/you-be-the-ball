@@ -16,11 +16,22 @@ import (
 // (architecture 5.3): an EvCast comes at the press with T its wind-up in
 // ticks, so with T = 0 it goes off at once (CastGo) and with T > 0 its
 // wind-up shows (CastWind) and CastGo plays T ticks later; 甩鍋's pan is
-// an EvShot of kind ShotFromPan (CastExtra).
+// an EvShot of kind ShotFromPan and each jump of 爆紅 an EvChain
+// (CastExtra). Since M4: CastEach plays once on every allied 社畜 within
+// the recipe's Allies reach when it goes off (尾牙紅包, 死線提前);
+// CastLand when it lands: its own flying piece arrives (觸及率's post, an
+// EvShot of kind ShotFromAbility, N ticks after it leaves), a delayed or
+// growing area comes down (an EvLand: 法院傳票, Logo 再大一點), or its
+// 董事長立牌 is set (Picture.Zones); CastBack when what it left behind is
+// used or goes: the 限時動態 return (an EvRecast), the 董事長立牌 gone from
+// the pictures.
 const (
 	CastGo    uint8 = iota // it goes off: A caster, B target, X/Y the point it locked
-	CastWind               // its wind-up (幫您轉接 0.15 s, 全棟停電 0.5 s)
-	CastExtra              // a lasting effect acts again (甩鍋 throws a pan at B)
+	CastWind               // its wind-up (幫您轉接 0.15 s, 全棟停電 0.5 s, 法院傳票 0.8 s)
+	CastExtra              // a lasting effect acts again (甩鍋 throws a pan at B; 爆紅 jumps to B)
+	CastEach               // on each ally it reaches, as B
+	CastLand               // its piece lands on B, its area lands at X/Y, or its decoy stands at the point
+	CastBack               // its marker is used (A warps back to X/Y) or its decoy falls
 	NCastStages
 )
 
@@ -33,6 +44,12 @@ const (
 	AtPoint              // where the caster stood at the press
 	AtPath               // a strip from where the caster stood at the press to the caster now (a dash's trail)
 	AtLink               // a strip from the caster to the target (幫您轉接's line)
+
+	// Since M4.
+	AtLocked // the target's drawn point at the press (an aimed area stays where it was laid)
+	AtAim    // a strip from where the caster pressed toward the target (else along its facing), R0..R1 px long
+	AtShove  // a strip from where the target was when the part began to where it is now (a knockback)
+	AtHop    // a strip from where the stage began (sx, sy) to the target (爆紅's jump)
 )
 
 // FaceCam is the lean that turns a flat piece to face the game camera
@@ -55,6 +72,7 @@ type FxPart struct {
 	Mesh  MeshID
 	Stamp string      // a 2D text stamp, drawn instead of (or, with Mesh, with) the mesh
 	Col   color.NRGBA // tint; zero: the mesh's own colours
+	Col2  color.NRGBA // a decal's tint shifts from Col to this over its life (改稿 heating up); zero: none
 	Team  bool        // tint with the caster's team colour
 	Small bool        // the stamp in the small font
 	Big   bool        // the stamp at twice the size
@@ -78,7 +96,11 @@ type FxPart struct {
 	Tilt   float32 // radians it leans its top toward the camera
 	Tumble float32 // turns a second it tumbles (its lean grows)
 	Blink  float32 // Hz it blinks (0: steady)
+	Far    float32 // its size grows with the distance cast: × (1 − Far … 1 + Far) over 0 … FarPx (觸及率)
 }
+
+// FarPx is the distance a Far part is at its largest: 觸及率's range.
+const FarPx = 210
 
 // FxRecipe is an ability's effect: its parts at each cast stage.
 type FxRecipe struct {
@@ -86,10 +108,22 @@ type FxRecipe struct {
 	Slot   int
 	Stages [NCastStages][]FxPart
 	Unique bool // a new cast ends the caster's earlier one (小心地滑: one puddle at a time)
-	Made   bool // drawn for this ability (false: the plain stand-in of an ability still to come)
+	Made   bool // drawn for this ability (every one of the 42 since M4)
 	// Blackout is the reach, px, within which an enemy building's lights
 	// flicker out when it goes off (全棟停電; the sim's Dark keeps them out).
 	Blackout float64
+	// Allies is the reach, px, of CastEach from the caster (math.Inf(1):
+	// the whole map); 0 when it has none.
+	Allies float64
+	// Lasting is drawn at every ZonePic of kind LastKind for as long as the
+	// picture shows it (限時動態's marker, the 董事長立牌's carpet).
+	Lasting  []FxPart
+	LastKind uint8
+	// Missile is whether the ability flies as the sim's own shot (an
+	// EvShot of kind ShotFromAbility): its CastLand plays when it lands.
+	Missile bool
+	// Chain is whether it jumps (爆紅: an EvChain a jump plays CastExtra).
+	Chain bool
 }
 
 // StatusFx is what any 社畜 under a status carries for as long as it lasts
@@ -107,10 +141,10 @@ var (
 	colGoldFx  = color.NRGBA{0xff, 0xd2, 0x5e, 0xff}
 	colPink    = color.NRGBA{0xff, 0x6e, 0xa8, 0xff}
 	colCyan    = color.NRGBA{0x5e, 0xe6, 0xf0, 0xff}
-	colRec     = color.NRGBA{0xff, 0x3c, 0x3c, 0xff}
+	colRec     = color.NRGBA{0xff, 0x3c, 0xa0, 0xff} // a hot-pink REC light and 「退」 ink: not the red team's hue
 	colOrange  = color.NRGBA{0xff, 0x9a, 0x3c, 0xff}
 	colAmber   = color.NRGBA{0xff, 0xb8, 0x40, 0xff}
-	colWaterFx = color.NRGBA{0x6c, 0xc4, 0xff, 0xff}
+	colWaterFx = color.NRGBA{0x5e, 0xf0, 0xe0, 0xff} // aqua water: sky blue read as the blue team
 	colMint    = color.NRGBA{0x7a, 0xec, 0xc8, 0xff}
 	colSky     = color.NRGBA{0xb4, 0xd8, 0xff, 0xff}
 	colWhiteFx = color.NRGBA{0xff, 0xff, 0xff, 0xff}
@@ -123,16 +157,21 @@ type ability struct {
 	c                 kit.CharID
 	slot              int
 	goes, wind, extra []FxPart
-	unique            bool
-	blackout          float64
+	each, land, back  []FxPart
+	lasting           []FxPart
+	lastKind          uint8
+	unique, missile   bool
+	chain             bool
+	blackout, allies  float64
 }
 
-// recipeList is the recipes drawn so far: the six melee 社畜 (M3).
-var recipeList = []ability{
+// meleeList is the recipes of the six melee 社畜 (M3); rangedList
+// (fxdata_ranged.go) has the other eight (M4).
+var meleeList = []ability{
 	// 主管
 	{c: kit.CharManager, slot: 0, goes: []FxPart{
 		{Mesh: MeshPie, At: AtTarget, Life: 0.35, R0: 1.5, R1: 1.5, H: 1.3, Arc: 0.9, Spin: 2, Tilt: FaceCam},
-		{Mesh: MeshRing, At: AtTarget, Col: colGoldFx, Start: 0.3, Life: 0.5, Fade: 0.3, R0: 14, R1: 32},
+		{Mesh: MeshRingS, At: AtTarget, Col: colGoldFx, Start: 0.3, Life: 0.5, Fade: 0.3, R0: 14, R1: 32},
 		{Stamp: "畫大餅！", At: AtCaster, Col: colGoldFx, Life: 0.9, Fade: 0.3},
 	}},
 	{c: kit.CharManager, slot: 1, goes: []FxPart{
@@ -151,7 +190,7 @@ var recipeList = []ability{
 	// 客服
 	{c: kit.CharService, slot: 0, goes: []FxPart{
 		{Mesh: MeshTaunt, At: AtCaster, Col: colPink, Life: 0.45, Fade: 0.2, R0: 30, R1: 90},
-		{Mesh: MeshRing, At: AtCaster, Col: colPink, Start: 0.4, Life: 0.85, Fade: 0.4, R0: 90, R1: 90, Alpha: 0.6},
+		{Mesh: MeshRing, At: AtCaster, Col: colPink, Start: 0.45, Life: 0.8, Fade: 0.4, R0: 90, R1: 90, Alpha: 0.6},
 		{Stamp: "很高興為您服務～", At: AtCaster, Col: colPink, Life: 1.2, Fade: 0.4},
 	}},
 	{c: kit.CharService, slot: 1, wind: []FxPart{
@@ -176,7 +215,7 @@ var recipeList = []ability{
 		{Mesh: MeshBurst, At: AtTarget, Col: colGoldFx, Start: 0.1, Life: 0.3, Fade: 0.2, R0: 8, R1: 24},
 	}},
 	{c: kit.CharSales, slot: 1, goes: []FxPart{
-		{Mesh: MeshRing, At: AtCaster, Col: colAmber, Life: 4, Fade: 0.4, R0: 18, R1: 22, Grow: 0.2, Alpha: 0.75},
+		{Mesh: MeshRingS, At: AtCaster, Col: colAmber, Life: 4, Fade: 0.4, R0: 18, R1: 22, Grow: 0.2, Alpha: 0.75},
 		{Stamp: "乾杯！", At: AtCaster, Col: colAmber, Life: 1.0, Fade: 0.3},
 	}},
 	{c: kit.CharSales, slot: 2, goes: []FxPart{
@@ -243,8 +282,11 @@ var recipeList = []ability{
 
 // statusList is what a 社畜 carries while a status lasts. Each of these
 // statuses comes from one ability only (design.md), so its look can be
-// that ability's.
-var statusList = []StatusFx{
+// that ability's: the melee ones here, the ranged ones in
+// fxdata_ranged.go.
+var statusList = append(meleeStatus, rangedStatus...)
+
+var meleeStatus = []StatusFx{
 	{StatusShield, []FxPart{ // 畫大餅: the pie held up in front like a shield
 		{Mesh: MeshPie, At: AtCaster, Off: [2]float32{12, 14}, R0: 1.4, R1: 1.4, H: 1.05, Bob: 0.04, Spin: 0.25, Tilt: FaceCam},
 	}},
@@ -257,7 +299,7 @@ var statusList = []StatusFx{
 	}},
 	{StatusCDOverride, []FxPart{ // 年底衝業績: the sales chart rising beside the head
 		{Mesh: MeshChart, At: AtCaster, Off: [2]float32{22, 0}, R0: 1.7, R1: 1.7, H: 1.8, Bob: 0.04},
-		{Mesh: MeshRing, At: AtCaster, Col: colGoldFx, R0: 20, R1: 20, Alpha: 0.55},
+		{Mesh: MeshRingS, At: AtCaster, Col: colGoldFx, R0: 20, R1: 20, Alpha: 0.55},
 	}},
 	{StatusFlag, []FxPart{ // 列管: the red flag on the back
 		{Mesh: MeshFlag, At: AtCaster, Off: [2]float32{-9, -2}, R0: 1.3, R1: 1.3, H: 1.7, Bob: 0.02},
@@ -267,28 +309,26 @@ var statusList = []StatusFx{
 // StatusFxs is every status look.
 func StatusFxs() []StatusFx { return statusList }
 
-// standIn is the recipe of an ability not drawn yet (M4): a burst in the
-// caster's team colour where it lands.
-var standIn = [NCastStages][]FxPart{CastGo: {
-	{Mesh: MeshBurst, At: AtTarget, Team: true, Life: 0.4, Fade: 0.25, R0: 10, R1: 30},
-}}
-
 var recipes = func() (out [kit.NChars][3]FxRecipe) {
 	for c := range out {
 		for s := range out[c] {
-			out[c][s] = FxRecipe{Char: kit.CharID(c), Slot: s, Stages: standIn}
+			out[c][s] = FxRecipe{Char: kit.CharID(c), Slot: s}
 		}
 	}
-	for _, a := range recipeList {
-		r := &out[a.c][a.slot]
-		r.Stages = [NCastStages][]FxPart{CastGo: a.goes, CastWind: a.wind, CastExtra: a.extra}
-		r.Unique, r.Made, r.Blackout = a.unique, true, a.blackout
+	for _, list := range [2][]ability{meleeList, rangedList} {
+		for _, a := range list {
+			r := &out[a.c][a.slot]
+			r.Stages = [NCastStages][]FxPart{CastGo: a.goes, CastWind: a.wind, CastExtra: a.extra,
+				CastEach: a.each, CastLand: a.land, CastBack: a.back}
+			r.Unique, r.Made, r.Blackout, r.Allies = a.unique, true, a.blackout, a.allies
+			r.Lasting, r.LastKind, r.Missile, r.Chain = a.lasting, a.lastKind, a.missile, a.chain
+		}
 	}
 	return out
 }()
 
-// RecipeOf is ability slot (0..2) of 社畜 c's recipe: the stand-in for
-// one not drawn yet; nil for a slot or 社畜 that does not exist.
+// RecipeOf is ability slot (0..2) of 社畜 c's recipe; nil for a slot or
+// 社畜 that does not exist.
 func RecipeOf(c kit.CharID, slot int) *FxRecipe {
 	if c >= kit.NChars || slot < 0 || slot > 2 {
 		return nil

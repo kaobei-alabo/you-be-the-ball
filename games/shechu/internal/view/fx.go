@@ -43,15 +43,28 @@ const (
 )
 
 // ShotMesh is the effect mesh a shot of kind flies as when it is not a
-// plain sheet of paper: 甩鍋's pan, 列管's seal; MeshNone for the rest.
+// plain sheet of paper: 甩鍋's pan, 列管's seal, 觸及率's post, and since
+// M4 each ranged 社畜's normal attack as design.md has it (a pixel bug, a
+// receipt, a blob of paint …); MeshNone for the rest.
 func ShotMesh(kind uint8, char int8) MeshID {
 	switch {
 	case kind == ShotFromPan:
 		return MeshPan
 	case kind == ShotFromAbility && char == int8(kit.CharAuditor):
 		return MeshSeal
+	case kind == ShotFromAbility && char == int8(kit.CharMarketing):
+		return MeshPost
+	case kind == ShotFromHero && char >= 0 && int(char) < len(attackMesh):
+		return attackMesh[char]
 	}
 	return MeshNone
+}
+
+// attackMesh is each 社畜's normal attack shot, by CharID (the melee six
+// throw nothing).
+var attackMesh = [kit.NChars]MeshID{
+	kit.CharEngineer: MeshBug, kit.CharAccount: MeshPaper, kit.CharDesigner: MeshPaint, kit.CharHR: MeshPlane,
+	kit.CharPM: MeshNote, kit.CharLegal: MeshLetter, kit.CharMarketing: MeshHeart, kit.CharSecretary: MeshFolder,
 }
 
 // Zone is a flat piece of an effect on the ground (a ring, a puddle, a

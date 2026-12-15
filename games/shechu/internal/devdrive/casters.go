@@ -5,6 +5,7 @@ import (
 	"math/rand/v2"
 
 	"github.com/kaobei-alabo/you-be-the-ball/framework/game"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/rules"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
 )
@@ -63,10 +64,19 @@ func (c *caster) Next(p *rules.Picture, me game.SeatID) rules.Input {
 // pressGap frames (staggered), so a key with no target yet is not pressed
 // every frame: each press is an edge, and a refused press (EvNoTarget)
 // is rare enough not to crowd the frame's events.
+//
+// A 限時動態 marker waiting (HeroRecast) is gone back to once it is
+// returnAfter frames old or so: the key of the row with the recast is
+// pressed again on the frames its slot would be, every returnAfter.
 func pressReady(in *rules.Input, h rules.HeroPic, frame int) {
-	in.Ab1 = h.CD[0] == 0 && frame%pressGap == 0
-	in.Ab2 = h.CD[1] == 0 && frame%pressGap == pressGap/3
-	in.Ab3 = h.CD[2] == 0 && frame%pressGap == 2*pressGap/3
+	keys := [3]*bool{&in.Ab1, &in.Ab2, &in.Ab3}
+	for k, key := range keys {
+		due := frame%pressGap == k*pressGap/3
+		*key = h.CD[k] == 0 && due
+		if h.Flags&rules.HeroRecast != 0 && h.Char >= 0 && kit.Get(kit.CharID(h.Char)).Ab[k].Recast != nil {
+			*key = due && frame%returnAfter < pressGap
+		}
+	}
 }
 
 // Bully is the driver that looks for ghosts with abilities: it walks out

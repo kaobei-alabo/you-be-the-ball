@@ -151,9 +151,9 @@ func TestSurpriseAudit(t *testing.T) {
 func TestBooksDontBalance(t *testing.T) {
 	s := sceneT(t, []kit.CharID{aud, sal}, at(0, 0), at(30, 0))
 	levelT(s, 0, 3)
-	stepT(t, s, [6]Keys{1: KeyAttack}) // 業務 hits her for 52
+	stepT(t, s, [6]Keys{1: KeyAttack}) // 業務 hits her for 48
 	cast0(t, s, 0, 2)
-	wantHP(t, &s.Heroes[1].Core, 900-(160+0.4*52))
+	wantHP(t, &s.Heroes[1].Core, 900-(160+0.4*48))
 
 	s = sceneT(t, []kit.CharID{aud, sal}, at(0, 0), at(30, 0))
 	levelT(s, 0, 3)

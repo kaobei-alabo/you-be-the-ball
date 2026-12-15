@@ -20,6 +20,8 @@ func (s *State) deaths() {
 		switch {
 		case s.heroOf(d.id) != nil:
 			s.heroDies(s.heroOf(d.id), d.by)
+		case s.decoyOf(d.id) != nil:
+			s.decoyDies(s.decoyOf(d.id), d.by)
 		case d.id >= IDMinion:
 			s.minionDies(d.id, d.by)
 		default:
@@ -227,12 +229,22 @@ func (s *State) giveXP(h *Hero, xp float64) {
 }
 
 // leavePlay ends what a 社畜 had going when it dies or goes 去開會: its
-// statuses, its wind-up, its forced move, its own flag and every flag on
-// it (design.md: the flag ends when its target dies or is 去開會). A zone
-// that follows it ends on the next zone tick.
+// statuses, its wind-up, its forced move, its 限時動態 marker, the effects
+// held back for it (爆肝), its own flag and every flag on it (design.md:
+// the flag ends when its target dies or is 去開會; the marker when she
+// dies or is 去開會). A zone that follows it ends on the next zone tick.
 func (s *State) leavePlay(v *Hero) {
 	v.St.clear()
 	v.Cast, v.Forced = CastJob{}, Forced{}
+	v.Recast.Marker, v.Recast.Left = world.Pt{}, 0
+	keep := s.Later[:0]
+	for _, l := range s.Later {
+		if l.To != v.ID {
+			keep = append(keep, l)
+		}
+	}
+	clear(s.Later[len(keep):])
+	s.Later = keep
 	s.unflag(v)
 	for i := range s.NHeroes {
 		if o := &s.Heroes[i]; o.Flag.On == v.ID {

@@ -113,13 +113,66 @@ func TestPressesThroughTheFramework(t *testing.T) {
 	}
 }
 
-// TestCastingFramesFit: a 3v3 of the six melee at level 8 pressing every
-// ability, gathered at the centre among capped waves: every frame comes
+// TestPictureOfM4: the picture shows a decoy (its health and time), a
+// 限時動態 marker with the recast flag, a free cast waiting, and an area
+// waiting to land with its radius growing (Logo 再大一點: 40 px at the
+// press, 120 when it lands).
+func TestPictureOfM4(t *testing.T) {
+	r := start(t, New(Picks(kit.CharSecretary, kit.CharSales, kit.CharMarketing, kit.CharDesigner)), players(4))
+	toFight(t, r)
+	s := StateOf(r.Match)
+	c := world.PX(1280, 720)
+	for i, dx := range []float64{0, 200, -300, 150} {
+		place(s, i, c.Add(world.PX(dx, 0)))
+		s.Heroes[i].XP, s.Heroes[i].Level = 220, 3
+	}
+	stepSolid(t, r, map[game.SeatID]Input{0: {Ab3: true}, 2: {Ab2: true}, 3: {Ab3: true}})
+	stepSolid(t, r, map[game.SeatID]Input{0: {Ab2: true}})
+	kinds := map[uint8]ZonePic{}
+	for _, z := range r.State.Zones {
+		kinds[z.Kind] = z
+	}
+	if z, ok := kinds[ZoneKindDecoy]; !ok || z.Owner != 0 || z.HP != 430 || z.X != 1340 || z.Y != 720 || z.Left != 60 {
+		t.Errorf("decoy %+v", z)
+	}
+	if z, ok := kinds[ZoneKindMarker]; !ok || z.Owner != 2 || z.X != 980 || z.Y != 720 || r.State.Heroes[2].Flags&HeroRecast == 0 {
+		t.Errorf("marker %+v, flags %b", z, r.State.Heroes[2].Flags)
+	}
+	logo := uint8(kit.CharDesigner*3 + 2)
+	if z, ok := kinds[logo]; !ok || z.R != 41 || z.X != 1280 || z.Y != 720 {
+		t.Errorf("the logo a tick after the press %+v", z)
+	}
+	for range 30 {
+		stepSolid(t, r, nil)
+	}
+	for _, z := range r.State.Zones {
+		if z.Kind == logo && z.R != 81 {
+			t.Errorf("the logo half way: %+v", z)
+		}
+	}
+	if h := r.State.Heroes[0]; h.Flags&HeroFreeCast == 0 || h.Status&StatusFreeCast == 0 {
+		t.Errorf("no free cast shown on 秘書: %+v", h)
+	}
+}
+
+// TestCastingFramesFit: a 3v3 at level 8 pressing every ability (the six
+// melee, then six of M4's eight, then a mix with the decoy, the marker and
+// both areas that land later), gathered at the centre among capped waves: every frame comes
 // back equal through one persistent encoder and fits the worst-frame
 // budget, and no frame carries more than MaxFrameEvents events, the burst
 // the budget counts on.
 func TestCastingFramesFit(t *testing.T) {
-	r := start(t, New(Picks(meleeSix...)), players(6))
+	for _, cast := range [][]kit.CharID{meleeSix, rangedSix, {kit.CharMarketing, kit.CharSecretary, kit.CharLegal, kit.CharGeneral, kit.CharDesigner, kit.CharAuditor}} {
+		castingFramesFit(t, cast)
+	}
+}
+
+// rangedSix is six of the eight 社畜 of M4, by seat.
+var rangedSix = []kit.CharID{kit.CharEngineer, kit.CharAccount, kit.CharDesigner, kit.CharHR, kit.CharPM, kit.CharLegal}
+
+// castingFramesFit is TestCastingFramesFit for one cast.
+func castingFramesFit(t *testing.T, cast []kit.CharID) {
+	r := start(t, New(Picks(cast...)), players(6))
 	toFight(t, r)
 	s := StateOf(r.Match)
 	var buf bytes.Buffer
@@ -159,7 +212,7 @@ func TestCastingFramesFit(t *testing.T) {
 			maxB, maxEv, zones = max(maxB, size), max(maxEv, len(evs)), max(zones, len(r.State.Zones))
 		}
 	}
-	t.Logf("casting fight: max %d B a frame, %d events, %d zones", maxB, maxEv, zones)
+	t.Logf("casting fight %v: max %d B a frame, %d events, %d zones", cast, maxB, maxEv, zones)
 	if maxB > worstFrameBytes || maxEv > MaxFrameEvents {
 		t.Errorf("a frame is %d B (budget %d) with %d events (most %d)", maxB, worstFrameBytes, maxEv, MaxFrameEvents)
 	}

@@ -250,7 +250,7 @@ func TestLevelUp(t *testing.T) {
 	}
 	put(t, s, 0, centre)
 	put(t, s, 1, px(centre, 30, 0))
-	if evs := hold(t, s, atk, 1); of(evs, EvHit)[0].N != 52+7*5 {
+	if evs := hold(t, s, atk, 1); of(evs, EvHit)[0].N != 48+7*5 {
 		t.Errorf("a level-8 swing: %+v", of(evs, EvHit))
 	}
 }
@@ -282,7 +282,7 @@ func TestSimultaneousHits(t *testing.T) {
 	s := fightT(t, 0, kit.CharSales, kit.CharSales)
 	put(t, s, 0, centre)
 	put(t, s, 1, px(centre, 30, 0))
-	s.Heroes[0].HP, s.Heroes[1].HP = 50, 50
+	s.Heroes[0].HP, s.Heroes[1].HP = 40, 40
 	evs := hold(t, s, [6]Keys{KeyAttack, KeyAttack}, 1)
 	if d := of(evs, EvDeath); len(d) != 2 || !s.Heroes[0].Dead || !s.Heroes[1].Dead || s.Kills != [2]int{1, 1} {
 		t.Errorf("deaths %+v, kills %v", d, s.Kills)

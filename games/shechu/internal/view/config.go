@@ -65,12 +65,14 @@ const (
 	clipIdle   = "idle"
 	clipWalk   = "walk"
 	clipAttack = "attack"
+	clipCast   = "cast" // M4: a 社畜's free hand raised by its head (models.ClipCast)
 	clipDie    = "die"
 )
 
 // What the effects of M2 look like on the time line (seconds unless said).
 const (
 	AttackClipSecs = 0.5 // a swing plays the attack clip this long (models' attackLength)
+	CastClipSecs   = 0.6 // a press plays the cast clip this long (models' cast clip, M4)
 	CorpseSecs     = 1.6 // a dead minion lies this long …
 	CorpseFade     = 0.5 // … fading out over the last part
 
@@ -108,6 +110,10 @@ const (
 	heroAway = rules.HeroAway
 	heroDead = rules.HeroDead
 )
+
+// firstDecoyID is the 董事長立牌's unit id for blue; red's is one more
+// (sim.DecoyID: 48 + team).
+const firstDecoyID = 48
 
 // heroID is the unit id of the 社畜 in a seat (sim: 1..6 = seat + 1).
 func heroID(seat int) uint16 { return uint16(seat + 1) }

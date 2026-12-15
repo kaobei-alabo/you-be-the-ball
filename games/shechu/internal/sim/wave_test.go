@@ -84,14 +84,13 @@ func TestWaveTiming(t *testing.T) {
 // slots, grown for the clock.
 func checkFirstWave(t *testing.T, name string, s *State) {
 	t.Helper()
-	w := world.Get()
 	if len(s.Minions) != 18 {
 		t.Fatalf("%s: %d minions in the first wave, want 18", name, len(s.Minions))
 	}
 	for i := range s.Minions {
 		m := &s.Minions[i]
 		slot := int(m.Spawn % 3)
-		want := w.WaveSlots[m.Team][m.Lane][slot]
+		want := WaveSlots()[m.Team][m.Lane][slot]
 		if m.BK != minionFormation[slot] || world.DistPx(m.Body.Pos(), want) > 1.5 || !near(m.Grow, s.MinionGrow()) ||
 			!near(m.MaxHP, minionStats[m.BK].HP*m.Grow) {
 			t.Errorf("%s: minion %d kind %d at %v (slot %v), grow %v HP %v", name, m.ID, m.BK, m.Body.Pos(), want, m.Grow, m.MaxHP)
@@ -130,12 +129,13 @@ func TestWaveCap(t *testing.T) {
 }
 
 // TestFirstContact: with nobody moving, the waves meet on 宵夜街: on 中路
-// at about 0:33 at 宵夜圓環, on 上路 and 下路 at about 0:36 at the arches
-// (map.md section 5), the 工讀生 throwing no later than the 派遣人員's
-// first swing. Within contactSlack: map.md counted from d = 100 with the
-// 工讀生 ahead, but the 派遣人員 lead at d = 128 (architecture 0, item 21),
-// and the 40 px look-ahead cuts a little off each bend (中路 has six), so
-// 中路 meets about 2 s early and the side lanes about on time.
+// at about 0:30 at 宵夜圓環, on 上路 and 下路 at about 0:33 at the arches
+// (map.md section 5, since the waves appear WaveShift = 193 px further
+// along: from d = 293), the 工讀生 throwing no later than the 派遣人員's
+// first swing. Within contactSlack: map.md counts from the 工讀生's slot,
+// but the 派遣人員 lead 28 px ahead of it (architecture 0, item 21), and
+// the 40 px look-ahead cuts a little off each bend (中路 has six), so
+// 中路 meets about 1.7 s early and the side lanes about 1.4 s early.
 func TestFirstContact(t *testing.T) {
 	s := idleT(t, 2, Config{Seed: 1})
 	var shot, melee [3]float64
@@ -158,7 +158,7 @@ func TestFirstContact(t *testing.T) {
 		}
 	}
 	t.Logf("first throw %v s, first swing %v s (上 中 下)", shot, melee)
-	for l, want := range [3]float64{36, 33, 36} {
+	for l, want := range [3]float64{33, 30, 33} {
 		if math.Abs(melee[l]-want) > contactSlack || shot[l] == 0 || shot[l] > melee[l] {
 			t.Errorf("lane %d: first throw at %.2f s and first swing at %.2f s, want about %.0f", l, shot[l], melee[l], want)
 		}

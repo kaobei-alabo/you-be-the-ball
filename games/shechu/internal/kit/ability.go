@@ -98,7 +98,8 @@ const (
 	OpExtraTarget
 	OpRefund
 	OpHalveCDIfNoHero
-	NOps // the number of Ops
+	OpMark // +Pct damage taken from every source, a debuff strip never removes (查帳)
+	NOps   // the number of Ops
 )
 
 // Scale is how an effect's size grows with the situation.
@@ -107,7 +108,7 @@ type Scale uint8
 const (
 	ScaleNone        Scale = iota
 	ScaleMissingHP         //
-	ScaleDistance          // 50→110 over 0..210
+	ScaleDistance          // Base at 0 px up to Max at the row's Range (觸及率: 50→110 over 0..210)
 	ScaleDealtToTeam       // 40% of 4 s, max 400
 	ScaleCombo             // Pct per earlier hit in a row on the same target, up to Max (行銷's 按讚)
 )
@@ -177,8 +178,9 @@ type Ability struct {
 }
 
 // Written is whether the row has been filled in beyond its name and
-// cooldown. The rows of the eight 社畜 that come with M4 are not, and the
-// sim refuses their keys at no cost until they are.
+// cooldown. Since M4 all 42 are; the sim still refuses the keys of a row
+// that is not, at no cost, so a row cut down to its name can never crash
+// a match.
 func (a *Ability) Written() bool {
 	return a.Move != nil || len(a.Hits)+len(a.Self)+len(a.After) > 0 || a.Zone != nil || a.Summon != nil || a.Recast != nil
 }
@@ -211,7 +213,12 @@ type Area struct {
 // slow's 0.4, a damage-taken modifier's −0.35) or, for OpAtkInterval, the
 // factor on the attack interval (0.8 for "25% faster"); Dur is how long a
 // status lasts; R a radius it looks in; Slot and Value an ability slot and
-// a time in seconds for the cooldown ops; Max a cap on a scaled part.
+// a time in seconds for the cooldown ops; Max a cap on a scaled part (or
+// for ScaleDistance the size at the row's full Range); Ramp the sizes of a
+// zone's ticks in turn. Delay holds the effect back that long after it
+// would land (通宵加班's 爆肝 comes when the 7 s buff ends); Once lets it
+// land on one unit at most once in that long from the same row (改需求's
+// +2.5 s at most once per 4 s on one target).
 type Effect struct {
 	Op             Op
 	Class          Class
@@ -224,6 +231,11 @@ type Effect struct {
 	Scale          Scale
 	Max            float64
 	Ramp           []float64
+	Delay, Once    Sec
+	// Burnout marks a slow as 爆肝 (通宵加班's follow-up): the same slow for
+	// every rule (class, cleanse, immunity, strip), but its own status
+	// kind, so the picture says 爆肝 instead of the screen guessing.
+	Burnout bool
 }
 
 // Zone is an area that stays (or follows its owner) and ticks: Tick runs

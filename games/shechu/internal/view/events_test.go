@@ -261,3 +261,50 @@ func TestHitAlertNamesTheBuilding(t *testing.T) {
 		}
 	}
 }
+
+// TestAWaveHitShowsOneNumber: an area of one 社畜 landing on a 社畜 and a
+// whole wave in one tick raises the 社畜's number and one for the
+// minions between them, not one a minion (the look review of M4: twenty
+// equal numbers merged into one unreadable string); the next tick's blow
+// on the wave raises its own.
+func TestAWaveHitShowsOneNumber(t *testing.T) {
+	m := testModel()
+	two := *picOf(1, hp(200, 300, 0), hp(400, 300, 0))
+	playOn(m, two, 1, 10)
+	evs := []rules.Event{{K: rules.EvHit, A: 1, B: 2, X: 400, Y: 300, N: 465}}
+	e := rules.Event{K: rules.EvHit, A: 1, B: 64, Y: 320, N: 465}
+	for i := range 12 {
+		e.X = int16(420 + 6*i)
+		evs = append(evs, e)
+		e.B++
+	}
+	step(m, picOf(10, hp(200, 300, 0), hp(400, 300, 0)), evs...)
+	f := playOn(m, two, 11, 14)
+	if len(f.Numbers) != 2 {
+		t.Fatalf("%d numbers for one blow on a 社畜 and a wave, want 2", len(f.Numbers))
+	}
+	step(m, picOf(14, hp(200, 300, 0), hp(400, 300, 0)), rules.Event{K: rules.EvHit, A: 1, B: 70, X: 440, Y: 320, N: 50})
+	if f := playOn(m, two, 15, 21); len(f.Numbers) != 3 {
+		t.Fatalf("%d numbers after a later blow on a minion, want 3", len(f.Numbers))
+	}
+}
+
+// TestTheChairmanShoutsOnce: setting 董事長立牌 says so once, at the
+// standee (its fall has a shout of its own).
+func TestTheChairmanShoutsOnce(t *testing.T) {
+	rec := RecipeOf(kit.CharSecretary, 2)
+	n := 0
+	for _, st := range []uint8{CastWind, CastGo, CastLand} {
+		for _, p := range rec.Stages[st] {
+			if p.Stamp != "" {
+				n++
+				if p.Stamp != "董事長駕到" {
+					t.Errorf("a second shout %q", p.Stamp)
+				}
+			}
+		}
+	}
+	if n != 1 {
+		t.Fatalf("%d shouts, want 1", n)
+	}
+}

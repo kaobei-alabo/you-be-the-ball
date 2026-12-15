@@ -38,7 +38,8 @@ func (s *fxState) hud(h *HUDModel, r float64, own rules.HeroPic, heroes []rules.
 		// rules.CDLocked for an ability 3 not yet open: CDSecs reads it.
 		h.Slots[k] = SlotModel{Name: ch.Ab[k].Name, CD: float32(max(rules.CDSecs(cd), 0)), Full: float32(ch.Ab[k].CD),
 			Locked: cd == rules.CDLocked || (k == 2 && own.Lvl < SlotLockLevel), Free: own.Flags&rules.HeroFreeCast != 0 && k < 2,
-			NoTarget: flash(s.noTgt[k], r, NoTargetSecs), Fresh: flash(s.ready[k], r, FreshSecs)}
+			NoTarget: flash(s.noTgt[k], r, NoTargetSecs), Fresh: flash(s.ready[k], r, FreshSecs),
+			Recast: own.Flags&rules.HeroRecast != 0 && RecipeOf(ch.ID, k).LastKind == rules.ZoneKindMarker}
 	}
 }
 
