@@ -84,7 +84,7 @@ const (
 	NumberStackSecs = 0.35 // numbers on one target this close in time …
 	NumberStackH    = 0.35 // … stack this many units apart
 	MaxShots        = 64
-	AlertSecs       = 3.0 // an alert line shows this long
+	AlertSecs       = 2.0 // an alert line shows this long (map.md section 10)
 	AlertFade       = 0.6
 	MaxAlerts       = 3
 	HitAlertGap     = 10.0 // your building under attack is announced at most this often

@@ -35,6 +35,11 @@ func sourceColour(s worldgen.Source, cl worldgen.Class) color.NRGBA {
 	return color.NRGBA{R: 0x10 * (uint8(s.Kind) + 1), G: uint8(s.Index), B: 0x80 | uint8(s.Index>>8), A: 0xff}
 }
 
+// SrcCreature is the source kind of a standing creature drawn as a solid
+// in mask mode (its body and its plinth: creatures.go), after worldgen's:
+// IsSolidColour names it with the creature's unit id as the index.
+const SrcCreature = worldgen.SrcSkirt + 1
+
 // unitColour is the ID colour of unit id.
 func unitColour(id uint16) color.NRGBA {
 	return color.NRGBA{R: 0xff, G: uint8(id), B: uint8(id >> 8), A: 0xff}

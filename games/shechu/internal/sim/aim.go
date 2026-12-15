@@ -14,7 +14,7 @@ type cand struct {
 	id    UnitID
 	d     float64 // px
 	hp    float64 // HP share
-	rank  uint8   // 0 社畜, 1 minion, 2 building
+	rank  uint8   // 0 社畜, 1 minion, 2 building, 3 creature
 	index uint32
 }
 
@@ -66,14 +66,23 @@ func share(hp, maxHP float64) float64 {
 // attackTarget is the target of a normal attack by team t from from with
 // this reach: the nearest enemy 社畜 (the decoy counting as one), minion or
 // building in reach, never a fallen building nor one that cannot be
-// damaged yet (map.md section 4). Neutral creatures, ranked after all of
-// them, come with M5. 0 if none.
+// damaged yet (map.md section 4); only when there is none of them, the
+// nearest neutral creature in reach, one of an idle camp only if from is
+// in that camp's area (map.md section 6: holding Space in a lane never
+// wakes a camp). 0 if none.
 func (s *State) attackTarget(t world.Team, from world.Pt, reach float64) UnitID {
-	return s.nearestFoe(t, from, reach, 0)
+	if id := s.nearestFoe(t, from, reach, 0); id != 0 {
+		return id
+	}
+	var p pick
+	s.offerCreatures(&p, from, from, reach, false)
+	return p.id()
 }
 
-// nearestFoe is attackTarget leaving out unit skip (對帳中勿擾's second
-// target is the nearest other enemy round the first).
+// nearestFoe is the nearest enemy 社畜, decoy, minion or valid building
+// within reach of from, leaving out unit skip (對帳中勿擾's second target is
+// the nearest other enemy round the first: an awake camp's creature too,
+// when nothing else is near).
 func (s *State) nearestFoe(t world.Team, from world.Pt, reach float64, skip UnitID) UnitID {
 	p := pick{skip: skip}
 	s.offerHeroes(&p, enemy(t), from, reach)
@@ -88,7 +97,29 @@ func (s *State) nearestFoe(t world.Team, from world.Pt, reach float64, skip Unit
 			p.offer(cand{id: BldgID(i), d: d, hp: share(b.HP, b.MaxHP), rank: 2, index: uint32(i % world.NBuildings)})
 		}
 	}
+	if !p.ok && skip != 0 {
+		s.offerCreatures(&p, from, world.Pt{}, reach, true)
+	}
 	return p.id()
+}
+
+// offerCreatures offers every creature in play within r of from, ranked
+// after every other kind. One of an idle camp is offered only when the
+// searcher stands at a point (me) inside that camp's area, or never when
+// awakeOnly is set (map.md section 6, "Opening on an idle camp").
+func (s *State) offerCreatures(p *pick, from, me world.Pt, r float64, awakeOnly bool) {
+	for i := range s.Creatures {
+		cr := &s.Creatures[i]
+		if !cr.Body.Live() || cr.HP <= 0 || cr.Fade > 0 {
+			continue
+		}
+		if !s.Camps[cr.Camp].Awake && (awakeOnly || !campArea(cr.Camp, me)) {
+			continue
+		}
+		if d := creatureDist(cr, from); d <= r {
+			p.offer(cand{id: cr.ID, d: d, hp: share(cr.HP, cr.MaxHP), rank: 3, index: cr.Spawn})
+		}
+	}
 }
 
 // offerHeroes offers every 社畜 of team t in play within r of from, and

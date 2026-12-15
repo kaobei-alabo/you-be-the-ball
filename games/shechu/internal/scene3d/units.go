@@ -22,6 +22,9 @@ type template struct {
 	idle   *tetra3d.Animation
 	height float32 // units, the tallest of any pose (models.Model), for bodyRect
 	radius float32 // units, the widest horizontal reach of any pose
+	// fit stretches a standing creature across its box (creatures.go):
+	// its root's scale along X and Z; {1, 1} for every other model.
+	fit [2]float32
 }
 
 // loadTemplate loads a .glb from models as its own Library: Tetra3D
@@ -51,7 +54,7 @@ func loadTemplate(s models.Spec, m models.Model) (*template, error) {
 	if proto == nil {
 		return nil, fmt.Errorf("scene3d: %s has no model node", s.Name())
 	}
-	t := &template{name: s.Name(), proto: proto, clips: map[string]*tetra3d.Animation{}, height: m.Height, radius: m.Radius}
+	t := &template{name: s.Name(), proto: proto, clips: map[string]*tetra3d.Animation{}, height: m.Height, radius: m.Radius, fit: [2]float32{1, 1}}
 	for _, a := range lib.Animations {
 		// The playhead is set from the view's clip time every frame, so
 		// the loader's loop mode never advances anything; looping clips
@@ -108,6 +111,8 @@ const (
 
 func ringOf(u *view.Unit) ringStyle {
 	switch {
+	case u.Kind >= world.KindCopier:
+		return creatureRing(u)
 	case u.Mine:
 		return ringOwn
 	case u.Ally:
@@ -126,6 +131,7 @@ type inst struct {
 	bodies []*tetra3d.Model // the skinned model(s), for the mask colour
 	blob   *tetra3d.Model
 	ring   *tetra3d.Model
+	plinth *tetra3d.Model // a standing creature's box (creatures.go), else nil
 	style  ringStyle
 	marks  *markers
 	clip   *tetra3d.Animation
@@ -149,11 +155,16 @@ func newInst(id uint16, s models.Spec, t *template, mk *markers, mb *markBatch) 
 	}
 	f := world.FootOf(s.Kind)
 	in.blob = tetra3d.NewModel("blob", mk.blob(f))
-	in.ring = tetra3d.NewModel("ring", mk.ring(f, s.Team, ringAlly))
+	in.ring = tetra3d.NewModel("ring", mk.ringFor(s.Kind, s.Team, t.fit, ringAlly))
 	if s.Kind == world.KindHero {
 		in.ring.SetLocalScale(HeroRing, 1, HeroRing) // a 社畜 stands out among the minions of its own size
 	}
 	n.AddChildren(in.blob, in.ring)
+	if world.FixedKind(s.Kind) {
+		n.SetLocalScale(t.fit[0], riseOf(s.Kind), t.fit[1])
+		in.plinth = tetra3d.NewModel("plinth", mk.plinth(s.Kind, t.fit))
+		n.AddChildren(in.plinth)
+	}
 	mb.add(in)
 	if in.clip = t.idle; in.clip != nil {
 		in.ap.Play(in.clip)
@@ -162,7 +173,8 @@ func newInst(id uint16, s models.Spec, t *template, mk *markers, mb *markBatch) 
 }
 
 // place puts the instance where the frame's unit is and poses it.
-func (in *inst) place(u *view.Unit, mask bool) {
+func (in *inst) place(u *view.Unit, pm placeMode) {
+	mask := pm.mask
 	x, z := unitXZ(u.X, u.Y)
 	in.node.SetLocalPosition(float32(x), 0, float32(z))
 	in.node.SetLocalRotation(tetra3d.NewMatrix4Rotate(0, 1, 0, yawOf(u.Yaw)))
@@ -175,20 +187,38 @@ func (in *inst) place(u *view.Unit, mask bool) {
 	}
 	if st := ringOf(u); st != in.style {
 		in.style = st
-		in.ring.SetMesh(in.marks.ring(world.FootOf(in.spec.Kind), in.spec.Team, st))
+		in.ring.SetMesh(in.marks.ringFor(in.spec.Kind, in.spec.Team, in.tmpl.fit, st))
 	}
 	tint, ch := tetra3d.NewColor4(1, 1, 1, min(max(u.Alpha, 0), 1)), 0
-	if mask { // one flat colour: no vertex colours, no light
+	solid := in.plinth != nil && mask && !pm.asUnits // a standing creature as the solid it is
+	switch {
+	case solid:
+		tint, ch = colour4(creatureSolidColour(u.ID)), -1
+	case mask: // one flat colour: no vertex colours, no light
 		tint, ch = colour4(unitColour(u.ID)), -1
 	}
 	for _, b := range in.bodies {
 		b.Color = tint
 		b.Mesh().VertexActiveColorChannel = ch
 	}
+	if in.plinth != nil {
+		in.plinth.Color = tetra3d.NewColor4(1, 1, 1, 1)
+		if mask {
+			in.plinth.Color = tint
+		}
+		in.plinth.Mesh().VertexActiveColorChannel = ch
+		in.plinth.SetVisible(!u.Down, false) // a fallen one's box is gone
+	}
 	in.blob.SetVisible(!mask, false)
 	in.ring.SetVisible(!mask && !u.Down, false)
-	in.node.SetVisible(true, false)
+	in.node.SetVisible(!(solid && pm.noSolids), false)
 }
+
+// placeMode is how a pass draws its units: in mask colours or not, with
+// or without the solids (the picture test's units-alone pass), and the
+// standing creatures as units rather than solids (the picture test's
+// check of the creatures themselves).
+type placeMode struct{ mask, noSolids, asUnits bool }
 
 // yawOf turns the view's yaw (0 = east, counter-clockwise as seen from
 // above with y south) into a rotation about Tetra3D's Y of a model that
@@ -223,7 +253,8 @@ func specOf(u *view.Unit) models.Spec {
 // bodies and, past 21,845 triangles, wraps its indices. They are drawn in
 // layers of bodies that do not overlap on the screen instead (bodies.go).
 type markBatch struct {
-	blobs, rings *tetra3d.Model
+	blobs, rings, plinths *tetra3d.Model
+	nPlinths              int // the plinth batch is hidden while empty: even an empty batch is a draw
 }
 
 func newMarkBatch(root tetra3d.INode, mk *markers) *markBatch {
@@ -234,28 +265,43 @@ func newMarkBatch(root tetra3d.INode, mk *markers) *markBatch {
 		return o
 	}
 	return &markBatch{blobs: owner("blobs", mk.blob(world.FootOf(world.KindHero))),
-		rings: owner("rings", mk.ring(world.FootOf(world.KindHero), world.TeamNeutral, ringAlly))}
+		rings:   owner("rings", mk.ring(world.FootOf(world.KindHero), world.TeamNeutral, ringAlly)),
+		plinths: hidden(owner("plinths", mk.plinth(world.KindCopier, [2]float32{1, 1})))}
 }
+
+func hidden(m *tetra3d.Model) *tetra3d.Model { m.SetVisible(false, false); return m }
 
 // add puts a unit's markers into the batches (a few triangles each: far
 // below Tetra3D's cap for one draw).
 func (mb *markBatch) add(in *inst) {
 	_ = mb.blobs.DynamicBatchAdd(mb.blobs.Mesh().MeshParts[0], in.blob)
 	_ = mb.rings.DynamicBatchAdd(mb.rings.Mesh().MeshParts[0], in.ring)
+	if in.plinth != nil { // the plinths never overlap on the screen: one per camp, far apart
+		_ = mb.plinths.DynamicBatchAdd(mb.plinths.Mesh().MeshParts[0], in.plinth)
+		mb.nPlinths++
+		mb.plinths.SetVisible(true, false)
+	}
 }
 
 // remove takes a unit's markers out of the batches.
 func (mb *markBatch) remove(in *inst) {
 	mb.blobs.DynamicBatchRemove(in.blob)
 	mb.rings.DynamicBatchRemove(in.ring)
+	if in.plinth != nil {
+		mb.plinths.DynamicBatchRemove(in.plinth)
+		mb.nPlinths--
+		mb.plinths.SetVisible(mb.nPlinths > 0, false)
+	}
 }
 
 // markers makes and shares the blob and ring meshes, one per foot (and
 // team, for rings).
 type markers struct {
-	mat   *tetra3d.Material
-	blobs map[world.Foot]*tetra3d.Mesh
-	rings map[[3]int]*tetra3d.Mesh
+	mat     *tetra3d.Material
+	solid   *tetra3d.Material // the plinths': opaque, shadeless, vertex colours
+	blobs   map[world.Foot]*tetra3d.Mesh
+	rings   map[[3]int]*tetra3d.Mesh
+	plinths map[[3]int]*tetra3d.Mesh
 }
 
 func newMarkers() *markers {
@@ -263,7 +309,11 @@ func newMarkers() *markers {
 	m.Shadeless, m.Fogless, m.UseTexture, m.BackfaceCulling = true, true, false, false
 	m.TransparencyMode = tetra3d.TransparencyModeTransparent
 	m.TriangleSortMode = tetra3d.TriangleSortModeNone
-	return &markers{mat: m, blobs: map[world.Foot]*tetra3d.Mesh{}, rings: map[[3]int]*tetra3d.Mesh{}}
+	s := tetra3d.NewMaterial("plinth")
+	s.Shadeless, s.UseTexture, s.BackfaceCulling = true, false, true
+	s.TransparencyMode = tetra3d.TransparencyModeOpaque
+	return &markers{mat: m, solid: s, blobs: map[world.Foot]*tetra3d.Mesh{}, rings: map[[3]int]*tetra3d.Mesh{},
+		plinths: map[[3]int]*tetra3d.Mesh{}}
 }
 
 // footScale is how much larger than a 24 px foot f's short side is.
@@ -302,9 +352,22 @@ func (mk *markers) blob(f world.Foot) *tetra3d.Mesh {
 	return mesh
 }
 
+// ringFor is the ring of a unit of kind k: a standing creature's
+// rectangle round its box (stretched by fit), else a round one.
+func (mk *markers) ringFor(k world.BodyKind, t world.Team, fit [2]float32, st ringStyle) *tetra3d.Mesh {
+	if world.FixedKind(k) {
+		if st < ringIdle {
+			st = ringIdle
+		}
+		return mk.frame(k, fit, st)
+	}
+	return mk.ring(world.FootOf(k), t, st)
+}
+
 // ring is a flat annulus, RingSegs×2 triangles: in the team colour, gold
 // for your own, and with RingGaps segments left out for an enemy, so friend
-// and foe differ by shape as well as colour.
+// and foe differ by shape as well as colour. A creature's is grey or
+// green with every other segment left out.
 func (mk *markers) ring(f world.Foot, t world.Team, st ringStyle) *tetra3d.Mesh {
 	key := [3]int{int(f.HW)<<16 | int(f.HH), int(t), int(st)}
 	if m := mk.rings[key]; m != nil {
@@ -312,8 +375,11 @@ func (mk *markers) ring(f world.Foot, t world.Team, st ringStyle) *tetra3d.Mesh 
 	}
 	s := footScale(f)
 	c := TeamRing[min(int(t), 2)]
-	if st == ringOwn {
+	switch {
+	case st == ringOwn:
 		c = OwnRing
+	case st >= ringIdle:
+		c = ringColour(st)
 	}
 	col := colour4(color.NRGBA{c.R, c.G, c.B, RingAlpha})
 	mesh := tetra3d.NewMesh("ring")
@@ -330,7 +396,7 @@ func (mk *markers) ring(f world.Foot, t world.Team, st ringStyle) *tetra3d.Mesh 
 	}
 	var idx []int
 	for i := 0; i < RingSegs; i++ {
-		if st == ringEnemy && i%(RingSegs/RingGaps) == 0 {
+		if (st == ringEnemy && i%(RingSegs/RingGaps) == 0) || (st >= ringIdle && i%2 == 0) {
 			continue // a gap
 		}
 		j := (i + 1) % RingSegs

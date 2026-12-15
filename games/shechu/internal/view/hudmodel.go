@@ -43,6 +43,11 @@ type HUDModel struct {
 	Shields [maxHeroID]int32 // every 社畜's shield, by unit id − 1, for the head bars
 	Status  uint32           // your statuses (HeroPic.Status bits)
 	Card    bool             // X held: the kit card of your 社畜
+
+	// Since M5 (orient.go, fxorient.go): the edge arrows, and whether the
+	// big map shows (X held, beside the kit card).
+	Arrows []Arrow
+	Map    bool
 }
 
 // SlotModel is one ability slot of the bottom bar.

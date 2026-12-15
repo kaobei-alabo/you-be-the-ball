@@ -11,11 +11,12 @@ import (
 type ShotKind uint8
 
 const (
-	ShotHero    ShotKind = iota // a 社畜's normal attack; the shooter's char says which
-	ShotBldg                    // a building's shot (drawn as an arc over the roofs)
-	ShotMinion                  // a 工讀生's throw
-	ShotAbility                 // an ability's flying thing (稽核's 「查」 stamp); the shooter's char and Event.N say which
-	ShotPan                     // a frying pan 甩鍋 throws back; it lands next tick
+	ShotHero     ShotKind = iota // a 社畜's normal attack; the shooter's char says which
+	ShotBldg                     // a building's shot (drawn as an arc over the roofs)
+	ShotMinion                   // a 工讀生's throw
+	ShotAbility                  // an ability's flying thing (稽核's 「查」 stamp); the shooter's char and Event.N say which
+	ShotPan                      // a frying pan 甩鍋 throws back; it lands next tick
+	ShotCreature                 // a creature's shot: the copier's paper sheet, a sticky note (M5)
 )
 
 // Missile is a shot in flight. It homes in on its target's point and

@@ -81,20 +81,45 @@ func (b *bench) update(d time.Duration) {
 // camera sees about 384 px either side and 224 north, 203 south.
 const gatherR = 320
 
-// gathered is whether the teamfight scene is on: every 社畜 and nearly the
-// whole minion cap near the centre.
-func gathered(p *rules.Picture) bool {
-	return p != nil && p.Phase == rules.PhaseFight && inView(p, true) >= len(p.Heroes) && inView(p, false) >= 48
+// gathered is whether the scene is on: every 社畜 and nearly the whole
+// minion cap near the centre (teamfight), or every 社畜 and at least two
+// of the camp's creatures near the camp (campfight, M5).
+func gathered(p *rules.Picture, scene string) bool {
+	if p == nil || p.Phase != rules.PhaseFight || inView(p, scene, true) < len(p.Heroes) {
+		return false
+	}
+	if scene == "campfight" {
+		return inView(p, scene, false) >= 2
+	}
+	return inView(p, scene, false) >= 48
 }
 
-// inView counts the 社畜 (heroes) or minions within gatherR of the centre.
-func inView(p *rules.Picture, heroes bool) int {
-	cx, cy := float64(world.WorldW)/2, float64(world.WorldH)/2
+// sceneCentre is where a scene's fight is: the camp of -scene campfight,
+// else the map's centre.
+func sceneCentre(scene string) (float64, float64) {
+	if scene == "campfight" {
+		return world.Get().Camps[campfightCamp].Home.PxF()
+	}
+	return float64(world.WorldW) / 2, float64(world.WorldH) / 2
+}
+
+// inView counts the 社畜 (heroes) or the minions within gatherR of the
+// scene's centre; for campfight the creatures instead of the minions.
+func inView(p *rules.Picture, scene string, heroes bool) int {
+	cx, cy := sceneCentre(scene)
 	near := func(x, y int16) bool { return math.Hypot(float64(x)-cx, float64(y)-cy) <= gatherR }
 	n := 0
 	if heroes {
 		for _, h := range p.Heroes {
 			if h.Char >= 0 && h.Flags&(rules.HeroAway|rules.HeroDead) == 0 && near(h.X, h.Y) {
+				n++
+			}
+		}
+		return n
+	}
+	if scene == "campfight" {
+		for i := range p.NCreatures() {
+			if r := p.Creature(i); near(r.X, r.Y) {
 				n++
 			}
 		}
@@ -113,13 +138,13 @@ func inView(p *rules.Picture, heroes bool) int {
 // (gathered), so the warm-up and the measured part both see the fight.
 func (b *bench) step(v *screen.View) bool {
 	if b.perf == nil {
-		if b.o.scene != "" && !gathered(v.Picture()) {
+		if b.o.scene != "" && !gathered(v.Picture(), b.o.scene) {
 			return false
 		}
 		b.perf, b.t0, b.v = v.Measure(), time.Now(), v
 	}
 	if p := v.Picture(); b.measuring {
-		h, m := inView(p, true), inView(p, false)
+		h, m := inView(p, b.o.scene, true), inView(p, b.o.scene, false)
 		b.heroes, b.minions = max(b.heroes, h), max(b.minions, m)
 		b.sumH, b.sumM, b.nIn = b.sumH+h, b.sumM+m, b.nIn+1
 	}
@@ -222,8 +247,12 @@ func (b *bench) report() int {
 	fmt.Printf("devplay -bench %dx%d, %d seats (%s / %s), %d 3D passes over %.0f s after %.0f s warm-up\n",
 		r.Size[0], r.Size[1], r.Seats, r.Self, r.Drive, r.Render.N, r.Seconds-r.Warmup, r.Warmup)
 	if r.Scene != "" {
-		fmt.Printf("  scene %s: up to %d 社畜 and %d minions within %d px of the centre while measuring (mean %.1f and %.1f)\n",
-			r.Scene, r.HeroesInView, r.MinionsInView, gatherR, r.HeroesMean, r.MinionsMean)
+		what := "minions"
+		if r.Scene == "campfight" {
+			what = "creatures" // MinionsInView counts the camp's creatures there
+		}
+		fmt.Printf("  scene %s: up to %d 社畜 and %d %s within %d px of the centre while measuring (mean %.1f and %.1f)\n",
+			r.Scene, r.HeroesInView, r.MinionsInView, what, gatherR, r.HeroesMean, r.MinionsMean)
 	}
 	fmt.Printf("  render  median %.3f ms  p95 %.3f  p99 %.3f  max %.3f   (budget p99 %v)\n", r.Render.Median, r.Render.P95, r.Render.P99, r.Render.Max, budgetRenderP99)
 	fmt.Printf("  draw    median %.3f ms  p99 %.3f  (3D pass + HUD, CPU)\n", r.Draw.Median, r.Draw.P99)

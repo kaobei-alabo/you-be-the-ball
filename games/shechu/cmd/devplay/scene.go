@@ -127,6 +127,30 @@ func sceneDefaults(o *opts) {
 		if o.self == "keys" {
 			o.self = "showcase"
 		}
+	case "camps":
+		o.skipPick = true
+		o.drive = "stand"
+		if o.self == "keys" {
+			o.self = "campshow"
+		}
+		if o.pick == "" {
+			o.pick = charList(campCast)
+		}
+		if o.start == 0 {
+			o.start = time.Minute // the camps appear at 1:00
+		}
+	case "campfight":
+		o.skipPick, o.seats = true, 6
+		o.drive = "camp-caster"
+		if o.self == "keys" {
+			o.self = "camp-caster"
+		}
+		if o.pick == "" {
+			o.pick = charList(worstCast)
+		}
+		if o.start == 0 {
+			o.start = time.Minute
+		}
 	case "siege", "hq":
 		o.skipPick = true
 		o.drive = "push"

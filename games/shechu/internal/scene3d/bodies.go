@@ -198,7 +198,7 @@ func shader(m *tetra3d.Material) *ebiten.Shader {
 // A corner at or behind the near plane makes it the whole picture.
 func bodyRect(cam *tetra3d.Camera, e eye, in *inst) image.Rectangle {
 	p := in.node.WorldPosition()
-	rad := float64(in.tmpl.radius)*(1+bodyBoundGrow) + bodyBoundPad
+	rad := float64(in.tmpl.radius*max(in.tmpl.fit[0], in.tmpl.fit[1]))*(1+bodyBoundGrow) + bodyBoundPad
 	top := float64(in.tmpl.height)*(1+bodyBoundGrow) + bodyBoundPad
 	w, h := cam.Size()
 	minX, minY, maxX, maxY := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)

@@ -236,6 +236,7 @@ func (w *World) checkSpawns() []error {
 				e.add("camp %d home %v px is not free for kind %d", c, ptPx(w.Camps[c].Home), k)
 			}
 		}
+		e.errs = append(e.errs, w.checkCampSpots(c)...)
 	}
 	for i := range w.Areas {
 		a := &w.Areas[i]
@@ -286,4 +287,30 @@ func (w *World) cellNearLot(polys []fpoly, cb Box) bool {
 		}
 	}
 	return false
+}
+
+// checkCampSpots: camp c has a spot per member, the first at home; each
+// is free for its member's foot; and no two members' feet overlap where
+// one of them is solid (a copier, whiteboard or clock), so a camp never
+// appears with a creature inside another's box.
+func (w *World) checkCampSpots(c int) []error {
+	var e errList
+	cp := &w.Camps[c]
+	if len(cp.Spots) != len(cp.Members) || len(cp.Spots) == 0 {
+		e.add("camp %d has %d spots for %d members", c, len(cp.Spots), len(cp.Members))
+		return e.errs
+	}
+	for i, k := range cp.Members {
+		b := FootOf(k).Box(cp.Spots[i])
+		if !w.Masks[LayerWalk].FreeBox(b) {
+			e.add("camp %d spot %d at %v px is not free for kind %d", c, i, ptPx(cp.Spots[i]), k)
+		}
+		for j := range i {
+			o := FootOf(cp.Members[j]).Box(cp.Spots[j])
+			if (FixedKind(k) || FixedKind(cp.Members[j])) && b.X0 < o.X1 && o.X0 < b.X1 && b.Y0 < o.Y1 && o.Y0 < b.Y1 {
+				e.add("camp %d: members %d and %d overlap a solid foot", c, j, i)
+			}
+		}
+	}
+	return e.errs
 }

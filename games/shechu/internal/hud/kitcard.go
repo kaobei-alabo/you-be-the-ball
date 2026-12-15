@@ -3,8 +3,10 @@ package hud
 import (
 	"fmt"
 	"image"
+	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/text/v2"
 
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
 	"github.com/kaobei-alabo/you-be-the-ball/shell/ui"
@@ -23,12 +25,15 @@ const (
 )
 
 // kitCard draws the card of 社畜 c over the world view.
-func (h *HUD) kitCard(l *ebiten.Image, c kit.CharID) {
+func (h *HUD) kitCard(l *ebiten.Image, c kit.CharID) { h.kitCardIn(l, c, kitCardR) }
+
+// kitCardIn draws the card of 社畜 c in r: the full card, or beside the big
+// map a narrower one whose lines run over two rows.
+func (h *HUD) kitCardIn(l *ebiten.Image, c kit.CharID, r image.Rectangle) {
 	if c >= kit.NChars {
 		return
 	}
 	ch := kit.Get(c)
-	r := kitCardR
 	ui.Panel(l, r)
 	x0, y := float64(r.Min.X), float64(r.Min.Y+8)
 	tw := ui.Width(ui.Title(), ch.Name)
@@ -40,7 +45,7 @@ func (h *HUD) kitCard(l *ebiten.Image, c kit.CharID) {
 	h.text(l, StrRoles[ch.Role]+"．"+reach, x0+24+tw, y+6, 120, ui.Style{Color: ui.ColDim})
 	h.text(l, StrCardHint, float64(r.Max.X-12), y+6, 160, ui.Style{Color: ui.ColDim, Align: ui.AlignRight})
 	y = float64(r.Min.Y + kitTitleH + 8)
-	h.kitRow(l, y, ch.Atk.Name, StrCardAttack+"　"+ui.KeyConfirm, kitLines[c][0], func(cx, cy float64) {
+	h.kitRow(l, r, y, ch.Atk.Name, StrCardAttack+"　"+ui.KeyConfirm, kitLines[c][0], func(cx, cy float64) {
 		switch {
 		case ch.Melee:
 			fist(l, cx, cy)
@@ -52,14 +57,14 @@ func (h *HUD) kitCard(l *ebiten.Image, c kit.CharID) {
 		ab := &ch.Ab[k]
 		keys := fmt.Sprintf(StrCardKeyFmt, slotKeys[k][0], slotKeys[k][1]) + "　" + fmt.Sprintf(StrCardCDFmt, int(ab.CD))
 		y += kitRowH
-		h.kitRow(l, y, ab.Name, keys, kitLines[c][k+1], func(cx, cy float64) { h.abilityIcon(l, c, k, cx, cy, 1) })
+		h.kitRow(l, r, y, ab.Name, keys, kitLines[c][k+1], func(cx, cy float64) { h.abilityIcon(l, c, k, cx, cy, 1) })
 	}
 }
 
-// kitRow is one move of the card with its top at y: the icon, the name in
-// gold, its key and cooldown to the right, and its line under them.
-func (h *HUD) kitRow(l *ebiten.Image, y float64, name, keys, line string, icon func(cx, cy float64)) {
-	r := kitCardR
+// kitRow is one move of card r with its top at y: the icon, the name in
+// gold, its key and cooldown to the right, and its line under them (over
+// two rows when it is too long for one).
+func (h *HUD) kitRow(l *ebiten.Image, r image.Rectangle, y float64, name, keys, line string, icon func(cx, cy float64)) {
 	x0 := float64(r.Min.X)
 	box := image.Rect(r.Min.X+kitIconX-17, int(y)+4, r.Min.X+kitIconX+17, int(y)+38)
 	ui.Fill(l, box, ui.ColBevelHi)
@@ -69,5 +74,30 @@ func (h *HUD) kitRow(l *ebiten.Image, y float64, name, keys, line string, icon f
 	kw := ui.Width(ui.Font(), keys)
 	h.text(l, name, x0+kitTextX, y+4, room-kw-12, ui.Style{Color: colGold})
 	h.text(l, keys, float64(r.Max.X-12), y+4, kw, ui.Style{Color: ui.ColDim, Align: ui.AlignRight})
-	h.text(l, line, x0+kitTextX, y+22, room, ui.Style{Color: ui.ColText})
+	one, two := wrap2(ui.Font(), line, room)
+	h.text(l, one, x0+kitTextX, y+22, room, ui.Style{Color: ui.ColText})
+	if two != "" {
+		h.text(l, two, x0+kitTextX, y+22+ui.LineHeight(ui.Font()), room, ui.Style{Color: ui.ColText})
+	}
+}
+
+// wrap2 splits s into a first row at most w px wide in face, cut after a
+// comma or full stop when one falls in its last third, and the rest (cut
+// with 「…」 if it is still too long).
+func wrap2(face text.Face, s string, w float64) (string, string) {
+	if ui.Width(face, s) <= w {
+		return s, ""
+	}
+	r := []rune(s)
+	n := len(r) - 1
+	for n > 0 && ui.Width(face, string(r[:n])) > w {
+		n--
+	}
+	for k := n; k > n*2/3; k-- {
+		if strings.ContainsRune("，、；：。）", r[k-1]) {
+			n = k
+			break
+		}
+	}
+	return string(r[:n]), fit(face, string(r[n:]), w)
 }

@@ -22,9 +22,11 @@ type HUD struct {
 	mini      *ebiten.Image
 	walls     []edge // closed-cell edges, made on the first DrawWalls
 	faces     map[int]*faceSet
-	bigFace   text.Face // the 3-2-1's digits, made on first use
-	order     []drawn   // DrawWorld's scratch: units far to near
-	nameBoxes []nameBox // … and the 社畜's name boxes drawn this frame
+	bigFace   text.Face         // the 3-2-1's digits, made on first use
+	order     []drawn           // DrawWorld's scratch: units far to near
+	nameBoxes []nameBox         // … and the 社畜's name boxes drawn this frame
+	campBars  []nameBox         // … and the creatures' bars, which keep off the names and each other
+	bigBoxes  []image.Rectangle // the big map's labels this frame, which keep off each other
 	icons     []view.Icon
 	world     *world.World
 

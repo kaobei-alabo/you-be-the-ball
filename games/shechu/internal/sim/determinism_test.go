@@ -63,6 +63,10 @@ func TestHashSeesTheState(t *testing.T) {
 		"pick":     func(c *State) { c.Pick[1].Cursor = 4 },
 		"locked":   func(c *State) { c.Pick[0].Locked = !c.Pick[0].Locked },
 		"missile":  func(c *State) { c.Missiles = append(c.Missiles, Missile{From: 1, To: 2, Speed: 300}) },
+		"camp":     func(c *State) { c.Camps[3].Next++ },
+		"awake":    func(c *State) { c.Camps[5].Awake = true },
+		"creature": func(c *State) { c.Creatures[7].Jam++ },
+		"hitters":  func(c *State) { c.Camps[0].Hitters[2] = 9 },
 	} {
 		c := s.Clone()
 		change(c)

@@ -29,6 +29,7 @@ const (
 	EvCancel // a wind-up cancelled by a stun or silence, or an ability whose target was gone at release
 	EvRecast // the 限時動態 return: A the caster, X/Y the marker it warps to, N the ability
 	EvLand   // an area that lands later (法院傳票, Logo 再大一點) lands: A the caster, X/Y where, N the ability
+	EvCamp   // a neutral camp appeared, woke, reset, slept or was cleared: N the camp, T what (CampUp …), A the 社畜 if any (M5)
 )
 
 // Event is one passing thing to show or play: one concrete struct, so it
@@ -73,4 +74,10 @@ const (
 //   - EvChain: one jump of 爆紅: A the unit it leaves, B the one it
 //     reaches, X/Y where B stands, N the jump (1..4), all in one tick;
 //   - EvRecast: the 限時動態 return pressed: A, X/Y the marker, N as EvCast;
-//   - EvLand: a delayed or growing area landing: A, X/Y, N as EvCast.
+//   - EvLand: a delayed or growing area landing: A, X/Y, N as EvCast;
+//   - EvRing: a punch clock: A the clock, X/Y where; T 0 the telegraph
+//     (N its ticks to the ring), T 1 the ring itself (its hits follow as
+//     EvHit with T HitCreature);
+//   - EvCamp: N the camp (world.Camps order), T CampUp, CampWake (A the
+//     社畜 that woke it), CampReset, CampSleep (the clock) or CampCleared
+//     (A the 社畜 that felled its last creature).

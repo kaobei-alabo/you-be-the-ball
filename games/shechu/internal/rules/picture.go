@@ -157,8 +157,9 @@ const (
 // PictureV is Picture.V, the layout of the picture; it changes with
 // Info.Version. 4: cooldowns, shields, zones, flags and wind-ups (M3);
 // 5: decoys, 限時動態 markers and areas waiting to land among the zones,
-// and the free-cast and recast flags (M4).
-const PictureV = 5
+// and the free-cast and recast flags (M4); 6: the creature records, their
+// AnimJam and AnimRing, and EvCamp, HitCreature and ShotCreature (M5).
+const PictureV = 6
 
 // The end reasons of Picture.End (End>>2; End&3 is the losing team, or
 // world.TeamNeutral on a draw), sim's EndReason values.
@@ -237,6 +238,7 @@ func pictureOf(s *sim.State) Picture {
 			p.Minions = AppendUnit(p.Minions, minionRec(&s.Minions[i]))
 		}
 	}
+	p.Creatures = creaturePics(s)
 	p.Bldg = make([]byte, 0, len(s.Bldg)*bldRecBytes)
 	for i := range s.Bldg {
 		p.Bldg = AppendBldg(p.Bldg, bldgRec(s, i))
@@ -353,18 +355,8 @@ func StatusOf(c *sim.Core) uint32 {
 // minionRec is one minion as its packed record shows it.
 func minionRec(m *sim.Minion) UnitRec {
 	x, y := pixel(m.Body.Pos())
-	r := UnitRec{ID: uint16(m.ID), X: x, Y: y, HPFrac: hpFrac(m.HP, m.MaxHP), Team: m.Team, Kind: m.BK,
-		Warp: m.Body.WarpN() & 3, Act: uint8(m.Act)}
-	st := StatusOf(&m.Core)
-	for _, b := range [...]struct {
-		hero uint32
-		unit uint8
-	}{{StatusStun, UnitStunned}, {StatusRoot, UnitRooted}, {StatusSlow, UnitSlowed}, {StatusTaunt | statusAggro, UnitTaunted}} {
-		if st&b.hero != 0 {
-			r.Status |= b.unit
-		}
-	}
-	return r
+	return UnitRec{ID: uint16(m.ID), X: x, Y: y, HPFrac: hpFrac(m.HP, m.MaxHP), Team: m.Team, Kind: m.BK,
+		Warp: m.Body.WarpN() & 3, Act: uint8(m.Act), Status: unitStatus(&m.Core)}
 }
 
 // statusAggro is a minion's 很高興為您服務 aggro, pictured as taunted.

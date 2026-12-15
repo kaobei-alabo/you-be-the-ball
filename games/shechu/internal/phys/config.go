@@ -6,8 +6,9 @@ import "github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
 // 1/16 px (world.Sub).
 const (
 	// MaxDynamic is how many dynamic solid boxes there can be: the two
-	// copiers and the two clocks while they live.
-	MaxDynamic = 4
+	// copiers, the two clocks and the two whiteboards while they live
+	// (M5: the whiteboard stands still and is solid, question 22).
+	MaxDynamic = 6
 
 	// slideRetry: when a slide moves less than this share of the asked
 	// move, the ±45° turns are tried too.

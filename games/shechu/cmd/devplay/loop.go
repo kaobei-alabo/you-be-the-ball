@@ -101,8 +101,11 @@ func (a *app) windowKeys() ui.Input {
 		return ui.Input{}
 	}
 	k := keysOf(a.self.Next(v.Picture(), a.shownSeat()))
-	if a.o.scene == "abilities" {
+	switch a.o.scene {
+	case "abilities":
 		k.Held[ui.Cancel] = showCardHeld(a.cardClock.at(v.Picture())) // X: the kit card
+	case "camps":
+		k.Held[ui.Cancel] = campCardHeld(a.cardClock.at(v.Picture())) // X: the big map
 	}
 	return k
 }

@@ -135,8 +135,8 @@ func (s *State) applyOn(ctx *castCtx, e kit.Effect, c *Core) bool {
 	case kit.OpStun, kit.OpRoot, kit.OpSilence, kit.OpTaunt, kit.OpSeize:
 		return s.control(c, s.timed(ctx, controlKind[e.Op], e, 0))
 	case kit.OpAggro:
-		if c.Kind == UnitHero {
-			return false
+		if c.Kind == UnitHero || c.BK == world.KindClock {
+			return false // the clock goes for nobody: control does nothing to it
 		}
 		c.St.add(s.timed(ctx, SKAggro, e, 0))
 	case kit.OpKnockback, kit.OpPull, kit.OpSwap:
@@ -224,12 +224,16 @@ func (s *State) timed(ctx *castCtx, k SK, e kit.Effect, mag float64) Status {
 	return st
 }
 
-// minionOrHero is whether c is a unit slows and control work on in M3
-// (creatures join with M5, the clock never).
-func (s *State) minionOrHero(c *Core) bool { return c.Kind == UnitHero || c.Kind == UnitMinion }
+// minionOrHero is whether c is a unit slows work on: a 社畜, a minion or
+// a creature, never the clock (map.md section 6: control does nothing to
+// it). A slow on the copier or the whiteboard lands and does nothing:
+// they never move.
+func (s *State) minionOrHero(c *Core) bool {
+	return c.Kind == UnitHero || c.Kind == UnitMinion || c.Kind == UnitCreature && c.BK != world.KindClock
+}
 
-// slowable is whether a slow may land on c: only a 社畜 or a minion, and
-// not under the coffee-cup immunity. design.md has one such immunity (the
+// slowable is whether a slow may land on c: a 社畜, a minion or a
+// creature other than the clock, and not under the coffee-cup immunity. design.md has one such immunity (the
 // chain limit's, which cleanse also gives) and it "blocks control and
 // slows", so both statuses that show it (SKImmune from 老闆的咖啡,
 // SKChainImmune from the chain limit) refuse slows. Every slow, an

@@ -17,9 +17,13 @@ import (
 // what a guest lerps across). The host's CheckSolid covers the exact
 // positions; this covers what is sent.
 
-// picGuard remembers the last pictured point of every unit.
+// picGuard remembers the last pictured point of every unit. Since M5 the
+// solid boxes of the picture's copiers, whiteboards and clocks (solid
+// while they live, a reset included) are walls too: no other unit's foot,
+// nor the box a guest lerps it across, may overlap one.
 type picGuard struct {
 	w     *world.World
+	solid []world.Box // this picture's standing creatures' boxes
 	last  map[uint16]picAt
 	kinds [world.KindClock + 1]int // unit-pictures checked, by kind
 	// decoyMoves counts decoys set anew somewhere else, as their warp: a
@@ -54,7 +58,23 @@ func newPicGuard() *picGuard { return &picGuard{w: world.Get(), last: map[uint16
 
 // check tests every unit of p; the first unit not free is the error.
 func (g *picGuard) check(p *rules.Picture) error {
+	g.solid = g.solid[:0]
+	for i := range p.NCreatures() {
+		if r := p.Creature(i); world.FixedKind(r.Kind) {
+			g.solid = append(g.solid, world.FootOf(r.Kind).Box(world.Pt{X: int32(r.X) * world.Sub, Y: int32(r.Y) * world.Sub}))
+		}
+	}
 	for i, h := range p.Heroes {
+		if h.Char >= 0 && h.Flags&rules.HeroDead != 0 && h.Flags&rules.HeroAway == 0 {
+			// A body every guest draws lying where it fell: no solid creature
+			// may stand over it (the hull is not tested: it does not move).
+			delete(g.last, uint16(i+1))
+			pt := world.Pt{X: int32(h.X) * world.Sub, Y: int32(h.Y) * world.Sub}
+			if g.inCreature(world.FootOf(world.KindHero).Box(pt)) {
+				return fmt.Errorf("tick %d: seat %d's body pictured inside a solid creature at (%d,%d)", p.Tick, i, h.X, h.Y)
+			}
+			continue
+		}
 		if h.Char < 0 || h.Flags&(rules.HeroAway|rules.HeroDead) != 0 {
 			delete(g.last, uint16(i+1))
 			continue
@@ -111,19 +131,30 @@ func (g *picGuard) unit(id uint16, k world.BodyKind, x, y int16, warp uint8, tic
 	f := world.FootOf(k)
 	pt := world.Pt{X: int32(x) * world.Sub, Y: int32(y) * world.Sub}
 	m := &g.w.Masks[layer]
-	if !world.FixedKind(k) && !m.FreeBox(f.Box(pt)) { // a copier or clock stands in its own box
+	if !world.FixedKind(k) && (!m.FreeBox(f.Box(pt)) || g.inCreature(f.Box(pt))) { // a copier or clock stands in its own box
 		return fmt.Errorf("tick %d: unit %d (%s) pictured inside a solid at (%d,%d)", tick, id, kindName(k), x, y)
 	}
 	if last, ok := g.last[id]; ok && last.warp == warp && last.tick+1 == tick {
 		a, b := f.Box(world.Pt{X: int32(last.x) * world.Sub, Y: int32(last.y) * world.Sub}), f.Box(pt)
 		hull := world.Box{X0: min(a.X0, b.X0), Y0: min(a.Y0, b.Y0), X1: max(a.X1, b.X1), Y1: max(a.Y1, b.Y1)}
-		if !world.FixedKind(k) && !m.FreeBox(hull) {
+		if !world.FixedKind(k) && (!m.FreeBox(hull) || g.inCreature(hull)) {
 			return fmt.Errorf("tick %d: unit %d (%s) pictured crossing a solid from (%d,%d) to (%d,%d)", tick, id, kindName(k), last.x, last.y, x, y)
 		}
 	}
 	g.last[id] = picAt{x, y, warp, tick}
 	g.kinds[k]++
 	return nil
+}
+
+// inCreature is whether box b overlaps a standing creature's box of this
+// picture (touching is not overlapping, as phys has it).
+func (g *picGuard) inCreature(b world.Box) bool {
+	for _, s := range g.solid {
+		if b.X0 < s.X1 && s.X0 < b.X1 && b.Y0 < s.Y1 && s.Y0 < b.Y1 {
+			return true
+		}
+	}
+	return false
 }
 
 // forget drops the units gone from the pictures (every so often, so the

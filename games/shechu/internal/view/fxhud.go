@@ -15,6 +15,7 @@ import (
 // held (card).
 func (s *fxState) hud(h *HUDModel, r float64, own rules.HeroPic, heroes []rules.HeroPic, card bool) {
 	s.reset()
+	s.orientHUD(h, r, card)
 	h.Card = card && own.Char >= 0
 	h.Status, h.Shield = own.Status, int32(max(own.Shield, 0))
 	for i := range h.Shields {

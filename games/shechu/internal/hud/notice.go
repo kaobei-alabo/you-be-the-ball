@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"math"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
@@ -29,27 +30,85 @@ const (
 	countY    = 120                 // the top of the 3-2-1's plate
 )
 
-// notices draws the train and the alert line.
-func (h *HUD) notices(l *ebiten.Image, f *view.Frame) {
+// notices draws the train and the alert line (not when covered: the kit
+// card or the big map is up).
+func (h *HUD) notices(l *ebiten.Image, f *view.Frame, covered bool) {
 	y := float64(alertY)
 	if t := f.HUD.Train; t > 0 {
 		h.train(l, float64(t))
 		y = alertBelo
 	}
-	for _, a := range f.Alerts {
-		if a.Text == "" || a.Alpha <= 0 {
-			continue
-		}
-		c := colNeutral
-		c.A = uint8(255 * min(a.Alpha, 1))
-		c.R, c.G, c.B = uint8(int(c.R)*int(c.A)/255), uint8(int(c.G)*int(c.A)/255), uint8(int(c.B)*int(c.A)/255)
-		h.text(l, a.Text, ui.ScreenW/2, y, 420, ui.Style{Color: c, Align: ui.AlignCenter, Shadow: true})
-		y += 16
+	if !covered {
+		h.alertLine(l, f, y)
 	}
 	if t := f.HUD.LightOff; t > 0 && (f.End == nil || f.End.T < view.EndGlideSecs) {
 		h.lightsOut(l, float64(t))
 	}
 	h.countdown(l, f)
+}
+
+// alertLine is the newest alert, one at a time, centred under the top
+// bar at y (map.md section 10): its words on a thin dark strip, after a
+// small marker of what it is about (the building's pip in its team's
+// colour, crossed out once fallen; the train; the clock), so it reads at
+// a glance and covers little of the fight.
+func (h *HUD) alertLine(l *ebiten.Image, f *view.Frame, y float64) {
+	var a *view.Alert
+	for i := range f.Alerts {
+		if f.Alerts[i].Text != "" && f.Alerts[i].Alpha > 0 {
+			a = &f.Alerts[i] // newest last
+		}
+	}
+	if a == nil {
+		return
+	}
+	face := ui.Font()
+	tw := min(ui.Width(face, a.Text), alertMaxW)
+	lh := ui.LineHeight(face)
+	mark := float64(alertMarkW)
+	if a.Kind == view.AlertLine {
+		mark = 0
+	}
+	w := tw + mark + 12
+	x0 := math.Round(ui.ScreenW/2 - w/2)
+	al := min(a.Alpha, 1)
+	rect(l, x0, y-2, w, lh+4, fade(colFrame, 0.6*al)) // see-through: the fight shows under it
+	h.alertMark(l, a, x0+6, y+1, lh-2, al)
+	h.text(l, a.Text, x0+6+mark, y, tw, ui.Style{Color: fade(colNeutral, al), Shadow: true})
+}
+
+// The alert line's widest words and its marker's room (1x px).
+const (
+	alertMaxW  = 420
+	alertMarkW = 16
+)
+
+// alertMark is alert a's marker in an s px square at (x, y).
+func (h *HUD) alertMark(l *ebiten.Image, a *view.Alert, x, y, s float64, al float32) {
+	switch a.Kind {
+	case view.AlertBldgHit, view.AlertBldgDown, view.AlertUnlock:
+		if a.Bldg < 0 || a.Bldg >= len(h.theWorld().Buildings) {
+			return
+		}
+		t := h.theWorld().Buildings[a.Bldg].Team
+		r := image.Rect(int(x+2), int(y), int(x+s-2), int(y+s))
+		ui.Fill(l, r.Inset(-1), colFrame)
+		ui.Fill(l, r, fade(colTeam[teamOf(t)], al))
+		switch a.Kind {
+		case view.AlertBldgDown:
+			crossOut(l, r, colFrame)
+		case view.AlertBldgHit:
+			vector.StrokeRect(l, float32(r.Min.X)-2.5, float32(r.Min.Y)-2.5, float32(r.Dx())+5, float32(r.Dy())+5, 1, fade(colNeutral, al), false)
+		}
+	case view.AlertTrain:
+		rect(l, x, y+2, s, s-5, fade(colTrain, al))
+		rect(l, x+2, y+4, s-4, 3, fade(colNeutral, al))
+		rect(l, x, y+s-4, s, 2, fade(colOrange, al))
+	case view.AlertLights, view.AlertLevel:
+		vector.FillCircle(l, float32(x+s/2), float32(y+s/2), float32(s/2), fade(colNeutral, al), true)
+		vector.StrokeLine(l, float32(x+s/2), float32(y+s/2), float32(x+s/2), float32(y+2), 1.5, fade(colFrame, al), true)
+		vector.StrokeLine(l, float32(x+s/2), float32(y+s/2), float32(x+s-3), float32(y+s/2), 1.5, fade(colFrame, al), true)
+	}
 }
 
 // countdown is the 3-2-1 in big gold digits over the middle of the world

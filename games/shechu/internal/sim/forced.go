@@ -162,7 +162,7 @@ func (s *State) touching(h *Hero, n uint8) UnitID {
 	var p pick
 	skip := h.Forced.Hit[:n]
 	try := func(c *Core, rank uint8, index uint32) {
-		if c.Team != enemy(h.Team) || !c.Body.Live() || c.HP <= 0 || hasID(skip, c.ID) {
+		if c.Team != enemy(h.Team) && c.Kind != UnitCreature || !c.Body.Live() || c.HP <= 0 || hasID(skip, c.ID) {
 			return
 		}
 		if fb := c.Body.Foot().Box(c.Body.Pos()); overlaps(hull, fb) {
@@ -179,6 +179,11 @@ func (s *State) touching(h *Hero, n uint8) UnitID {
 	}
 	for i := range s.Minions {
 		try(&s.Minions[i].Core, 1, s.Minions[i].Spawn)
+	}
+	for i := range s.Creatures {
+		if cr := &s.Creatures[i]; cr.Fade == 0 {
+			try(&cr.Core, 3, cr.Spawn) // a charge or run meets a creature as any enemy (and wakes its camp)
+		}
 	}
 	return p.id()
 }

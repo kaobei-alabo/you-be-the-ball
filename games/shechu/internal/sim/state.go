@@ -200,17 +200,45 @@ type Minion struct {
 	Off  float64
 }
 
-// Creature is a camp creature.
+// Creature is one creature of a neutral camp (map.md section 6): its camp
+// and its member slot in it (world.Camp.Members, Spots); Grow, its HP and
+// damage factor fixed when the camp appeared; AtkT the ticks until its
+// next attack may start (a stunned one's does not run: a stunned copier
+// does not shoot); Fade the ticks left of a reset's fade, while it is not
+// in play; Shots the copier's shots since its last jam and Jam the ticks
+// left of 卡紙; Ring the clock's ticks to its next ring (0 while asleep).
 type Creature struct {
 	Core
-	Camp     int8
-	Awake    bool
-	Fade     int32
-	Shots    int32
-	Jam      int32
-	LastHurt int32
-	LastHit  int32
-	Hitters  [6]int32
+	Camp   int8
+	Member int8
+	Grow   float64
+	AtkT   int32
+	Fade   int32
+	Shots  int32
+	Jam    int32
+	Ring   int32
+}
+
+// Camp is one neutral camp's state (the creatures are in State.Creatures).
+// Up: its creatures are on the map; else Next is the clock from which it
+// may appear (1:00 for the first time, then its respawn after the last
+// creature died), waiting while a 社畜 stands in its area or any foot is
+// on a member's spot. Awake: a 社畜 has damaged it since it appeared or
+// reset; WakeAt is when, LastHurt the clock of the latest 社畜 damage and
+// LastDealt of the latest damage one of its creatures dealt. Target is the
+// 社畜 it fights; Hitters by seat the clock of that seat's latest damage
+// to it (the aggro switch takes the nearest that hit it in the last 4 s).
+// RootAt is when the whiteboard's next slam may root (會議延長).
+type Camp struct {
+	Up        bool
+	Awake     bool
+	Next      int32
+	WakeAt    int32
+	LastHurt  int32
+	LastDealt int32
+	RootAt    int32
+	Target    UnitID
+	Hitters   [6]int32
 }
 
 // Building is a building's state; its box, range and tier are in world.
@@ -321,6 +349,9 @@ const (
 	ActIdle Act = iota
 	ActWalk
 	ActAttack // a swing or a throw; ActT counts it down
+	ActWindUp // (map.md section 11's record keeps a value for it; unused)
+	ActJam    // the copier's 卡紙: jammed, it cannot shoot
+	ActRing   // the clock's 0.6 s telegraph before it rings
 )
 
 // EndReason is why the match ended (architecture 4.13).
@@ -356,6 +387,7 @@ type State struct {
 	NHeroes   int
 	Bldg      [14]Building
 	Creatures [16]Creature
+	Camps     [8]Camp  // world.Camps order
 	Decoy     [2]Decoy // by team (DecoyID)
 	Minions   []Minion
 	Missiles  []Missile
@@ -380,6 +412,7 @@ type State struct {
 	holdOff   bool              // the releases of step 4 are running: strips and cleanses wait
 	steal     [MaxSeats]float64 // scratch: lifesteal healed at the end of step 10 (stealBack)
 	noWaves   bool              // tests only: no wave leaves (scripted scenes place their own minions)
+	noCamps   bool              // tests only: no camp appears (scripted scenes far from them, whose numbers a creature would change)
 	noRegen   bool              // tests only: no 社畜 regenerates (scenes that count one rule's health exactly)
 }
 

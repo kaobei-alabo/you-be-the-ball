@@ -71,7 +71,7 @@ func SampleFrame(long bool) *Frame {
 		MiniDot{X: 2200, Y: 900, Team: uint8(world.TeamRed), Kind: uint8(world.KindHero)},
 		MiniDot{X: 1500, Y: 300, Team: uint8(world.TeamRed), Kind: uint8(world.KindDispatch)},
 		MiniDot{X: 1180, Y: 1150, Team: uint8(world.TeamBlue), Kind: uint8(world.KindDispatch)})
-	f.Alerts = []Alert{{Text: "中路 營業所 遭攻擊", Alpha: 1}}
+	f.Alerts = []Alert{{Kind: AlertBldgHit, Bldg: 2, Text: "中路 營業所 遭攻擊", Alpha: 1}}
 	return f
 }
 
@@ -132,7 +132,7 @@ func SampleLate(long, dead bool) *Frame {
 	f := SampleFrame(long)
 	f.HUD.Clock = 15*600 + 10
 	f.HUD.Train = 0.5
-	f.Alerts = []Alert{{Text: "末班捷運！兩邊總公司都能打了", Alpha: 1}}
+	f.Alerts = []Alert{{Kind: AlertTrain, Text: "末班捷運！兩邊總公司都能打了", Alpha: 1}}
 	f.Bldg[6].Locked, f.Bldg[13].Locked = false, false
 	if dead {
 		f.HUD.Dead, f.HUD.Respawn, f.HUD.HP = true, 27, 0

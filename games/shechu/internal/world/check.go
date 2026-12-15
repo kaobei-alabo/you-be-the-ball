@@ -79,6 +79,11 @@ func (w *World) checkTwins() []error {
 			e.add("camps %d and %d are not twins", k, k+1)
 			continue
 		}
+		for i := range b.Spots {
+			if i >= len(r.Spots) || r.Spots[i] != b.Spots[i].Mirror() {
+				e.add("camps %d and %d: spot %d is not a twin", k, k+1, i)
+			}
+		}
 		for a := range b.Area {
 			if b.Area[a] < 0 || r.Area[a] != w.Shapes[b.Area[a]].Twin {
 				e.add("camp %d: area shape %d has no twin in camp %d", k, b.Area[a], k+1)

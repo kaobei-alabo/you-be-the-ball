@@ -13,6 +13,7 @@ import (
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/models"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/phys"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/rules"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/sim"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/view"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
 )
@@ -147,4 +148,87 @@ func recordedSpots(t *testing.T, secs int) []spot {
 		}
 	}
 	return out
+}
+
+// recordedCampSpots are where the units of a 6-seat match at the camps are
+// drawn through the real Smoother over secs seconds from 0:58 (M5): two
+// Junglers and a Kiter play the camps, the rest cast and hug walls, and
+// every 20 s all six are put (through phys) round the next camp's home,
+// so 社畜 fight beside and against the creatures. Every kind is
+// recorded: the mugs and notes as units, and the copier, whiteboard and
+// clock, which mask mode draws as the solids they are (each once), so a
+// 社畜 or a mug drawn inside one is caught like one inside a building.
+func recordedCampSpots(t *testing.T, secs int) []spot {
+	t.Helper()
+	names := []string{"a", "b", "c", "d", "e", "f"}
+	setup := gametest.Setup(rules.Info.ID, names, 0)
+	cast := rules.Picks(kit.CharSales, kit.CharManager, kit.CharEngineer, kit.CharAuditor, kit.CharIntern, kit.CharLegal)
+	r := gametest.NewRealtime[rules.Picture, rules.Input, rules.Event](t, rules.New(cast, rules.StartAt(58*time.Second)), setup)
+	ds := map[game.SeatID]devdrive.Driver{}
+	for i := range names {
+		k := uint64(i + 11)
+		ds[game.SeatID(i)] = [...]devdrive.Driver{devdrive.Jungler(k), devdrive.Jungler(k), devdrive.Kiter(k),
+			devdrive.Kiter(k), devdrive.Caster(k), devdrive.WallHug(k)}[i]
+	}
+	sm := view.NewSmoother(world.Get(), rules.TeamsOf(setup))
+	var p *rules.Picture
+	var buf []view.Unit
+	var out []spot
+	fixed := map[[2]float64]uint8{} // each standing creature's bit, by where it stands
+	for tick := range secs * 60 {
+		if tick%1200 == 600 {
+			gatherAtCamp(rules.StateOf(r.Match), tick/1200%8)
+		}
+		r.Step(devdrive.Inputs(ds, p))
+		pic := r.State
+		p = &pic
+		sm.Push(p, time.Duration(tick)*time.Second/60)
+		if tick%5 != 0 {
+			continue
+		}
+		buf = sm.At(float64(pic.Tick)-0.5, buf[:0])
+		var live uint8 // the standing creatures standing at this tick
+		for _, u := range buf {
+			if !world.FixedKind(u.Kind) || u.Down {
+				continue
+			}
+			at := [2]float64{u.X, u.Y}
+			bit, ok := fixed[at]
+			if !ok {
+				bit = 1 << len(fixed)
+				fixed[at] = bit
+				out = append(out, spot{x: u.X, y: u.Y, yaw: u.Yaw, kind: u.Kind, clipName: u.Clip, clip: u.ClipT * u.ClipSpeed,
+					stands: bit, what: fmt.Sprintf("camp run tick %d", tick)})
+			}
+			live |= bit
+		}
+		for _, u := range buf {
+			if u.Alpha <= 0 || u.Kind == world.KindDecoy || world.FixedKind(u.Kind) {
+				continue
+			}
+			out = append(out, spot{x: u.X, y: u.Y, yaw: u.Yaw, kind: u.Kind, clipName: u.Clip, clip: u.ClipT * u.ClipSpeed,
+				down: u.Down, live: live, what: fmt.Sprintf("camp run tick %d", tick)})
+		}
+	}
+	return out
+}
+
+// gatherAtCamp puts every 社畜 in play of s within 70 px of camp c's home,
+// through phys (a dev scene bumps the tick first: one move a body a tick).
+func gatherAtCamp(s *sim.State, c int) {
+	if s == nil || s.Phase != rules.PhaseFight {
+		return
+	}
+	home := world.Get().Camps[c].Home
+	foot := world.FootOf(world.KindHero)
+	s.Tick++
+	for i := range s.NHeroes {
+		h := &s.Heroes[i]
+		if !h.Body.Live() || h.Dead || h.Away || h.Meeting || h.Forced.Left > 0 {
+			continue
+		}
+		a := float64(i) * math.Pi / 3
+		p := home.Add(world.PX(70*math.Cos(a), 50*math.Sin(a)))
+		s.Space.Place(&h.Body, p, s.Space.PlaceNear(world.LayerWalk, foot, p, home), s.Tick)
+	}
 }

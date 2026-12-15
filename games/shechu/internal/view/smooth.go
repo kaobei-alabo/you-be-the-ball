@@ -61,6 +61,9 @@ type snap struct {
 	down    bool  // a dead 社畜, lying where it fell until it respawns
 	swing   int64 // tick of the picture its latest swing was first seen in, or -1
 	downAt  int64 // tick of the picture it was first seen down in
+	fade    bool  // a creature out of play after its camp's reset (M5)
+	fadeAt  int64 // tick its fade was first seen in
+	backAt  int64 // tick it was first seen back from a fade, or -1
 }
 
 // NewSmoother is a smoother over the walls of w for a match with these
@@ -108,6 +111,13 @@ func (s *Smoother) carry(sh, old *shot) {
 		if old != nil {
 			j = find(old.units, u.id, i)
 		}
+		if isCreatureKind(u.kind) {
+			var o *snap
+			if j >= 0 {
+				o = &old.units[j]
+			}
+			carryCreature(u, o, int64(sh.tick))
+		}
 		if j >= 0 {
 			o := &old.units[j]
 			u.swing = o.swing
@@ -153,7 +163,7 @@ func (s *Smoother) collect(p *rules.Picture, dst []snap) []snap {
 // out of 255 (5.2); the head bar needs nothing more.
 func recSnap(r rules.UnitRec) snap {
 	return snap{id: r.ID, kind: r.Kind, team: r.Team, char: -1, x: r.X, y: r.Y, warp: r.Warp,
-		hp: int32(r.HPFrac), max: 255, status: uint32(r.Status), act: r.Act}
+		hp: int32(r.HPFrac), max: 255, status: uint32(r.Status), act: r.Act, fade: r.Fade}
 }
 
 // note checks every new pictured point against the walls (a point not free
@@ -190,27 +200,33 @@ func (s *Smoother) note(sh *shot, prev bool) {
 func (s *Smoother) bury(sh, old *shot) {
 	for i, u := range old.units {
 		// A fallen 董事長立牌 leaves no corpse: it has no die clip (a flat
-		// card falling would leave its foot), the effects lay it flat.
-		if u.kind != world.KindHero && u.kind != world.KindDecoy && find(sh.units, u.id, i) < 0 {
+		// card falling would leave its foot), the effects lay it flat. Nor
+		// does a fallen copier, whiteboard or clock: its solid box goes off
+		// the moment it falls, so a body still drawn there would be a solid
+		// thing 社畜 walk through (the effects show its fall, recFixedFall).
+		if u.kind != world.KindHero && u.kind != world.KindDecoy && !world.FixedKind(u.kind) && find(sh.units, u.id, i) < 0 {
 			u.down = true
 			s.dead = append(s.dead, corpse{u: u, at: int64(sh.tick)})
 		}
 	}
 	keep := s.dead[:0]
-	life := int64(math.Ceil(CorpseSecs * tps))
 	for _, c := range s.dead {
-		if int64(sh.tick)-c.at <= life && find(sh.units, c.u.id, 0) < 0 {
+		life, _ := corpseLife(c.u.kind)
+		if float64(int64(sh.tick)-c.at) <= life && find(sh.units, c.u.id, 0) < 0 {
 			keep = append(keep, c)
 		}
 	}
 	s.dead = keep
 }
 
-// dynBoxes appends the solid boxes of the live copiers and clocks in p.
+// dynBoxes appends the solid boxes of the live copiers, whiteboards and
+// clocks in p, in record order (copiers and clocks first, as the host's
+// slots are). One fading after a reset is still solid: the host keeps its
+// box on, because it never leaves its spot.
 func dynBoxes(p *rules.Picture, dst []world.Box) []world.Box {
 	for i := range p.NCreatures() {
 		c := p.Creature(i)
-		if world.FixedKind(c.Kind) && !c.Fade && len(dst) < phys.MaxDynamic {
+		if world.FixedKind(c.Kind) && len(dst) < phys.MaxDynamic {
 			dst = append(dst, world.FootOf(c.Kind).Box(picPt(c.X, c.Y)))
 		}
 	}
@@ -271,9 +287,14 @@ func (s *Smoother) At(r float64, out []Unit) []Unit {
 func (s *Smoother) corpseAt(r float64, c corpse) Unit {
 	x, y := picPt(c.u.x, c.u.y).PxF()
 	age := max(r-float64(c.at), 0) / tps
-	alpha := min(max((CorpseSecs-age)/CorpseFade, 0), 1)
+	life, fade := corpseLife(c.u.kind)
+	alpha := min(max((life/tps-age)/(fade/tps), 0), 1)
+	yaw := float32(c.u.facing%8) * math.Pi / 4
+	if isCreatureKind(c.u.kind) {
+		yaw = SouthYaw // as it stood (creatureYaw)
+	}
 	return Unit{ID: c.u.id, Kind: c.u.kind, Team: c.u.team, X: x, Y: y,
-		Yaw: float32(c.u.facing%8) * math.Pi / 4, Clip: clipDie, ClipT: float32(age), ClipSpeed: 1,
+		Yaw: yaw, Clip: clipDie, ClipT: float32(age), ClipSpeed: 1,
 		MaxHP: c.u.max, Status: c.u.status, Alpha: float32(alpha), Down: true}
 }
 
@@ -282,9 +303,10 @@ func (s *Smoother) corpseAt(r float64, c corpse) Unit {
 func (s *Smoother) unit(r float64, a *shot, j int, ub snap, u float64, gapSnap bool) Unit {
 	p := picPt(ub.x, ub.y)
 	moving := false
+	var pa world.Pt
 	if j >= 0 {
 		ua := a.units[j]
-		pa := picPt(ua.x, ua.y)
+		pa = picPt(ua.x, ua.y)
 		moving = pa != p
 		far := math.Hypot(float64(ub.x-ua.x), float64(ub.y-ua.y)) > SnapJumpPx
 		switch {
@@ -301,6 +323,13 @@ func (s *Smoother) unit(r float64, a *shot, j int, ub snap, u float64, gapSnap b
 		Yaw: float32(ub.facing%8) * math.Pi / 4, ClipSpeed: 1,
 		HP: ub.hp, MaxHP: ub.max, Level: ub.lvl, Status: ub.status, Alpha: s.alpha(ub.id, r), Down: ub.down}
 	out.Clip, out.ClipT = clipOf(r, ub, moving)
+	if isCreatureKind(ub.kind) {
+		out.Yaw = creatureYaw(pa, picPt(ub.x, ub.y), moving)
+		out.Alpha *= creatureAlpha(ub, r)
+		if out.Clip == clipIdle || out.Clip == clipWalk {
+			out.Clip, out.ClipT, out.ClipSpeed = creatureClip(r, ub, moving)
+		}
+	}
 	return out
 }
 

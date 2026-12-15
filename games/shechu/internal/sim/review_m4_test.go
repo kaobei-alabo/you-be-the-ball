@@ -273,11 +273,12 @@ func (s *State) dealT(t *testing.T, seat int) {
 }
 
 // TestChainAtANeutral: 爆紅 at a neutral creature (map.md 12 lets M5's
-// abilities aim at them) does not reach past the two teams' decoys: it
-// hits the creature and stops.
+// abilities aim at them) never indexes past the two teams' decoys: with
+// nothing else standing it hits the creature and stops (M5: it jumps on
+// to the caster's enemies and other creatures, TestChainJumpsToCreatures).
 func TestChainAtANeutral(t *testing.T) {
 	s := newT(2, 1)
-	got := s.chain(nil, IDCreature, kit.Get(mkt).Ab[2].Area)
+	got := s.chain(nil, world.TeamBlue, IDCreature, kit.Get(mkt).Ab[2].Area)
 	if len(got) != 1 || got[0] != IDCreature {
 		t.Fatalf("chain at a creature: %v", got)
 	}

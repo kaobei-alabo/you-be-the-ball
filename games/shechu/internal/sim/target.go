@@ -7,9 +7,9 @@ import (
 
 // Ability aim (design.md "Aim rules", map.md 12.4-12.5, architecture 4.5):
 // the target an ability locks at its press. Enemy-aimed abilities take the
-// nearest enemy 社畜 in range and only with none the nearest minion
-// (creatures join with M5); those whose text says "enemy 社畜" never fall
-// back. The four that move their caster to the target (陌生開發, 送水來了,
+// nearest enemy 社畜 in range, only with none the nearest minion, and only
+// with neither the nearest neutral creature (by the idle-camp rule); those
+// whose text says "enemy 社畜" never fall back. The four that move their caster to the target (陌生開發, 送水來了,
 // 跑腿, 轉正機會: Ability.Line) take the nearest with a clear straight line
 // on the walk mask; 幫您轉接 (OpSwap) only units that can be moved. Ties go
 // as every search (aim.go): distance, the share of health, then the seat
@@ -57,7 +57,7 @@ func needsCleanse(ss *Statuses) bool {
 func (s *State) foeTarget(h *Hero, a *kit.Ability) UnitID {
 	at := h.Body.Pos()
 	ok := func(c *Core) bool {
-		if a.Line && !s.Space.LineClear(world.LayerWalk, world.FootOf(world.KindHero), at, c.Body.Pos()) {
+		if a.Line && !s.Space.LineClearSkip(world.LayerWalk, world.FootOf(world.KindHero), at, c.Body.Pos(), s.ownBox(c)) {
 			return false
 		}
 		return !swaps(a) || movable(c)
@@ -86,6 +86,28 @@ func (s *State) foeTarget(h *Hero, a *kit.Ability) UnitID {
 		}
 		if d := world.DistPx(at, m.Body.Pos()); d <= a.Range && ok(&m.Core) {
 			p.offer(cand{id: m.ID, d: d, hp: share(m.HP, m.MaxHP), rank: 1, index: m.Spawn})
+		}
+	}
+	if p.ok {
+		return p.id()
+	}
+	// Last, a neutral creature (map.md 12.5), by the idle-camp rule: from a
+	// lane, 觸及率 never opens a camp.
+	return s.creatureFor(at, a, ok)
+}
+
+// creatureFor is the nearest creature for an enemy-aimed row that the
+// row's own filter (a clear line, a unit that can be moved) accepts, by
+// the idle-camp rule, or 0.
+func (s *State) creatureFor(at world.Pt, a *kit.Ability, ok func(*Core) bool) UnitID {
+	var p pick
+	for i := range s.Creatures {
+		cr := &s.Creatures[i]
+		if !cr.Body.Live() || cr.HP <= 0 || cr.Fade > 0 || !s.Camps[cr.Camp].Awake && !campArea(cr.Camp, at) {
+			continue
+		}
+		if d := creatureDist(cr, at); d <= a.Range && ok(&cr.Core) {
+			p.offer(cand{id: cr.ID, d: d, hp: share(cr.HP, cr.MaxHP), rank: 3, index: cr.Spawn})
 		}
 	}
 	return p.id()
@@ -120,5 +142,21 @@ func swaps(a *kit.Ability) bool {
 }
 
 // movable is whether knockbacks, pulls and swaps move the unit: never the
-// copier, the clock or the decoy (map.md 12.18, 12.25).
+// copier, the whiteboard, the clock (world.FixedKind: they stand still and
+// are solid) or the decoy (map.md 12.18, 12.25).
 func movable(c *Core) bool { return !world.FixedKind(c.BK) && c.BK != world.KindDecoy }
+
+// ownBox is the phys dynamic box a unit is itself (a standing copier,
+// whiteboard or clock), or -1. A line to such a creature's centre always
+// ends inside its own box, so the clear-line check leaves that one box out
+// (map.md 12.5: the line is clear on the walk grid); the move itself is
+// still swept against it by phys and stops at its face.
+func (s *State) ownBox(c *Core) int {
+	if !world.FixedKind(c.BK) {
+		return -1
+	}
+	if cr := s.creatureOf(c.ID); cr != nil {
+		return solidSlot[cr.Camp]
+	}
+	return -1
+}

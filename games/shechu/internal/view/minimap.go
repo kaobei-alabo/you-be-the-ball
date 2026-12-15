@@ -7,6 +7,10 @@ package view
 type MiniModel struct {
 	Dots  []MiniDot
 	Frust [4][2]float64 // map px, the ground the camera sees
+	// Camps is each camp by state (M5, camps.go): a green dot while up, a
+	// ring while it is fought, nothing while it waits to come back. The
+	// creatures' own dots are not drawn: the camp's dot stands for them.
+	Camps [8]CampShow
 }
 
 // MiniDot is one unit on the minimap. Kind is the unit's world.BodyKind:

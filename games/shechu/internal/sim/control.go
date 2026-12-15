@@ -1,6 +1,9 @@
 package sim
 
-import "github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
+import (
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
+)
 
 // The control rules (design.md "Control rules", architecture 4.6), kept
 // exactly:
@@ -39,8 +42,8 @@ func (ss *Statuses) controlled() bool {
 // whether it landed (an immune unit takes none).
 func (s *State) control(c *Core, st Status) bool {
 	ss := &c.St
-	if ss.has(SKChainImmune) || ss.has(SKImmune) {
-		return false
+	if ss.has(SKChainImmune) || ss.has(SKImmune) || c.BK == world.KindClock && c.Kind == UnitCreature {
+		return false // control does nothing to the punch clock (map.md section 6)
 	}
 	was := ss.controlled()
 	// A control that began this very tick does not count as "already

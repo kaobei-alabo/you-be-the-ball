@@ -221,3 +221,54 @@ const (
 	KindMarker = 43 // a 限時動態 marker (M4)
 	KindFlag   = 44 // 稽核's 列管 flag on a 社畜: ZonePic.HP is the flagged unit's id
 )
+
+// Neutral camps (map.md section 6, architecture 4.11). Ranges and reaches
+// are centre to centre, px; damage and HP are at 0:00 and grow like the
+// minions' (+6% a minute, fixed when the camp appears).
+const (
+	CampFirst      kit.Sec = 60 // every camp appears first at 1:00
+	CampRespawn    kit.Sec = 75 // after its last creature died …
+	ClockRespawn   kit.Sec = 90 // … the clocks' own
+	CampQuiet      kit.Sec = 4  // a camp resets after this long with no 社畜 damage, or dealing none
+	CampHitterTime kit.Sec = 4  // the aggro switch takes a 社畜 that hurt the camp this recently
+	CampFade       kit.Sec = 0.5
+	CampGrowth             = 0.06
+	CampXPR                = 220.0 // px: the killer's team within this of a dying creature shares its XP …
+	ClockXPR               = 300.0 // … the clock's
+	CopierJamEvery         = 3     // 卡紙 after every third shot …
+	CopierJam      kit.Sec = 2     // … for 2 s
+	MugSpeedUp             = 0.25  // each broken mug gives the others +25% attack speed (stacking)
+	BoardRootEvery kit.Sec = 10    // 會議延長: a slam roots once every 10 s …
+	BoardRoot      kit.Sec = 0.75  // … for 0.75 s
+	BoardNoteCut           = 0.5   // 待辦事項未結: 50% less damage while a note lives
+	ClockAwake     kit.Sec = 6     // the clock is awake while hit this recently
+	ClockRingEvery kit.Sec = 4
+	ClockTelegraph kit.Sec = 0.6
+	ClockRingR             = 200.0
+	ClockRingDmg           = 60.0
+	// CopierShotSpeed and NoteShotSpeed are how fast the paper sheet and a
+	// note fly, px/s: map.md gives none; shots always hit, so this only sets
+	// how long one is seen.
+	CopierShotSpeed = 360.0
+	NoteShotSpeed   = 300.0
+)
+
+// CreatureStats is one creature kind's numbers at 0:00 (map.md section 6).
+// XP is the 3v3 value; campXP scales it to the format, whole per creature.
+type CreatureStats struct {
+	HP, Dmg   float64
+	Interval  kit.Sec
+	Reach     float64 // px, centre to centre
+	ShotSpeed float64 // px/s; 0 for a blow that lands at once
+	Speed     float64 // px/s; 0 for one that never moves
+	XP        int
+}
+
+// creatureStats is by world.BodyKind; the clock has no attack (it rings).
+var creatureStats = [world.KindClock + 1]CreatureStats{
+	world.KindCopier: {HP: 1000, Dmg: 32, Interval: 1.4, Reach: 200, ShotSpeed: CopierShotSpeed, XP: 42},
+	world.KindMug:    {HP: 280, Dmg: 16, Interval: 1.0, Reach: 30, Speed: 80, XP: 13},
+	world.KindBoard:  {HP: 1600, Dmg: 45, Interval: 1.6, Reach: 50, XP: 72},
+	world.KindNote:   {HP: 160, Dmg: 12, Interval: 1.0, Reach: 100, ShotSpeed: NoteShotSpeed, Speed: 90, XP: 12},
+	world.KindClock:  {HP: 1400, XP: 90},
+}

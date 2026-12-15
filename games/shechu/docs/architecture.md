@@ -257,7 +257,7 @@ const (
 type Foot struct{ HW, HH int32 }        // half sizes, Sub units
 func (f Foot) Box(p Pt) Box             // the foot standing at p
 func FootOf(k BodyKind) Foot            // the one table (section 3.4)
-func FixedKind(k BodyKind) bool         // copier, clock: never move
+func FixedKind(k BodyKind) bool         // copier, whiteboard, clock: never move; solid boxes while they stand (M5)
 
 type ShapeKind uint8                    // ShapePlaza, ShapeStreet, ShapeRamp, ShapeClearing, ShapeAlley, ShapeMarket, ShapeMarketPlaza, ShapeRoundabout, ShapeNone (closed ground: LotEdge.Beside only)
 func (k ShapeKind) IsBand() bool        // ramp, market
@@ -316,7 +316,7 @@ func Duan(lane int, d float64) string            // 「一段」…「四段」,
 const ( SlotDispatchL = iota; SlotDispatchR; SlotTemp ) // WaveSlots' last index
 
 type CampKind uint8 // CampCopier, CampMugs, CampMeeting, CampClock
-type Camp struct{ Kind CampKind; Half Team; Home Pt; Area []int /*shape indexes*/; Leash float64; Members []BodyKind }
+type Camp struct{ Kind CampKind; Half Team; Home Pt; Area []int /*shape indexes*/; Leash float64; Members []BodyKind; Spots []Pt /*M5: member i's spot, twins mirrored, checked free and clear of a solid member*/ }
 
 type NamedArea struct{ Name string; Kind ShapeKind; Box Box; Anchor Pt; Shape int /*p must also be in this shape, or -1*/ } // first match wins
 // A landmark is a name and an anchor for its label and area plate. It has no
@@ -363,12 +363,13 @@ fuzzers; the tests run on hand-made grids through an unexported `ground` interfa
 map when its masks are built).
 
 ```go
-type Space struct{ /* *world.World, 4 dynamic boxes (copiers and clocks while alive) */ }
+type Space struct{ /* *world.World, MaxDynamic (6) dynamic boxes: the copiers, clocks and, from M5, whiteboards while alive */ }
 func NewSpace(w *world.World) *Space
 func (s *Space) SetDynamic(i int, b world.Box, on bool)
 func (s *Space) Free(l world.Layer, f world.Foot, p world.Pt) bool
 func (s *Space) FreeHull(l world.Layer, f world.Foot, a, b world.Pt) bool // box spanning foot(a) ∪ foot(b)
 func (s *Space) LineClear(l world.Layer, f world.Foot, a, b world.Pt) bool // chained 8 px hulls
+func (s *Space) LineClearSkip(l world.Layer, f world.Foot, a, b world.Pt, skip int) bool // M5: leaving dynamic box skip out (the target's own)
 
 // Stateless forms: the view's predictor uses these, phys's Body methods call them.
 func (s *Space) SlideFrom(l world.Layer, f world.Foot, p, d world.Pt) world.Pt
@@ -516,6 +517,25 @@ type Alert int16    // AlertTrainSoon (14:00), AlertLastTrain (15:00), AlertLigh
 type SK uint8       // status kinds SKStun … SKMeeting (4.6); M2 runs SKSlow and SKDoT
 ```
 
+Since M5 (the camps; camp.go, creature.go): the 16 creatures live in `State.Creatures` (ids 32-47:
+the copiers 32-33 and the clocks 34-35 first, so a screen with room for only `phys.MaxDynamic`
+solid boxes takes the host's, then the mugs 36-41 and the meetings 42-47, whiteboard first;
+`CreatureID(camp, member)`, `CampOf(id)`), the camp-wide state in `State.Camps [8]Camp`, and
+step 2 (`campSpawns`), 3 (creature statuses, `clockRings`), 6 (`creatures`: `campThink`, then
+each creature) and 8 (`moveCreatures`) run them. Creatures are in `coreOf`/`live` (a fading one
+is out of play), in every area (`inCircle`, lines, `touching`), in 爆紅's jumps (which now take the
+caster's team: jumps go to its enemies and to creatures), in `who` as everyone's enemies, and
+last in `attackTarget` and `foeTarget` by the idle-camp rule (`offerCreatures`, `creatureFor`);
+"enemy 社畜" rows, minions and buildings never take one, and creatures go only for 社畜 (the
+camp's `Target`, or a 社畜 that taunted or aggroed one). Control lands on every creature but the
+clock (`control`, `slowable`, OpAggro refuse it); `movable` is false for the three
+`world.FixedKind` creatures. The idle-camp area test and the respawn wait ask a red camp's blue
+twin about the mirrored point (`campArea`), since a half-open rectangle's edge is not its twin's.
+A Picture carries one 8 B record per creature on the map (`rules.creaturePics`, fading included,
+`UnitAwake` while its camp fights) and the events of 5.3; every camp number is in sim/config.go
+(`creatureStats` by body kind, `CampFirst` … `NoteShotSpeed`). `noCamps` keeps a test scene
+free of camps (no test needs it yet).
+
 Since M4 (all 14; decoy.go, wave slots in wave.go): the 24 rows of the eight other 社畜 run on the
 same interpreter, extended only by general pieces: `Effect.Delay` (a `Later` held in `State.Later`,
 counted down in step 3, dropped when its 社畜 dies or goes 去開會; 爆肝), `Effect.Once` (a hidden
@@ -637,7 +657,7 @@ Files: info.go, options.go, teams.go, input.go, picture.go, pack.go, event.go, m
 result.go (+ net_test.go, size_test.go).
 
 ```go
-var Info = game.Info{ID: "shechu", Name: "社畜亂打", Version: "0.5", MinPlayers: 2, MaxPlayers: 6,
+var Info = game.Info{ID: "shechu", Name: "社畜亂打", Version: "0.6", MinPlayers: 2, MaxPlayers: 6,
 	PlayerStep: 2, Bots: false, Mode: game.Realtime, Options: options()} // 分隊, 選角時間, 節奏
 
 type Input struct{ Up, Down, Left, Right, Attack, Ab1, Ab2, Ab3 bool } // held only; comparable
@@ -678,7 +698,11 @@ const ( AnimIdle, AnimWalk, AnimAttack = uint8(sim.ActIdle), … )      // HeroP
 const ( StatusStun = 1 << sim.SKStun; … StatusSlow = 1 << sim.SKSlow; … StatusDoT = 1 << sim.SKDoT; StatusRush = 1 << 31 ) // HeroPic.Status: bit k = SK k (every kind named, M3); 31 趕打卡
 const ( UnitStunned uint8 = 1 << iota; UnitRooted; UnitSlowed; UnitTaunted; UnitAwake ) // UnitRec.Status
 func StatusOf(c *sim.Core) uint32                                       // a unit's statuses as HeroPic.Status bits
-const PictureV = 5                                                      // Picture.V (3: Pick filled, Score in the Ending; 4: cooldowns, shields, zones, flags, wind-ups; 5 (M4): decoys, markers, drops in Zones, HeroFreeCast and HeroRecast set)
+const PictureV = 6                                                      // Picture.V (3: Pick filled, Score in the Ending; 4: cooldowns, shields, zones, flags, wind-ups; 5 (M4): decoys, markers, drops in Zones, HeroFreeCast and HeroRecast set; 6 (M5): creature records, AnimJam/AnimRing, EvCamp, HitCreature, ShotCreature)
+const ( AnimJam = uint8(sim.ActJam); AnimRing = uint8(sim.ActRing) )    // M5: a creature record's Act: the copier jammed, the clock's 0.6 s telegraph
+const ( CampUp, CampWake, CampReset, CampSleep, CampCleared = sim.CampUp, … ) // M5: Event.T of an EvCamp (N the camp)
+const ( HitCreature = uint8(sim.HitCreature); ShotCreature = uint8(sim.ShotCreature) ) // M5
+func CampOf(id uint16) (camp, member int, ok bool)                      // M5: the camp a creature record's id names (sim.CampOf)
 const ( EndNone, EndHQ, EndLights, EndForfeit, EndDraw uint8 = … )      // Picture.End>>2 (sim.EndReason values)
 func AppendUnit(dst []byte, r UnitRec) []byte // packs a minion/creature record (8 B; Kind stored as Kind-1 in 3 bits)
 func AppendBldg(dst []byte, r BldRec) []byte  // packs a building record (4 B); with no records Building(i) reads whole
@@ -728,7 +752,7 @@ type Unit struct {
 }
 type Shot struct{ Kind uint8 /*ShotFromHero, ShotFromBldg, ShotFromMinion*/; Team world.Team; Char int8; X, Y, H, TX, TY, Apex float64; T float32 }
 type Number struct{ N int32; X, Y, H float64; Heal bool; Alpha float32 }
-type Alert struct{ Kind uint8; Text string; X, Y float64; Alpha float32 } // StrAlert… lines in alerts.go
+type Alert struct{ Kind uint8 /*AlertLine, AlertBldgHit … (M5)*/; Text string; X, Y float64; Bldg int; Alpha float32 } // StrAlert… lines in alerts.go
 type CameraPose struct{ FX, FY, Pitch, Dist, FovY float64 }
 
 func (p CameraPose) Ground(aspect float64) [4][2]float64 // the ground trapezoid in view, map px (minimap, tests)
@@ -760,6 +784,7 @@ type HUDModel struct {
 	Name string; Team world.Team; Picked, Dead bool; Respawn float32; Away bool
 	AtkWait float32 /*0 ready..1*/; AtkHeld bool; Train float32 /*0 none, (0,1] across*/; LightOff float32 /*0 none, age s*/
 	Count uint8 /*the 3-2-1, else 0*/; Go bool /*「開工！」 for GoSecs*/
+	Arrows []Arrow; Map bool /*M5: the edge arrows; X held: the big map*/
 }
 type BldShow struct{ State uint8 /*BldIntact BldHurt BldLow BldRuin*/; HP float32; Locked, Dark, Hit bool; Top float64 /*units, 0 = tier default*/; Fall float32 /*M3: s into a fallen 總公司's collapse, 0 none*/ }
 type PickModel struct{ Seats []PickSeat; Me int; Left float64; Solo, Portrait bool }
@@ -768,7 +793,7 @@ type EndModel struct{ T float64; Reason, Loser uint8; Card *ResultCard } // card
 type ResultCard struct{ Winner world.Team; Reason uint8; Seconds int; Rows []ResultRow; MVP, Me int }
 type ResultRow struct{ Seat int; Name string; Char kit.CharID; Team world.Team; Kills, Deaths, Assist, Level int }
 func CardOf(r rules.Result, names []string, me int) ResultCard
-type MiniModel struct{ Dots []MiniDot; Frust [4][2]float64 }
+type MiniModel struct{ Dots []MiniDot; Frust [4][2]float64; Camps [8]CampShow /*M5*/ }
 type MiniDot struct{ X, Y float64; Team, Kind uint8; Mine bool }
 // ClockTrainWarn, ClockTrain, ClockLightWarn, ClockLights (0.1 s); NoticeSecs, TrainSecs
 // hudsample.go: SampleFrame, SampleLate, SampleLights, SamplePick, SampleCard (example values; hud tests)
@@ -880,6 +905,78 @@ axis rounded to 1/16 px with `math.Round`. The host must walk with exactly this 
 prediction to agree, so the view calls `rules.WalkStep` (which is `sim.WalkStep`, the host's own
 step) and reads the flag bits `rules.HeroAway` and `rules.HeroDead`. `CamInput.X/Y` is what to look at: the Model puts the own 總公司 there during 去開會 and the
 respawn before the fight.
+
+Since M5 (orientation and the creatures' looks; camps.go, fxcamp.go, fxcamp_play.go, fxmesh_camp.go,
+fxorient.go, orient.go, outline.go, plates.go, alerts.go, orientsample.go, config_orient.go). All of it
+is played by `fxState` from the hooks the Model already calls (no change to model.go or events.go):
+`push` reads the creature records into a camp track (each creature's camp from `rules.CampOf`, its
+awake bit `rules.UnitAwake`, a copier jammed while its record's Act is `rules.AnimJam`); `event`
+plays every creature event first (`campEvent`: an EvShot from a creature id 32..47 flies as its own
+piece, a crumpled sheet `MeshBall` from the copier, a `MeshNote` from a note, and is not a plain shot;
+an EvHit from a creature plays its blow, the mugs' gossip, the whiteboard's 「啪！」, the clock's
+「嗶！」 on each 社畜 it hurts; an EvRing T 0 plays the clock's warning for its N ticks and schedules
+the ring, T 1 plays the ring unless the warning already did; a mug's EvDeath makes the others shout
+「我就說吧」), and notes the own 社畜's blows for the plate; `frame` ends with `orientFrame`: the camps by
+state into `Frame.Mini.Camps` (`CampShow{Kind, Half, X, Y, State, Name}`, State `CampGone`,
+`CampIdle`, `CampAwake`: awake by the record or hit in the last `CampFightSecs`; no time until a camp
+returns, which map.md does not give), the creature pieces and lasting looks (an idle camp's marker,
+「待機中」 / the mugs' 「欸你知道嗎…」 on one mug at a time / 「開會中…」 / 「zzz」; the copier's jam,
+a hazard ring, its blinking light and 「卡紙 請洽總務」; the whiteboard's halving while a note of its
+camp lives, a dashed line from each note, a ring and 「待辦未結 傷害減半」), in the fight the range
+outlines (`Frame.Outlines []Outline{Bldg, Alpha}`, each also a `Zone` of `RangeMesh(tier)`, a dashed
+rounded rectangle built at its real size: the box grown by `Building.Range`, 28 dashes, 56 triangles,
+6 px wide, 0.05 units up, within range + 80 px of a standing enemy building, fading in over 40 px;
+since the M5 review only the nearest such building's, 48 long dashes 3 px wide with an inward tick
+on every fourth, 120 triangles, so it traces as one line unlike a unit's ring)
+and the area plate (`Plate{Name, Kind PlateLane|PlateAlley|PlateMarket, Sub, Up, Alpha}`: 1.5 s on
+entering a named area not visited for 20 s and not within 3 s of a blow by or on you; a camp's
+clearing names its creatures, a north-south street's sign points ↓ blue ↑ red); `hud` fills
+`HUDModel.Arrows` (orient.go: `Arrow{Kind ArrowEnemy|ArrowAlly|ArrowBldg, Team, Char, Bldg, X, Y,
+Ang, R, Dist, Flag, Blink}` on the 1x screen; allies off view anywhere, enemies within 400 px or a
+flagged one within 600 px blinking at 2 Hz, your buildings hit in the last 2 s; each badge with its
+tip inside the world view between `ArrowCeil` 54, under the alert line, and `ArrowFloor` 357, over
+the minimap's frame; along the screen line from the view's middle, `CameraPose.EdgeAt`, through
+`CameraPose.Screen`, the game camera's projection; arrows that would overlap slide along their edge),
+`HUDModel.Map` (X held, Countdown to Fight) and each alert line's `Kind`, `Bldg` and building centre
+(alertTags, by the line's words). New meshes: `MeshRange0..2`, `MeshBell` (decals, 31 in all) and
+`MeshBall` (38 flyers); `ShotFromCreature` = `rules.ShotCreature`. Samples: `SampleOrient`,
+`SampleAround`, `SampleBigMap`, `SamplePlate`, `SampleCamp`, `SampleOutline`. Tests: the arrows'
+place and way in 32 ways from five cameras, their targets, spreading; the camps' states, the jam,
+the ring and its dedupe, each camp's looks, the effect-mesh rule and the team-colour rule over every
+creature look and piece, the outline's shape and triangles, the plate rules, the alert tags, the camp
+samples standing free, no allocation once warm, and the camps' share of the effect budget
+(`CampAlphaTris` 500, `CampOpaqueTris` 200; measured 476 and 66 at their heaviest after the review).
+Since the M5 review the whole frame is held to the 600 alpha triangles of 6.6 (budget.go,
+`keepBudget`, TestTheEffectBudgetHoldsWithCamps): the 社畜's own effects reach 576 at their worst,
+so over budget a frame gives up the range outline first, then the camps' lasting looks, then their
+event looks, newest first, never a 社畜's effect. Idle markers show only with the own 社畜 within
+`IdleMarkPx` 300 of the camp's home, lower and smaller; three mugs biting together say 「嘰嘰喳喳」
+once (`MugChatterSecs`); while an area plate shows, no arrow's badge enters the plate's corner
+(`PlateKeepW` 236 x `PlateKeepY` 104, which every plate fits: hud's TestEveryPlateFitsItsCorner).
+The clock's ring is played only on EvRing T 1, never scheduled from the telegraph, and a sleep,
+reset, clear or death of the clock takes its warning away (TestASleepingClockNeverRings). The
+camp numbers the view draws by (`ClockRingPx`, `ClockTellSecs`, `CopierJamSecs`, `CampFadeSecs`,
+the creature ids) are the rules' (`rules.ClockRingPx` … `rules.FirstCreatureID`), not copies.
+
+Since M5 (the creatures as units; creatures.go, smooth.go): the Smoother draws each creature record
+as a `Unit` whose look follows from the newest record alone, so a guest that skipped pictures draws
+what the host does (TestCampsShowOnEveryGuest at a picture a tick, every second and every third): idle
+plays `idle`; awake (`Unit.Awake()`, the record's UnitAwake) the `walk` clip at `AwakeRock` 1.5 (the
+copier, whiteboard and clock never walk: a restless rock); a swing `attack`; the copier jammed
+(`AnimJam`) `attack` held at `JamPoseSecs` 0.3, its lid thrown up; the clock's telegraph (`AnimRing`)
+`walk` at `RingShake` 4; defeated, the death clip as a corpse (a mug or a note only: below). A creature faces the way it moves, else
+south (`SouthYaw`), toward the camera, and the three that stand still always do. A reset fades the
+mugs and notes out over `CampFadeSecs` 0.5 while out of play and in over FadeIn once back on their
+spots (their warp snaps them); the copier, whiteboard and clock never fade, because the host keeps
+their solid box on through a reset, and `dynBoxes` keeps it too (it dropped a fading one, so the
+own 社畜 could be predicted into it: TestAFadingCopierStaysSolid). A fallen copier, whiteboard or
+clock, whose box is off the moment it falls, leaves no body (since the M5 review; it lay 0.6 s,
+long enough for a 社畜 to walk visibly through it): the effects play its fall flat on its spot,
+dust, a ring and 「報廢」 / 「散會」 / 「下班」 (`recCopierFall` …), and every drawn fixed creature
+stands exactly on its record with the predictor's box under it (TestSolidCreaturesDrawnWhereTheyBlock).
+A minion's corpse lies 1.6 s. `CameraPose.Ground` now takes each row's depth along the view axis
+(the slant distance times cos of half the FovY), so its corners are the world view's corners to half
+a pixel (TestScreenIsTheCamerasProjection; it was about 4% wide). `AlertSecs` is 2 s, as map.md says.
 
 ### 2.8 `internal/worldgen` — the static 3D world as data (pure; imports world)
 
@@ -1066,7 +1163,7 @@ world.go (World, Heights, Progress) and studio.go; since M2 buildings.go (the da
 tint per building), fx3d.go (pooled shots) and bodies.go (the bodies drawn in layers); batch.go, decals.go and portraits.go arrive with M3-M7.
 
 ```go
-type Assets struct{ World *worldgen.Scene; Models map[models.Spec]models.Model; Specs []models.Spec; ModelsTook, WorldTook time.Duration }
+type Assets struct{ World *worldgen.Scene; Models map[models.Spec]models.Model; Specs []models.Spec; Fits map[models.Spec][2]float32 /*M5*/; ModelsTook, WorldTook time.Duration }
 type Pending struct{ /* … */ }
 func Prepare() *Pending                 // sync.Once; returns at once; one goroutine builds models, then worldgen.Build with Workers 2: ≤ 2 goroutines
 func (p *Pending) Ready() bool          // never blocks
@@ -1121,6 +1218,45 @@ TestEveryModelLoads asks every 社畜 for it; the picture test adds every 社畜
 the cast pose (castSpots) and the decoy's own wall spots; the teamfight crowd of
 TestLayersDrawLikeSingles and TestTeamfightDraws draws its six 社畜 from all 14 in turn (three
 turns) with a 董事長立牌 among them: 61 bodies in 11 layers, 30 Tetra3D draws (limit 42).
+
+Since M5 nothing in scene3d's effect code changed: the range outlines and the creatures' looks are
+view Zones and Shots in the two effect batches (a creature's piece is a flyer posed by view, so
+`putShot` poses it as it is). fxm5_test.go draws every camp idle and fighting, the clock's ring and
+an outline at both sizes (TestCampLooksDraw) and holds them all with two outlines to the same two
+draws (TestCampLooksDrawFew).
+
+Since M5 (the creatures; creatures.go): a model is fitted to its foot by its widest reach in any
+direction (half the foot's short side), which for the oblong feet of the copier (40x32), the
+whiteboard (40x24) and the clock (32x24) left a 社畜 stopping 7-12 px short of what it saw. So
+each of those three stands on a plinth (`PlinthH` 0.08 units, dark sides, a grey top with a 2 px
+yellow edge) that is its solid box to the pixel, and its model's root is stretched along X and Z
+(never up) until its widest pose in any clip, read with `models.Pose` at 30 a second, is
+`FitMargin` (a quarter px) inside the box (`fitFixed`; the stretch is worked out in Prepare's
+goroutine into `Assets.Fits`, never in an upload slice). They face the camera, so model and map
+axes agree. All plinths are one dynamic batch (opaque; one per camp, so they never overlap on the
+screen) and their bodies join the body layers like any unit, so creatures of a kind share draws:
+TestCampFightDraws counts 20-23 Tetra3D draws for six 社畜 fighting at each kind of camp at
+1536x864 (limit 40). Rings tell a camp's state: grey (`CreatureRingIdle`) while it waits, the HUD's
+camp green (`CreatureRingAwake`) while it fights, both dashed (every other segment), so a creature
+is never read as a 社畜 or a minion; a standing creature's ring is a dashed rectangle `FrameW` 4 px
+wide just inside its box, on its plinth (since the M5 review: outside it, a pressed 社畜's foot ring
+crossed it and seemed to stand inside; now the ring tucks under the plinth's edge). Since the
+review the plinth is a dark rim (`PlinthTop` near black), not a grey slab, and the punch clock is
+drawn `ClockRise` 2 times taller (only upward; hud's bar over it rises with it), so a 社畜
+pressed against it from the south no longer hides it. Mask mode draws a standing creature, body and plinth, as the
+solid it is (`SrcCreature`, after worldgen's sources, with its unit id), hidden in the units-alone
+pass; `asUnits` (tests) draws it as a unit. Tests (creatures_test.go): TestCreaturesDrawnFree (every
+member of every camp on its spot in idle, awake, attack and die poses, and the mugs and notes at the
+wall spots, never under a structure), TestStandingCreaturesAreTheirBox (each in every pose: not one
+pixel beyond its box, a pixel's rasterising aside, and ≥ 95% of it covered while standing),
+TestStandingCreaturesAreStretched, TestNothingDrawnInsideAStandingCreature (社畜, mugs and notes
+pushed against each from 16 ways by phys with its box on, walking, swinging, casting and fallen:
+seen straight down, pusher and creature drawn alone share no pixel, which also catches a 社畜's head
+over a creature shorter than it that the depth test alone misses; 880 units) and its canary
+TestAStandingCreatureCatchesAGhost. TestTopDownNoUnitUnderASolid adds a recorded camp run
+(`recordedCampSpots`: 6 seats from 0:58 with Junglers, Kiters, a Caster and a WallHug, all six put
+round the next camp every 20 s; every kind recorded, the standing creatures as solids) and the same
+shared-pixel check per tile (`planOverlap`).
 
 Tetra3D's own collision and bounds types are never used for gameplay. Statics are shadeless
 (worldgen bakes their light); units get one ambient and one sun. A unit model faces +Z, so the
@@ -1225,6 +1361,30 @@ top bar and keeps off the status icons over a name. In a wave-sized crowd the nu
 up once they run out of dodges (four lines), and a shout may still sit a few lines over its
 caster.
 
+Since M5 (hud; arrows.go, areaplate.go, bigmap.go, orient_test.go): the edge arrows in the team
+colour of what they point at, friend or foe by shape (an ally a square portrait badge with a
+chevron; an enemy a diamond with a solid point and its distance in metres, 「%dm」, on the side
+toward the middle; your building a house pulsing yellow; a flagged enemy's the red 「查」 seal,
+not in its dark half; until portraits are baked a badge is the role's colour with the job's first
+character, so two arrows say which two teammates they mean; the house has a 1 px dark outline),
+kept off the area plate's corner while it shows; the area plate at (4, 32): a lane's green road
+sign (both 總部 with the way to each over the 段), an alley's or clearing's white on dark grey with
+the camp's creatures under its name, 宵夜街's yellow lantern; the alert line one at a time, the
+newest, on a see-through strip with its marker (the building's pip in its team colour, ringed when
+hit, crossed when fallen; the train; a clock); the minimap's camps (a green 2x2 dot while up, a
+pulsing green ring while fought, nothing while they wait) instead of each creature's dot; a
+creature's 18x3 green bar whenever its camp fights or it is hurt (stepped up off a 社畜's name and
+off the other creatures' bars, `creatureBarY`); and, while X is held, the kit
+card in 370 px (a long line runs over two rows, cut nowhere: TestKitCardFitsBesideTheMap) beside
+the big map, 384x216 from the minimap picture with the lanes' and 宵夜街's names, the buildings by
+state, the camps (up, fought, a grey ring when cleared), minions, 社畜 (allies square, enemies
+diamonds), you with 「你在這裡」 (white) placed clear of the names, every label on a see-through
+dark tab, each camp's short name (影印機, 馬克杯, 開會, 打卡鐘) beside its dot where it is clear,
+your view, and a legend of the lamp colours and camp states. The plate and the alert line are not drawn under the card. Tests: every
+M5 element in TestDrawEveryElement, TestTextFits and TestHUDScalesPixelForPixel at both sizes;
+TestArrowsKeepOffTheBars (32 ways, three distances, both sizes: not one pixel on a bar or the
+minimap); TestTheArrowsShowWhoTheyAre; TestCreatureBars; TestTheAlertLineIsOneLine.
+
 ### 2.12 `internal/devdrive` and `internal/proof` (pure)
 
 ```go
@@ -1237,6 +1397,8 @@ func Lane(lane int) Driver            // walk out, hold Attack, press abilities 
 func Chaos(seed uint64) Driver        // random held keys changed every 3-30 ticks, every ability
 func WallHug(seed uint64) Driver      // walks diagonally into the nearest solid edge and keeps pushing
 func Picker(char kit.CharID) Driver   // shows the pick cursor, moves it by presses and locks (a taken card: it keeps trying, the timer picks)
+func Jungler(seed uint64) Driver      // M5: clears its half's copier, mugs and clock (the meeting from level 4), nearest by path, on flow fields over the Walk mask kept off the solid creatures' spots; walks at the camp's nearest creature with Attack held only there; opens a clock only above 85% health and the meeting only once its clock is down; steps aside when caught on a corner; heals home below 25% until 90%; with no camp up, Lane(中路). Every one of the 14 clears its copier, and all but the 秘書 (a support alone cannot outlast the ring) its clock, within 8 min of 1:00 (TestEveryJunglerClearsItsCopierAndClock)
+func Kiter(seed uint64) Driver        // M5: opens its half's mugs or meeting, walks home out of the leash as soon as the camp is awake, rests 3 s once it has reset, again
 func Script(steps ...Step) Driver     // Step{Ticks int; In rules.Input}
 func Duel(lane int, foe game.SeatID) Driver // Lane's walk with Attack held until foe is within 320 px, then at it
 func Inputs(ds map[game.SeatID]Driver, p *rules.Picture) map[game.SeatID]rules.Input
@@ -1326,6 +1488,18 @@ events it passes 1.7 KB.
   every guest and the window together) and the Go heap, and misses the 900 MB budget above it.
   `cmd/shechu3d -cast dir` shoots all 14 社畜 and both 董事長立牌 standing together on 宵夜圓環
   from the game camera (idle, cast, walk, from behind) at `-detail`.
+  Since M5 (camps.go): drivers `jungler` and `kiter` (devdrive's), `camp-caster` (holds a spot round
+  blue's 八卦馬克杯 casting on cooldown) and `campshow`; `-scene camps` (from 1:00, seat 0 a 工程師 put
+  through phys beside each of blue's four camps in turn, idle 2.5 s then fighting it, the clock long
+  enough for its warning and ring; then walking north into the copier's and the clock's south face
+  and west into the copier's east face, pushing on; then X held for the big map; with `-shots` and no
+  `-shot-at` it shoots each moment, the copier's clearing plate first); `-scene campfight` (the bench's
+  camp fight: the six of teamfight-worst at blue's 八卦馬克杯 at level 8 casting on cooldown, put back
+  when knocked off, never before the camp is up since a 社畜 in its area holds it back, the mugs
+  whole and at 50,000 HP so the camp stays in the fight; `-bench` waits until every 社畜 and two of its
+  creatures are within 320 px of it). The ghost check's picture level also takes each picture's
+  copiers, whiteboards and clocks as solids: no other unit's foot, nor the box a guest lerps it
+  across, may overlap one (TestTheGhostCheckSeesCreatures).
 
 ---
 
@@ -1373,7 +1547,7 @@ pictured points with an equal warp counter is still free.
 | 董事長立牌 (decoy) | 24 x 24 | no (placed) | Walk, non-blocking |
 | 八卦馬克杯 | 24 x 24 | yes | Walk |
 | 便利貼 | 16 x 16 | yes | Walk |
-| 白板怪 | 40 x 24 | yes | Walk |
+| 白板怪 | 40 x 24 | never (M5: it stands, question 22) | Walk; also a dynamic solid box while alive |
 | 卡紙影印機 | 40 x 32 | never | Walk; also a dynamic solid box while alive |
 | 打卡鐘 | 32 x 24 | never | Walk; also a dynamic solid box while alive |
 
@@ -1487,8 +1661,10 @@ The view's prediction uses the same phys functions. Section 4.4 has the algorith
 5. **what is drawn** — view: TestLerpNeverEntersSolid (200k random legal pairs near walls),
    TestPredictionMatchesPhys; the view's "pictured position not free" counter stays 0 in every
    recorded run (TestRecordedRunsStayFree). scene3d picture test **TestTopDownNoUnitUnderASolid**
-   (section 8.4), and by eye: `SHECHU_DEBUG=walls` and `devplay -ghostcheck`, which freezes the
-   picture with the offender outlined in red.
+   (section 8.4; since M5 with a recorded camp run, the copier, whiteboard and clock drawn as the
+   solids they are, and the shared-pixel check against them), TestStandingCreaturesAreTheirBox and
+   TestNothingDrawnInsideAStandingCreature (2.10), and by eye: `SHECHU_DEBUG=walls` and `devplay
+   -ghostcheck`, which freezes the picture with the offender outlined in red.
 
 ---
 
@@ -1527,7 +1703,8 @@ type Statuses struct{ N uint8; A [16]Status; ccEnd int32; ccLog [8][2]int32; ccA
 
 type Minion struct{ Core; Lane int8; Grow float64; AtkT int32; Off float64 /*px right of travel it keeps beside the line: its slot's*/ }
 type PickSlot struct{ Cursor int8 /*-1 before the first press*/; Locked bool; Char kit.CharID }
-type Creature struct{ Core; Camp int8; Awake bool; Fade int32; Shots int32; Jam int32; LastHurt, LastHit int32; Hitters [6]int32 }
+type Creature struct{ Core; Camp, Member int8; Grow float64; AtkT, Fade, Shots, Jam, Ring int32 } // as built (M5)
+type Camp struct{ Up, Awake bool; Next, WakeAt, LastHurt, LastDealt, RootAt int32; Target UnitID; Hitters [6]int32 } // one per camp (M5): the camp-wide state; Hitters by seat
 type Building struct{ ID uint8; HP, MaxHP float64; Locked, Fallen, Protected bool; Dark int32; ShotT int32; Target UnitID; Aggro [6]int32; HitAt int32 }
 type Stats struct{ Kills, Deaths, Assists int32; Damage, BldgDamage, Healing float64 } // the result card's counts
 type Missile struct{ From UnitID; Seat int8; Team world.Team; To UnitID; At world.Pt; Speed, Dmg float64; Kind ShotKind; Hit HitKind; Ride []kit.Effect }
@@ -1539,7 +1716,7 @@ type Later struct{ To, Src UnitID; Slot, Lvl int8; Left int32; E kit.Effect }   
 type State struct {
 	Tick uint32; Phase Phase; PhaseT int32; Clock int32 /*fight ticks*/
 	Space *phys.Space; RNG RNG; Cfg Config
-	Heroes [6]Hero; NHeroes int; Bldg [14]Building; Creatures [16]Creature; Decoy [2]Decoy /*by team, M4*/
+	Heroes [6]Hero; NHeroes int; Bldg [14]Building; Creatures [16]Creature; Camps [8]Camp /*M5*/; Decoy [2]Decoy /*by team, M4*/
 	Minions []Minion; Missiles []Missile; Zones []Zone; Hits []Hit; Drops []Drop; Later []Later
 	Pick [6]PickSlot; Kills [2]int; End EndInfo; ev []Event
 }
@@ -1629,7 +1806,10 @@ always returns a free point. Used by 突擊檢查, the 限時動態 return, 轉�
 both halves of 幫您轉接, spawns, respawns, camp resets and 去開會. warp++ each time.
 
 **LineClear** — the "clear straight line" aim check of 陌生開發, 送水來了, 跑腿 and 轉正機會:
-chained 8 px hulls from caster to target on the caster's layer.
+chained 8 px hulls from caster to target on the caster's layer. Since M5 the line to a copier,
+whiteboard or clock leaves that creature's own dynamic box out (`LineClearSkip`, map.md 12.5: the
+line is clear on the walk grid), since a line to its centre always ends inside its box; every other
+box and the mask still count, and the move itself is swept against the box and stops at its face.
 
 **Minions** steer to a point 40 px ahead of their projection on the polyline, clamped to 68 px off
 it. If that point is not free they shift it right of travel in 8 px steps (up to 64). Knockbacks,
@@ -1637,14 +1817,16 @@ pulls and swaps on a minion go through Sweep and Place on MinionLane, so a minio
 外送弄 stops at the band's curb. Minions never need path-finding; nothing else does either
 (chasing creatures and taunted 社畜 may stick on corners; resets and short taunts cover it).
 
-**Immovable**: the copier and the clock are fixed bodies plus dynamic boxes while alive;
-knockback, pull and swap skip them. The decoy is a fixed, non-blocking body placed with a 24 px
+**Immovable**: the copier, the whiteboard (M5, question 22) and the clock are fixed bodies plus
+dynamic boxes while alive; knockback, pull and swap skip them. The decoy is a fixed, non-blocking body placed with a 24 px
 foot.
 
 ### 4.5 Auto-aim (`aim.go`)
 
 One `Nearest(from world.Pt, q Query) UnitID` over every live unit, skipping dead, 去開會 and fading
-units. Unit distance is centre to centre; to a building, from its box edge. Ties: distance, then
+units. Unit distance is centre to centre; to a building, and since M5 to a copier, whiteboard or
+clock (solid boxes), from its box edge (`creatureDist`): measured to the centre, a melee 社畜 pressed
+against a copier's corner, 42 px from its centre, could never hit it. Ties: distance, then
 HP%, then seat (heroes) or the mirror-paired spawn index (never team). The Query carries:
 - kind ladders: normal attack = enemy 社畜/decoy, minion, valid building, then creature; enemy-aimed
   ability = enemy 社畜/decoy, then minion, then creature; "enemy 社畜" abilities never fall back;
@@ -1869,6 +2051,31 @@ Rules that are easy to miss (numbers in `sim/config.go`):
   moves); knockback, pull and swap skip it.
 - **Control on the clock**: nothing. Every control, slow and displacement is ignored (its rings
   keep their timer); damage and damage-taken modifiers still apply.
+- **As built (M5).** A camp appears at `CampFirst` (or on the fight's first tick when the clock
+  starts later), then `CampRespawn`/`ClockRespawn` after its last creature died, with each member
+  spawned on its `world.Camp.Spots` spot; it waits while a 社畜 in play stands in its area or any
+  live foot (社畜, decoy, minion, creature) or a dead 社畜's body (pictured lying where it fell
+  until it respawns, `corpseOn`) overlaps a member's foot on its spot, so a solid box never turns
+  on over anyone, nor over a body every screen draws; the box goes off as its creature falls. Each
+  fixed member owns one of phys's `MaxDynamic` boxes; `setSolid` panics on a slot beyond them
+  (TestEverySolidCreatureHasABox), so a walk-through creature cannot pass quietly. A camp wakes on the first
+  社畜 damage (area, chain and DoT included) and its creatures act only while it is awake (an
+  aggro or a taunt on an idle creature waits for that). `campThink` takes the newest hitter of
+  the tick before (the nearest to home among several) as the target, keeps it while it is in play
+  within the leash, else the nearest hitter of the last 4 s inside the leash, else resets; it
+  also resets on 4 s with no 社畜 damage and, except the copier's camp, on 4 s since it woke or
+  last dealt damage. A reset fades every standing creature for exactly 0.5 s (out of play), then
+  `Place`s it on its spot through phys (a fixed one's box off for the Place and on after) whole,
+  warp++, its reload cleared (`AtkT` 0: it strikes on its next wake's first tick, as a new camp).
+  The copier's jam comes after its reload: after every third shot it is stuck `CopierJam` 2 s and
+  only then reloads, so its shots are 1.4, 1.4, 3.4 s apart (84, 84, 204 ticks), the cycle
+  map.md's difficulty check ("about 300 damage" to a level-1 marksman) fits. The mugs' speed-up multiplies: × 1/1.25 per broken mug (0.8 s, then 0.64 s). The
+  whiteboard's root lands on its first slam at least 10 s after it woke, then once every 10 s,
+  through `control` (chain rules apply). A clock's first ring is 4 s after it wakes (EvRing T 0 at
+  3.4 s, T 1 with the hits at 4 s); it ignores control and its timer. The walkers (mugs, notes)
+  Slide toward their target until in reach, never a step that takes them farther than the leash
+  from home, and back to their spots when idle; separation is within a camp. Shots fly at
+  `CopierShotSpeed` 360 and `NoteShotSpeed` 300 px/s (map.md gives none).
 - **Camp XP is whole numbers per creature**, rounded half up after the format factor, then split
   between the 社畜 in range (the split itself keeps fractions, summed in seat order):
 
@@ -1974,7 +2181,7 @@ tower fights, so if the glow is cut, drop ShotT first (it would also defeat any 
 ```go
 type EvKind uint8 // EvShot EvHit EvHeal EvCast EvNoTarget EvChain EvRing EvDeath EvBldgDown EvUnlock
                   // EvLevel EvRespawn EvMeeting EvBack EvWave EvAlert EvCountdown EvGo EvPickMove
-                  // EvPickLock EvEnd EvCancel (M3) EvRecast EvLand (M4)
+                  // EvPickLock EvEnd EvCancel (M3) EvRecast EvLand (M4) EvCamp (M5: N the camp, T CampUp/Wake/Reset/Sleep/Cleared, A the 社畜)
 type Event struct{ K EvKind; A, B UnitID; X, Y int16; N int16; T uint8 }
 ```
 
@@ -2167,7 +2374,8 @@ runs off the game goroutine on at most 2 goroutines, and is also measured on one
 - **Effects**: text and icon effects (「退」, 「查」, 「嗶！」, NT$, stun stars, tape, coffee cup) are 2D
   stamps at `Project`; volumetric and ground effects are pooled 3D meshes (shots ≤ 24 triangles;
   zones as rings and filling discs; range outlines a dashed 56-triangle ribbon; heights 0.03 blob,
-  0.04 ring, 0.05 zone, 0.06 outline). Shots arc with apex max(1.2, `MaxAlong` + 0.5), so paper
+  0.04 ring, 0.045 zone, 0.05 outline: since M5 the outline is a decal under the effect-mesh rule, so
+  at most `FxDecalMaxH` 0.05). Shots arc with apex max(1.2, `MaxAlong` + 0.5), so paper
   visibly flies over roofs. `fxdata` maps all 42 abilities to a recipe (tested).
 - **Screen HUD** (map.md section 10): top bar (7 building icons and kills per team, clock with
   末班捷運 and 熄燈 states); bottom bar (56x56 portrait baked from the 3D model, HP and XP bars, three
@@ -2501,7 +2709,7 @@ the sim is 5-10x slower; 7.6):
 | Worst frame ≤ 1.7 KB, typical ≤ 1.25 KB | CI, size_test |
 | Triangles: 社畜 700-950, minion ≤ 160, creature ≤ 170, in view ≤ 9,000, batch ≤ 20,000 | CI, models/worldgen |
 | sim.Step + Picture ≤ 32 allocations | CI, TestStepAllocs |
-| sim.Step p99 ≤ 1.0 ms worst fight (6 casting, 54 minions, 16 creatures) | Mac, BenchmarkStepWorst, `SHECHU_BUDGET=1` |
+| sim.Step p99 ≤ 1.0 ms worst fight (6 casting, 54 minions, 16 creatures) | Mac, BenchmarkStepWorst (its "camps" case: from 1:00, the 16 creatures up and six camps awake with a level-8 社畜 at each, beside the 54-minion lane fight), `SHECHU_BUDGET=1` |
 | Render p99 ≤ 8 ms, frame p99 ≤ 10 ms at k = 2, worst teamfight; 60 s run ≤ 3 frames over 16.7 ms | Mac, `devplay -bench` (`SHECHU_PERF=1` for the scene3d test) |
 | Load ≤ 1.5 s, upload ≤ 300 ms, RSS ≤ 900 MB | Mac, `devplay -bench`, BenchmarkWorldgenBuild |
 | view Frame ≤ 0.3 ms for 76 units | Mac, BenchmarkFrameModel |
@@ -2690,6 +2898,48 @@ on day one of M1, so everyone builds against it.
 - See: jungle clears between lanes; camps reset when kited; plates and arrows guide you.
 - Checks: camp tests of 8.1 (including the XP table for all three formats); respawn-waits tests;
   picture test includes creatures.
+- As built (rules side): sim camp_test.go (appearing at 1:00 on the spots, growth, respawn 75 /
+  90 s from the last death, the waits for a 社畜 in the area and a decoy's foot on a spot, the
+  idle-camp aim rule for attacks and abilities and "enemy 社畜" rows, areas and jumps waking idle
+  camps, the XP table of 4.11 for all three formats and its sharing within 220 / 300 px),
+  camp_fight_test.go (copier 84-tick shots and a 120-tick jam after every third, stun pauses it,
+  silence does not, aggro makes it shoot 客服; resets on no damage, on no damage dealt, the copier
+  exempt; leash and aggro switch; latest attacker; the mugs' 60 / 48 / 38-tick intervals; the
+  whiteboard's 50% while a note lives and its roots; the clock's 204 / 240 / 360-tick telegraph,
+  ring and sleep, 60 × growth to both teams within 200 px, control ignored, marks kept; minions
+  and buildings ignore creatures), camp_hardrule_test.go (a 社畜 knocked into the copier stops
+  touching its box; a swap beside the clock; a dash and walks into the whiteboard, copier and
+  clock; a mug knocked to a wall; a solid camp never appears on a 社畜; CheckSolid names a
+  creature in a box), camp_play_test.go (TestLongPlayWithCamps 20 seeds × 5 min of all 14 at the
+  camps, zero violations; TestCampFightsAreMirrors; same seed same match; allocations); rules
+  creatures_test.go (the 16 records, the awake bit, EvCamp, frames within 1.7 KB and 20
+  events); proof camps_test.go (TestCampSoak in every format with Jungler and Kiter drivers and
+  the creature picture guard, and its canary); devdrive jungle_test.go. The whiteboard's solid
+  box needs `phys.MaxDynamic` 6, raised from 4 by the screen side's pass (phys/config.go, and
+  TestSpawnSetsTheKind's whiteboard row now fixed), so the whiteboard is solid and its tests run.
+- As built (screen side): the creatures drawn from their records (view creatures.go: idle, awake,
+  attacking, jammed, telegraphing and fallen looks, the reset fade of the mugs and notes, the same
+  on a guest that skips pictures, a fading standing creature still solid for the prediction), the
+  copier, whiteboard and clock stretched over plinths that are their solid boxes, creature rings by
+  camp state, the picture tests with creatures (scene3d 2.10), `CameraPose.Ground` exact and the
+  alert line 2 s (2.7), devplay's `jungler`, `kiter`, `-scene camps`, `-scene campfight` and the ghost
+  check against creature boxes (2.13). Screenshots of every camp idle and fought at both sizes, a
+  社畜 pushed against the copier (from the south and the east) and the clock, the alert line with
+  the house arrow (red's 中路 營業所 under siege, off screen), the 影印巷 plate, red's range
+  outlines on 中路 and the big map were read and are in `/tmp/claude-501/m5/` on the Mac used.
+  Tetra3D draws (counted by the tests at 1536x864): a fight of six 社畜 at each kind of camp 20-23
+  (TestCampFightDraws, limit 40), the 61-body teamfight 30 (unchanged: the plinth batch is hidden
+  while empty), effects 2 more. Bench (`devplay -bench -detail 2 -seconds 30s -warmup 5s`,
+  1536x864, vsync, three runs each on the M3 Pro, load average 2.4-4.0 from other people's work, so
+  not an idle machine): `-scene campfight` render p99 3.19 / 3.31 / 3.31 ms (median 2.7-2.8), draw
+  p99 3.8-3.9 ms, frame median 8.5-8.6 ms and p99 15.8 / 18.6 / 20.1 ms with 21-43 of about 2,900
+  frames over 16.7 ms, peak RSS 881-894 MB; `-scene teamfight-worst` render p99 5.56 / 5.52 / 5.49
+  ms (median 5.07), draw p99 6.0 ms, frame median 9.5-9.7 ms and p99 22.0-23.1 ms with 211-224 of
+  about 2,400 over 16.7 ms, RSS 947-981 MB; run again after hiding the empty plinth batch: render
+  p99 7.04 / 8.07 / 5.62 ms (one run over 8 ms at a load of 3.3), frame p99 22.6-22.8 ms, 150-200
+  over, RSS 903-949 MB. So render stays inside 8 ms in the camp fight by far and in the lane fight
+  but for one busy run; the frame p99 and the 900 MB RSS of the 6-seat process are still missed in
+  the lane fight, as at M4 (question 13).
 
 **M6 — Network and performance hardening.**
 - Built: 去開會, forfeit, short-handed bonus; smoothing and prediction refinements; full loopback,
@@ -2958,3 +3208,33 @@ Intel Macs; a balance tool beyond `proof` (a `cmd/balance` comes after v1 if pla
     turn the caster the way they go. (viii) 查帳's bleed lands on the decoy (it is damage over
     time, which the decoy takes; the mark itself does not), and 改需求's once-per-4-s window is used
     even when the first cast added nothing: both left as built (the rules reviewer's readings).
+21. **Readings of map.md on screen at M5 (decided at M5, change if you like).** (a) A cleared camp
+    is absent from the minimap (map.md) and a grey ring on the big map, with no time until it comes
+    back: map.md gives none, and the wait stretches while a 社畜 stands in its area, so any number
+    shown would be wrong. (b) The alert line lasts `AlertSecs` 2 s, as map.md says (3 s until the
+    M5 screen pass); one line shows at a time, the newest. (c) An enemy arrow's distance is in metres (32 px, a unit,
+    is a metre: 「12m」). (d) Besides map.md's enemy and ally arrows, your building under attack gets
+    a house arrow (the task list of M5). (e) A camp's clearing plate names its creatures under its
+    name (「通宵影印室」 over 「卡紙影印機」). (f) The 「查」 seal on a flagged enemy's arrow is in the
+    seal's red ink, as map.md and 6.7 ask, though red is a team's colour; it has a white edge so it
+    reads on a red team's arrow. (g) Arrows sit below y 54, under the alert line, so the top edge of
+    the world view holds none. *Recommendation: as built.*
+22. **Camps as built at M5 (the rules side; change if you like).** (a) **The whiteboard stands
+    still** and is a solid box like the copier and the clock (the owner's hard rule as given for
+    M5: "creatures that stand still … are themselves solid things"), where map.md gives it 50 px/s:
+    so it slams only what stands within 50 px of its centre, knockbacks, pulls and swaps skip it,
+    and a 社畜 farming it from beyond its reach with its notes dead resets it after 4 s.
+    `world.FixedKind` says so; phys holds 6 dynamic boxes (`MaxDynamic`, raised from 4 at M5) and
+    phys's TestSpawnSetsTheKind row for KindBoard reads fixed. (b) The mugs' +25%
+    attack speeds multiply (two broken: × 0.64, not × 0.67). (c) The whiteboard's first root
+    comes with its first slam 10 s after it woke. (d) The clock's first ring is 4 s after it
+    wakes. (e) A camp's target is the newest hitter, the nearest to its home when several hit in
+    one tick, so no seat order decides it. (f) Creatures go only for 社畜; the decoy is not one to
+    them. (g) An aggro or taunt on an idle creature does not wake its camp: only damage does.
+    (h) Since the M5 review: the copier's 2 s jam follows its 1.4 s reload (shots 1.4, 1.4, 3.4 s
+    apart), the reading map.md's own difficulty check fits (it was 1.4, 1.4, 2.0 s); reach and
+    area to a copier, whiteboard or clock are to its box edge, as to a building's; a line ability
+    may lock onto one (the line leaves the target's own box out); a reset camp's reload is cleared;
+    and a camp also waits for a dead 社畜's body on a spot.
+    *Recommendation: (a) as built if you meant the whiteboard to stand; else give it back its
+    50 px/s and drop its box (one row of `creatureStats`, one line of `FixedKind`).*

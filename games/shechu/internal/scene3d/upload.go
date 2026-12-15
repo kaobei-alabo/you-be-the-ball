@@ -197,6 +197,9 @@ func (g *gpuWorld) addTemplate(s models.Spec) error {
 	if err != nil {
 		return err
 	}
+	if f, ok := g.assets.Fits[s]; ok {
+		t.fit = f
+	}
 	g.tmpls[s] = t
 	return nil
 }

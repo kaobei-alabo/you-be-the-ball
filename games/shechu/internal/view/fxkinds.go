@@ -100,6 +100,7 @@ func lastingRec(k uint8) *FxRecipe {
 // and decoys, so a new decoy is seen set and a decoy gone is seen fall.
 func (s *fxState) push(p *rules.Picture) {
 	s.reset()
+	s.camps.push(p, s.world())
 	s.flagged = 0
 	now := float64(p.Tick)
 	for i := range s.zones {

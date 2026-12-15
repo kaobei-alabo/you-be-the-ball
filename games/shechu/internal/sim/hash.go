@@ -40,6 +40,7 @@ func (s *State) Hash() uint64 {
 		e.i32(m.AtkT)
 		e.f64(m.Off)
 	}
+	e.camps(s)
 	e.u32(uint32(len(s.Missiles)))
 	for i := range s.Missiles {
 		e.missile(&s.Missiles[i])
@@ -207,6 +208,37 @@ func (e *hashEnc) lasting(s *State) {
 		e.u16(uint16(p.To))
 		e.f64(p.Dmg)
 	}
+}
+
+// camps writes the neutral camps and their creatures (M5).
+func (e *hashEnc) camps(s *State) {
+	for i := range s.Creatures {
+		c := &s.Creatures[i]
+		e.core(&c.Core)
+		e.u8(uint8(c.Camp))
+		e.u8(uint8(c.Member))
+		e.f64(c.Grow)
+		e.i32(c.AtkT)
+		e.i32(c.Fade)
+		e.i32(c.Shots)
+		e.i32(c.Jam)
+		e.i32(c.Ring)
+	}
+	for i := range s.Camps {
+		c := &s.Camps[i]
+		e.bool(c.Up)
+		e.bool(c.Awake)
+		e.i32(c.Next)
+		e.i32(c.WakeAt)
+		e.i32(c.LastHurt)
+		e.i32(c.LastDealt)
+		e.i32(c.RootAt)
+		e.u16(uint16(c.Target))
+		for _, t := range c.Hitters {
+			e.i32(t)
+		}
+	}
+	e.bool(s.noCamps)
 }
 
 // zone writes one lasting area.

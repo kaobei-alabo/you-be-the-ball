@@ -176,6 +176,7 @@ func (s *State) statusTicks() {
 	for i := range s.Minions {
 		s.tickUnit(&s.Minions[i].Core)
 	}
+	s.creatureTicks()
 	s.decoyTicks()
 	s.Hits = append(s.Hits, s.pans...)
 	clear(s.pans)
@@ -183,6 +184,7 @@ func (s *State) statusTicks() {
 	s.laterTicks()
 	s.dropTicks()
 	s.zoneTicks()
+	s.clockRings()
 }
 
 // tickUnit ticks one unit's statuses and its chain record.
@@ -192,7 +194,7 @@ func (s *State) tickUnit(c *Core) {
 	}
 	to := c.ID
 	if c.St.tick(func(src UnitID, dmg float64) {
-		s.queueHit(Hit{From: src, Seat: s.seatOf(src), Team: enemy(c.Team), To: to, Dmg: dmg, Kind: HitDoT})
+		s.queueHit(Hit{From: src, Seat: s.seatOf(src), Team: s.teamOf(src), To: to, Dmg: dmg, Kind: HitDoT})
 	}) {
 		s.controlEnded(c)
 	}

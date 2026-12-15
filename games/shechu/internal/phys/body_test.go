@@ -104,7 +104,7 @@ func TestSpawnSetsTheKind(t *testing.T) {
 		{world.KindDecoy, walk, true},
 		{world.KindCopier, walk, true},
 		{world.KindMug, walk, false},
-		{world.KindBoard, walk, false},
+		{world.KindBoard, walk, true},
 		{world.KindNote, walk, false},
 		{world.KindClock, walk, true},
 	} {

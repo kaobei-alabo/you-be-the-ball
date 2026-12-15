@@ -97,6 +97,13 @@ const (
 	heroBarH   = 5
 	minionBarW = 12
 	minionBarH = 2
+	// A creature's bar: wider than a minion's, in the camps' green (M5),
+	// short enough that three mugs' bars side by side stay apart; a bar
+	// that would cross a 社畜's name or another creature's bar steps up at
+	// most creatureBarDodges times.
+	creatureBarW      = 18
+	creatureBarH      = 3
+	creatureBarDodges = 4
 	// stampDodges is how many lines a shout may move up to keep clear of
 	// the 社畜's names.
 	stampDodges = 4

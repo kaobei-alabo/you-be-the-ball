@@ -37,6 +37,7 @@ func New(cfg Config) *State {
 		h.Facing, h.Walked = homeFacing[t], homeFacing[t]
 	}
 	s.initBuildings()
+	s.initCamps()
 	return s
 }
 
@@ -160,22 +161,25 @@ func (s *State) stepCountdown() {
 }
 
 // stepFight is one tick of the fight, in the order of architecture 4.3
-// (step 0, the keys, is Step's). Creatures (6) join with M5; the minion
-// seams are wave.go's.
+// (step 0, the keys, is Step's). The minion seams are wave.go's, the
+// camps' camp.go's and creature.go's.
 func (s *State) stepFight() {
 	s.Clock++               // 1
 	s.clockEvents()         // 1: 14:00, 15:00, 19:00
 	s.meetings()            // 2: away 社畜 go to their meeting
 	s.waves()               // 2
+	s.campSpawns()          // 2: camps appear once nothing stands in their way
 	s.respawns()            // 2
 	s.statusTicks()         // 3: statuses, control, cooldowns, zones, last tick's pans
 	s.heals()               // 3: regeneration, 總公司 and 人資
 	s.heroCasts()           // 4: presses, wind-ups, releases
 	s.heroAttacks()         // 4
 	s.minions()             // 5
+	s.creatures()           // 6: camps think, creatures fade home or strike
 	s.buildings()           // 7
 	s.moveHeroes()          // 8
 	s.moveMinions()         // 8
+	s.moveCreatures()       // 8
 	s.arrivals()            // 8: the ends of the 社畜's own moves
 	s.flights()             // 9: shots …
 	s.drops()               // 9: … and the areas that land later

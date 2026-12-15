@@ -13,9 +13,9 @@ import (
 // DrawScreen draws the screen HUD at 768x432 and puts it on dst k times
 // larger with the nearest filter (map.md section 10): the pick grid while
 // the Frame carries one; else the top bar, the bottom bar, the minimap,
-// the 15:00 train and the alert line, and in the Ending the 大樓熄燈
-// notice or the end banner, then the result card; and while X is held
-// the kit card.
+// the edge arrows, the area plate, the 15:00 train and the alert line,
+// and in the Ending the 大樓熄燈 notice or the end banner, then the result
+// card; and while X is held the kit card, beside the big map (M5).
 func (h *HUD) DrawScreen(dst *ebiten.Image, f *view.Frame, k int) {
 	l := h.begin(dst, k)
 	if f.Pick != nil {
@@ -26,10 +26,21 @@ func (h *HUD) DrawScreen(dst *ebiten.Image, f *view.Frame, k int) {
 	h.topBar(l, f)
 	h.bottomBar(l, f)
 	h.minimap(l, f)
-	h.notices(l, f)
-	if e := f.End; e != nil && f.Phase == rules.PhaseEnding {
+	covered := f.HUD.Map || (f.HUD.Card && f.HUD.Picked) // the card and the big map cover the plate and the line
+	if !covered {
+		h.plate(l, f.Plate)
+	}
+	h.arrows(l, f) // over the plate: an arrow matters more than a name
+	h.notices(l, f, covered)
+	switch e := f.End; {
+	case e != nil && f.Phase == rules.PhaseEnding:
 		h.ending(l, f, e)
-	} else if f.HUD.Card && f.HUD.Picked {
+	case f.HUD.Map:
+		if f.HUD.Card && f.HUD.Picked {
+			h.kitCardIn(l, f.HUD.Char, kitSideR)
+		}
+		h.bigMap(l, f)
+	case f.HUD.Card && f.HUD.Picked:
 		h.kitCard(l, f.HUD.Char)
 	}
 	h.end(dst, l, k)

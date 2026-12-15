@@ -9,7 +9,8 @@ import (
 
 // deaths is step 11 of 4.3: every unit the tick's hits brought to 0, in
 // the order it happened. A 社畜 leaves the map until its respawn and its
-// killers share the XP; a minion gives its XP to the enemy 社畜 near it and
+// killers share the XP; a creature gives its camp XP to the killer's team
+// (camp.go); a minion gives its XP to the enemy 社畜 near it and
 // is removed; a building falls, opens the next ones and pays every enemy
 // 社畜. The 總公司's fall itself is the end rules' (step 12).
 func (s *State) deaths() {
@@ -22,6 +23,8 @@ func (s *State) deaths() {
 			s.heroDies(s.heroOf(d.id), d.by)
 		case s.decoyOf(d.id) != nil:
 			s.decoyDies(s.decoyOf(d.id), d.by)
+		case s.creatureOf(d.id) != nil:
+			s.creatureDies(s.creatureOf(d.id), d.by)
 		case d.id >= IDMinion:
 			s.minionDies(d.id, d.by)
 		default:

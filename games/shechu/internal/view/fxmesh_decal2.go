@@ -69,6 +69,8 @@ func makeDecal2(b *mb, id MeshID) {
 		b.flat(withA(fxCarpet, 0.95), FxV{-0.9, FxDecalH, -0.52}, FxV{0.9, FxDecalH, -0.52}, FxV{0.9, FxDecalH, 0.52}, FxV{-0.9, FxDecalH, 0.52})
 	case MeshCardboard:
 		b.cardboard()
+	default:
+		makeDecal3(b, id)
 	}
 }
 

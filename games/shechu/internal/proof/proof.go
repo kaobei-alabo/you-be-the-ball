@@ -183,12 +183,16 @@ type guard struct {
 func newGuard(sp *phys.Space) guard { return guard{sp: sp, foot: world.FootOf(world.KindHero)} }
 
 // check is the picture-level hard rule (architecture 8.2) for the 社畜 in
-// play, the minions and the decoys in p, against the one before it.
+// play, the decoys, the creatures and the minions in p, against the one
+// before it.
 func (g guard) check(prev, p *rules.Picture) error {
 	if err := g.checkHeroes(prev, p); err != nil {
 		return err
 	}
 	if err := g.checkDecoys(p); err != nil {
+		return err
+	}
+	if err := g.checkCreatures(prev, p); err != nil {
 		return err
 	}
 	return g.checkMinions(prev, p)

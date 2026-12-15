@@ -34,14 +34,15 @@ func (s *State) areaUnits(ctx *castCtx, a *kit.Ability, target UnitID) []UnitID 
 	case kit.AreaLine:
 		out = s.inLine(out, ctx, a.Area)
 	case kit.AreaChain:
-		out = s.chain(out, target, a.Area)
+		out = s.chain(out, ctx.h.Team, target, a.Area)
 	}
 	s.area = out
 	return out
 }
 
 // inCircle appends every unit in play within r px of c, in id order
-// (社畜, buildings, decoys, minions).
+// (社畜, buildings, creatures, decoys, minions). Areas touch the creatures
+// of idle camps too, and wake them (map.md section 6).
 func (s *State) inCircle(out []UnitID, c world.Pt, r float64) []UnitID {
 	for i := range s.NHeroes {
 		if h := &s.Heroes[i]; h.inPlay() && h.HP > 0 && world.DistPx(c, h.Body.Pos()) <= r {
@@ -52,6 +53,11 @@ func (s *State) inCircle(out []UnitID, c world.Pt, r float64) []UnitID {
 	for i := range s.Bldg {
 		if !s.Bldg[i].Fallen && boxDist(c, w.Buildings[i].Box) <= r {
 			out = append(out, BldgID(i))
+		}
+	}
+	for i := range s.Creatures {
+		if cr := &s.Creatures[i]; cr.Body.Live() && cr.HP > 0 && cr.Fade == 0 && creatureDist(cr, c) <= r {
+			out = append(out, cr.ID)
 		}
 	}
 	for t := range s.Decoy {
@@ -127,11 +133,13 @@ func stripCrosses(from world.Pt, ux, uy float64, ar kit.Area, b world.Box) bool 
 }
 
 // chain appends the target and then up to ar.Jumps more units, each the
-// nearest enemy unit within ar.R of the last that has not been hit
-// (行銷's 爆紅): 社畜, the decoy and minions; buildings are skipped. Like
-// every area it ignores walls, so a jump never moves anyone. A chain at a
-// building (which no enemy-aimed row picks) does not jump.
-func (s *State) chain(out []UnitID, target UnitID, ar kit.Area) []UnitID {
+// nearest unit within ar.R of the last that has not been hit, among the
+// caster's enemies (行銷's 爆紅): 社畜, the decoy, minions and neutral
+// creatures (map.md 12.27; a jump that touches an idle camp wakes it);
+// buildings are skipped. Like every area it ignores walls, so a jump never
+// moves anyone. A chain at a building (which no enemy-aimed row picks)
+// does not jump.
+func (s *State) chain(out []UnitID, caster world.Team, target UnitID, ar kit.Area) []UnitID {
 	if target == 0 {
 		return out
 	}
@@ -139,10 +147,7 @@ func (s *State) chain(out []UnitID, target UnitID, ar kit.Area) []UnitID {
 	if _, isBldg := bldgIndex(target); isBldg {
 		return out
 	}
-	team := s.teamOf(target)
-	if team != world.TeamBlue && team != world.TeamRed {
-		return out // a neutral creature (M5): no team of its own to jump through
-	}
+	team := enemy(caster)
 	for range ar.Jumps {
 		last, _ := s.pointOf(out[len(out)-1], world.Pt{})
 		var p pick
@@ -160,6 +165,13 @@ func (s *State) chain(out []UnitID, target UnitID, ar kit.Area) []UnitID {
 			if m := &s.Minions[i]; m.Team == team && m.HP > 0 && m.Body.Live() && !hasID(out, m.ID) {
 				if d := world.DistPx(last, m.Body.Pos()); d <= ar.R {
 					p.offer(cand{id: m.ID, d: d, hp: share(m.HP, m.MaxHP), rank: 1, index: m.Spawn})
+				}
+			}
+		}
+		for i := range s.Creatures {
+			if cr := &s.Creatures[i]; cr.Body.Live() && cr.HP > 0 && cr.Fade == 0 && !hasID(out, cr.ID) {
+				if d := world.DistPx(last, cr.Body.Pos()); d <= ar.R {
+					p.offer(cand{id: cr.ID, d: d, hp: share(cr.HP, cr.MaxHP), rank: 3, index: cr.Spawn})
 				}
 			}
 		}
@@ -188,8 +200,8 @@ func (s *State) who(ctx *castCtx, w kit.Who, id, target UnitID) bool {
 	_, bldg := bldgIndex(id)
 	hero := s.heroOf(id) != nil
 	decoy := s.decoyOf(id) != nil
-	foe := team == enemy(ctx.h.Team)
-	mine := team == ctx.h.Team && !decoy // a decoy is nobody's teammate
+	foe := team == enemy(ctx.h.Team) || s.creatureOf(id) != nil // creatures are everyone's enemies
+	mine := team == ctx.h.Team && !decoy                        // a decoy is nobody's teammate
 	switch w {
 	case kit.WhoTarget:
 		return id == target

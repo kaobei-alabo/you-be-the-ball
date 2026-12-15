@@ -75,11 +75,6 @@ type Zone struct {
 	Col  color.NRGBA
 }
 
-// Outline is a dashed range outline.
-type Outline struct {
-	X, Y, R float64
-}
-
 // Stamp is a 2D text effect drawn at a projected point (「退」, 「查」,
 // 「錄音中」, 「乾杯！」 …), in its colour, fading with Alpha.
 type Stamp struct {

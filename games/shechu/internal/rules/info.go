@@ -11,7 +11,7 @@ import (
 
 // Info is 社畜亂打 for the lobby. Version is "0.N" while the game is being
 // built, bumped whenever Picture, Input or Event change; "1" when done.
-var Info = game.Info{ID: "shechu", Name: "社畜亂打", Version: "0.5", MinPlayers: 2, MaxPlayers: 6,
+var Info = game.Info{ID: "shechu", Name: "社畜亂打", Version: "0.6", MinPlayers: 2, MaxPlayers: 6,
 	PlayerStep: 2, Bots: false, Mode: game.Realtime, Options: options()} // 分隊, 選角時間, 節奏
 
 // ErrUneven refuses an odd number of players, so the rules never depend on

@@ -49,4 +49,18 @@ const (
 	// Picker: hold an arrow on one frame and let go on the next, so each
 	// hold is a press (the rules see edges).
 	pickCols = 7
+
+	// Jungler and Kiter: within jungleNear px of a camp's home the driver
+	// fights there (pressing abilities); the Jungler goes home to heal
+	// below jungleLow percent of its health until it has jungleWell, and
+	// takes on the meeting from level jungleMeetLvl; the Kiter rests kiteRest
+	// frames after a camp it kited has reset.
+	jungleNear    = 80.0
+	jungleLow     = 25
+	jungleWell    = 90
+	jungleMeetLvl = 4
+	jungleClockHP = 85 // the Jungler opens a clock only above this share of its health
+	jungleStuck   = 45 // frames walking without moving before it steps aside …
+	jungleNudge   = 30 // … for this many frames
+	kiteRest      = 180
 )

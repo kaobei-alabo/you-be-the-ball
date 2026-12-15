@@ -43,13 +43,24 @@ func (h *HUD) DrawWorld(dst *ebiten.Image, f *view.Frame, p Projector, k int) {
 	slices.SortFunc(h.order, func(a, b drawn) int { return int(a.sy - b.sy) })
 	fs := h.facesAt(k)
 	kk := float64(k)
+	h.campBars = h.campBars[:0]
 	for _, d := range h.order { // minions and creatures first: a 社畜's bar and name are never under theirs
 		if u := &f.Units[d.i]; u.Kind != world.KindHero {
-			if u.MaxHP > 0 && u.HP < u.MaxHP {
-				w, hh := minionBarW*kk, minionBarH*kk
-				bar(dst, d.sx-math.Round(w/2), d.sy-hh, w, hh, kk, float64(u.HP)/float64(u.MaxHP), colTeam[min(int(u.Team), 2)], colFrame)
+			bw, bh, c := float64(minionBarW), float64(minionBarH), color.Color(colTeam[min(int(u.Team), 2)])
+			show := u.MaxHP > 0 && u.HP < u.MaxHP
+			y := d.sy
+			if u.Kind >= world.KindCopier { // a creature: wider, green, whenever its camp fights
+				bw, bh, c = creatureBarW, creatureBarH, colCamp
+				show = u.MaxHP > 0 && (show || u.Status&uint32(rules.UnitAwake) != 0)
+				if show {
+					y = h.creatureBarY(f, d.sx, d.sy, bw*kk, bh*kk, kk, fs)
+				}
 			}
-			h.headIcons(dst, u, d.sx, d.sy-minionBarH*kk-2*kk, kk)
+			if show {
+				w, hh := bw*kk, bh*kk
+				bar(dst, d.sx-math.Round(w/2), y-hh, w, hh, kk, float64(u.HP)/float64(u.MaxHP), c, colFrame)
+			}
+			h.headIcons(dst, u, d.sx, y-bh*kk-2*kk, kk)
 		}
 	}
 	h.nameBoxes = h.nameBoxes[:0]
@@ -66,19 +77,53 @@ func (h *HUD) DrawWorld(dst *ebiten.Image, f *view.Frame, p Projector, k int) {
 	h.numbers(dst, f, p, k, fs)
 }
 
+// creatureBarY is the bottom of a creature's w by hh bar centred on x,
+// from its head point y: there, unless it would cross the place of a
+// 社畜's head bar and name (drawn later, at its own head point) or a
+// creature bar already drawn; then stepped up above that one, at most
+// creatureBarDodges times. In a mug fight three bars and the 社畜's name
+// used to run through each other (the look review of M5).
+func (h *HUD) creatureBarY(f *view.Frame, x, y, w, hh, k float64, fs *faceSet) float64 {
+	lw := heroBarW*k + 24*k
+	tall := heroBarH*k + 2*k + ui.LineHeight(fs.name) + iconPx*k // its status icons too
+	for range creatureBarDodges {
+		hit := false
+		for _, d := range h.order {
+			if f.Units[d.i].Kind != world.KindHero {
+				continue
+			}
+			if x-w/2 < d.sx+lw/2 && d.sx-lw/2 < x+w/2 && y-hh < d.sy && d.sy-tall < y {
+				y, hit = d.sy-tall-k, true
+			}
+		}
+		for _, b := range h.campBars {
+			if x-w/2 < b.x1 && b.x0 < x+w/2 && y-hh < b.y1 && b.y0 < y {
+				y, hit = b.y0-k, true
+			}
+		}
+		if !hit {
+			break
+		}
+	}
+	h.campBars = append(h.campBars, nameBox{x - w/2, y - hh, x + w/2, y})
+	return y
+}
+
 // nameBox is the screen box of a 社畜's head bar and name, which shouts
 // keep clear of (stamps).
 type nameBox struct{ x0, y0, x1, y1 float64 }
 
 // clearOfNames is y moved up, a line at a time (at most stampDodges), until
-// a w by lh box centred on x at y overlaps no 社畜's name or bar.
+// a w by lh box centred on x at y overlaps no 社畜's name or bar, nor a
+// creature's bar.
 func (h *HUD) clearOfNames(x, y, w, lh float64) float64 {
 	for range stampDodges {
 		hit := false
-		for _, b := range h.nameBoxes {
-			if x-w/2 < b.x1 && b.x0 < x+w/2 && y < b.y1 && b.y0 < y+lh {
-				y, hit = b.y0-lh-1, true
-				break
+		for _, boxes := range [2][]nameBox{h.nameBoxes, h.campBars} {
+			for _, b := range boxes {
+				if !hit && x-w/2 < b.x1 && b.x0 < x+w/2 && y < b.y1 && b.y0 < y+lh {
+					y, hit = b.y0-lh-1, true
+				}
 			}
 		}
 		if !hit {
@@ -132,6 +177,9 @@ func unitH(k world.BodyKind) float64 {
 		return heroH
 	case world.KindDispatch, world.KindTemp:
 		return minionH
+	}
+	if k == world.KindClock {
+		return creatureH * view.ClockRise // scene3d draws the punch clock this much taller
 	}
 	return creatureH
 }

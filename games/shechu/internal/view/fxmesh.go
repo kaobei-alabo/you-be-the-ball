@@ -50,6 +50,13 @@ const (
 	MeshCarpet    // a purple carpet with a gold border: under the 董事長立牌
 	MeshCardboard // the 董事長立牌 knocked flat
 	MeshRingS     // a thin rim in fewer segments, for small rings (a few dozen px)
+
+	// Since M5 (fxmesh_camp.go): each tier's range outline at its real
+	// size, and the punch clock's ring.
+	MeshRange0 // a 營業所's range: its box grown by its range, dashed, rounded
+	MeshRange1 // a 分公司's
+	MeshRange2 // a 總公司's
+	MeshBell   // the punch clock's ring: a rim with eight short ticks out
 	nDecals
 )
 
@@ -94,6 +101,9 @@ const (
 	MeshPin      // 限時動態: a map pin over the marker
 	MeshCup      // 老闆的咖啡: a cup of coffee on its saucer
 	MeshCalendar // 幫您排開行程: a cleared calendar page
+
+	// Since M5 (fxmesh_camp.go): the creatures' pieces.
+	MeshBall // 卡紙影印機: a crumpled sheet of paper
 	NMeshes
 )
 
@@ -166,6 +176,7 @@ var meshNames = [NMeshes]string{
 	MeshCode: "code", MeshGlow: "glow", MeshLedger: "ledger", MeshReticle: "reticle", MeshSplat: "splat",
 	MeshCrop: "crop", MeshStrap: "strap", MeshSummons: "summons", MeshContract: "contract", MeshNoCast: "nocast",
 	MeshStory: "story", MeshCarpet: "carpet", MeshCardboard: "cardboard", MeshRingS: "rings",
+	MeshRange0: "range0", MeshRange1: "range1", MeshRange2: "range2", MeshBell: "bell", MeshBall: "ball",
 	MeshPie: "pie", MeshPan: "pan", MeshSeal: "seal", MeshFlag: "flag", MeshMug: "mug", MeshChart: "chart",
 	MeshClock: "clock", MeshBolt: "bolt", MeshCard: "card", MeshPaper: "paper", MeshBadge: "badge",
 	MeshGlass: "glass", MeshDrop: "drop",

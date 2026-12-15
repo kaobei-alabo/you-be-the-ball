@@ -30,6 +30,7 @@ type Renderer struct {
 	mask   MaskMode
 
 	noSolids   bool    // the picture test's units-alone pass
+	asUnits    bool    // the picture test's standing creatures drawn as units, not solids
 	topDown    bool    // the picture test's camera instead of the follow camera
 	topX, topY float64 // where it looks, map px
 	ready      bool
@@ -182,7 +183,7 @@ func (r *Renderer) placeUnits(f *view.Frame) {
 				r.insts[u.ID] = in
 				r.units.AddChildren(in.node)
 			}
-			in.place(u, r.mask == MaskIDs)
+			in.place(u, placeMode{mask: r.mask == MaskIDs, noSolids: r.noSolids, asUnits: r.asUnits})
 			in.seen = true
 		}
 	}

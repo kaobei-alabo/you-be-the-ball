@@ -105,6 +105,8 @@ func makeFlyer2(b *mb, id MeshID) {
 		b.cup()
 	case MeshCalendar:
 		b.calendar()
+	default:
+		makeFlyer3(b, id)
 	}
 }
 

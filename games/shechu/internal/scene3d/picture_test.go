@@ -24,7 +24,10 @@ import (
 // mask, 派遣人員 and 工讀生 on the MinionLane mask, each walking and facing
 // the wall, and again attacking or dying (held at the end) at one of 8
 // facings, and (b) where a recorded 6-seat wall-hugging match drew them
-// through the real Smoother (spots.go).
+// through the real Smoother (spots.go), and (c) since M5 where a recorded
+// match at the camps drew every unit, creatures included; the copier, the
+// whiteboard and the clock are solids in mask mode (SrcCreature), so a
+// unit drawn inside one is caught as one inside a building would be.
 func TestTopDownNoUnitUnderASolid(t *testing.T) {
 	r := testRenderer(t)
 	stride, secs := 2, 180
@@ -42,6 +45,18 @@ func TestTopDownNoUnitUnderASolid(t *testing.T) {
 	spots = append(spots, castSpots(stride)...)                                     // a hand raised to cast (M4)
 	spots = append(spots, wallSpots(stride*2, world.LayerWalk, world.KindDecoy)...) // the 董事長立牌 (M4)
 	spots = append(spots, recordedSpots(t, secs)...)
+	camp := recordedCampSpots(t, secs) // M5: the camps, their creatures and the 社畜 at them
+	spots = append(spots, camp...)
+	var kinds [world.KindClock + 1]int
+	for _, s := range camp {
+		kinds[s.kind]++
+	}
+	t.Logf("the camp run by kind: %v", kinds)
+	for k := world.KindCopier; k <= world.KindClock; k++ {
+		if kinds[k] == 0 {
+			t.Errorf("the camp run drew no creature of kind %d", k)
+		}
+	}
 	if len(spots) < 1000 {
 		t.Fatalf("only %d spots: the test would prove little", len(spots))
 	}
@@ -49,11 +64,17 @@ func TestTopDownNoUnitUnderASolid(t *testing.T) {
 	r.SetMask(MaskIDs)
 	defer func() { r.SetMask(MaskOff); r.SetTopDown(false, 0, 0); r.noSolids = false }()
 	var bad, seen, units int
+	inside := 0
 	for _, tl := range tiles {
-		b, s := checkTile(t, r, tl)
+		b, s := checkTile(t, r, withoutStanding(tl))
 		bad, seen, units = bad+b, seen+s, units+len(tl.spots)
+		inside += planOverlap(t, r, tl)
 	}
-	t.Logf("%d spots in %d tiles; %d of them drawn at their own point; %d unit pixels hidden by a solid", units, len(tiles), seen, bad)
+	if inside > 0 {
+		t.Errorf("%d unit pixels are drawn inside a standing creature", inside)
+	}
+	t.Logf("%d spots (%d of the camp run) in %d tiles; %d of them drawn at their own point; %d unit pixels hidden by a solid",
+		units, len(camp), len(tiles), seen, bad)
 	if seen < units*9/10 {
 		t.Errorf("only %d of %d units were found at their own point in the picture: the camera or the colours are wrong", seen, units)
 	}
@@ -71,6 +92,10 @@ type spot struct {
 	clip     float32 // ClipT
 	down     bool    // a downed unit lying in its die pose
 	what     string  // where it came from, for the failure message
+	// stands and live (the recorded camp run, M5): which standing
+	// creature this spot is (bit i), and which of them were standing
+	// when this unit was drawn, so a unit is held only against those.
+	stands, live uint8
 }
 
 // tile is the spots one top-down picture holds.

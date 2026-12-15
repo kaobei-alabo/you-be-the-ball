@@ -12,13 +12,14 @@ import (
 type HitKind uint8
 
 const (
-	HitMelee   HitKind = iota // a 社畜's swing
-	HitShot                   // a 社畜's shot arriving
-	HitDoT                    // damage over time
-	HitBldg                   // a building's shot
-	HitMinion                 // a minion's swing or shot
-	HitAbility                // a 社畜's ability
-	HitPan                    // a frying pan 甩鍋 threw back (never thrown back again)
+	HitMelee    HitKind = iota // a 社畜's swing
+	HitShot                    // a 社畜's shot arriving
+	HitDoT                     // damage over time
+	HitBldg                    // a building's shot
+	HitMinion                  // a minion's swing or shot
+	HitAbility                 // a 社畜's ability
+	HitPan                     // a frying pan 甩鍋 threw back (never thrown back again)
+	HitCreature                // a camp creature's blow or shot, or a clock's ring (M5)
 )
 
 // Hit is one blow waiting for resolveHits: who dealt it (Seat is the
@@ -85,10 +86,20 @@ func (s *State) hitUnit(h *Hit) {
 		s.throwPan(c, h)
 	}
 	dmg := h.Dmg * c.St.factor(SKDmgTaken, SKMark)
+	cr := s.creatureOf(h.To)
+	if cr != nil {
+		dmg *= s.boardCut(cr)
+	}
 	before := c.HP
 	c.HP = max(0, c.HP-c.St.absorb(dmg))
 	if c.HP <= 0 && before > 0 {
 		s.dead = append(s.dead, death{id: h.To, by: h.From})
+	}
+	if cr != nil {
+		s.campHurt(cr, h.Seat)
+	}
+	if o := s.creatureOf(h.From); o != nil && v != nil && dmg > 0 {
+		s.Camps[o.Camp].LastDealt = s.Clock // the camp hits back: no reset for farming it
 	}
 	if h.Seat >= 0 {
 		s.Heroes[h.Seat].Stats.Damage += before - c.HP

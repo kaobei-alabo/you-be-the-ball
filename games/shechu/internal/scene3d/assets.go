@@ -21,6 +21,10 @@ type Assets struct {
 	// Specs is Models' keys in models.Needed order, so uploads run in a
 	// fixed order.
 	Specs []models.Spec
+	// Fits is how much each standing creature's model is stretched along
+	// X and Z to cover its solid box (creatures.go, fitFixed); worked out
+	// here, off the game goroutine, because it poses every clip.
+	Fits map[models.Spec][2]float32
 	// How long the two parts took, for devplay -bench.
 	ModelsTook, WorldTook time.Duration
 }
@@ -60,7 +64,7 @@ func Started() bool { return started.Load() }
 
 // generate is the background work behind Prepare.
 func (p *Pending) generate() {
-	a := &Assets{Models: map[models.Spec]models.Model{}}
+	a := &Assets{Models: map[models.Spec]models.Model{}, Fits: map[models.Spec][2]float32{}}
 	t0 := time.Now()
 	w := world.Get()
 	all := make([]kit.CharID, kit.NChars)
@@ -75,6 +79,12 @@ func (p *Pending) generate() {
 		}
 		a.Models[s] = m
 		a.Specs = append(a.Specs, s)
+		if world.FixedKind(s.Kind) {
+			if a.Fits[s], err = fitFixed(m, s.Kind); err != nil {
+				p.finish(nil, fmt.Errorf("scene3d: model %s: %w", s.Name(), err))
+				return
+			}
+		}
 	}
 	a.ModelsTook = time.Since(t0)
 	p.mu.Lock()

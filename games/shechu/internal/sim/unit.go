@@ -54,13 +54,17 @@ func (s *State) decoyOf(id UnitID) *Decoy {
 	return nil
 }
 
-// coreOf is the Core of the 社畜, decoy or minion an id names, or nil.
+// coreOf is the Core of the 社畜, decoy, creature (on the map, fading
+// included) or minion an id names, or nil.
 func (s *State) coreOf(id UnitID) *Core {
 	if h := s.heroOf(id); h != nil {
 		return &h.Core
 	}
 	if d := s.decoyOf(id); d != nil {
 		return &d.Core
+	}
+	if c := s.creatureOf(id); c != nil {
+		return &c.Core
 	}
 	if i := s.minionAt(id); i >= 0 {
 		return &s.Minions[i].Core
@@ -73,7 +77,8 @@ func (s *State) coreOf(id UnitID) *Core {
 func (h *Hero) inPlay() bool { return h.Body.Live() && !h.Dead && !h.Away && !h.Meeting }
 
 // live is whether the unit an id names can be targeted and hit now: a
-// 社畜 in play, a decoy or minion with health, a building still standing.
+// 社畜 in play, a decoy, creature or minion with health (a creature not
+// fading), a building still standing.
 func (s *State) live(id UnitID) bool {
 	if h := s.heroOf(id); h != nil {
 		return h.inPlay() && h.HP > 0
@@ -83,6 +88,9 @@ func (s *State) live(id UnitID) bool {
 	}
 	if d := s.decoyOf(id); d != nil {
 		return d.HP > 0
+	}
+	if c := s.creatureOf(id); c != nil {
+		return c.HP > 0 && c.Fade == 0 // a reset's fade is out of play
 	}
 	if i := s.minionAt(id); i >= 0 {
 		return s.Minions[i].HP > 0 && s.Minions[i].Body.Live()
@@ -116,10 +124,14 @@ func (s *State) pointOf(id UnitID, from world.Pt) (world.Pt, bool) {
 }
 
 // distTo is how far the unit an id names is from p, in px: centre to
-// centre, or to a building's box edge (0 inside).
+// centre, or to the box edge (0 inside) of a building or of a creature that
+// stands still and is solid (creatureDist).
 func (s *State) distTo(id UnitID, p world.Pt) float64 {
 	if i, ok := bldgIndex(id); ok {
 		return boxDist(p, world.Get().Buildings[i].Box)
+	}
+	if c := s.creatureOf(id); c != nil {
+		return creatureDist(c, p)
 	}
 	if c := s.coreOf(id); c != nil {
 		return world.DistPx(p, c.Body.Pos())
@@ -143,4 +155,16 @@ func boxDist(p world.Pt, b world.Box) float64 {
 	dx := max(b.X0-p.X, 0, p.X-b.X1)
 	dy := max(b.Y0-p.Y, 0, p.Y-b.Y1)
 	return math.Hypot(float64(dx)/world.Sub, float64(dy)/world.Sub)
+}
+
+// creatureDist is how far creature cr is from p, in px. The copier, the
+// whiteboard and the clock are solid boxes, so reach to them is to their
+// box edge as it is to a building's: measured to the centre, a melee 社畜
+// pressed against a copier's corner (42 px from its centre) could never
+// hit it. Every other creature is measured centre to centre.
+func creatureDist(cr *Creature, p world.Pt) float64 {
+	if world.FixedKind(cr.BK) {
+		return boxDist(p, cr.Body.Foot().Box(cr.Body.Pos()))
+	}
+	return world.DistPx(p, cr.Body.Pos())
 }

@@ -41,8 +41,9 @@ func (h *HUD) minimap(l *ebiten.Image, f *view.Frame) {
 		a, b := miniPt(q[i]), miniPt(q[(i+1)%4])
 		vector.StrokeLine(sub, a[0], a[1], b[0], b[1], 1, color.RGBA{0xff, 0xff, 0xff, 0xc0}, false)
 	}
+	h.miniCamps(sub, f, blink)
 	for _, d := range f.Mini.Dots {
-		if !d.Mine {
+		if !d.Mine && world.BodyKind(d.Kind) < world.KindCopier { // a camp's dot stands for its creatures
 			miniDot(sub, d)
 		}
 	}
@@ -79,6 +80,27 @@ func miniDot(sub *ebiten.Image, d view.MiniDot) {
 		rect(sub, x-1, y-1, 3, 3, c) // a decoy looks like a 社畜 on purpose
 	default:
 		rect(sub, x, y, 2, 2, colCamp)
+	}
+}
+
+// miniCamps draws each camp that is up as a green 2x2 dot (map.md), with a
+// green ring pulsing round it while it is fought; a camp waiting to come
+// back is not drawn.
+func (h *HUD) miniCamps(sub *ebiten.Image, f *view.Frame, blink bool) {
+	for _, c := range f.Mini.Camps {
+		if c.State == view.CampGone {
+			continue
+		}
+		p := miniPt([2]float64{c.X, c.Y})
+		x, y := math.Floor(float64(p[0])), math.Floor(float64(p[1]))
+		rect(sub, x-1, y-1, 2, 2, colCamp)
+		if c.State == view.CampAwake {
+			r := float32(3)
+			if blink {
+				r = 4
+			}
+			vector.StrokeCircle(sub, float32(x), float32(y), r, 1, colCamp, true)
+		}
 	}
 }
 

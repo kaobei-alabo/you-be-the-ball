@@ -76,21 +76,39 @@ func (s *Space) hitsDynamic(b world.Box) bool {
 // a to b on layer l. Short hulls follow a diagonal closely, so a line that
 // passes a block's corner is not refused the way one big hull would be.
 func (s *Space) LineClear(l world.Layer, f world.Foot, a, b world.Pt) bool {
+	return s.LineClearSkip(l, f, a, b, -1)
+}
+
+// LineClearSkip is LineClear leaving dynamic box skip out (none when skip
+// is not a box): the line to a solid creature, which always ends inside
+// that creature's own box. Every other box and the mask still count.
+func (s *Space) LineClearSkip(l world.Layer, f world.Foot, a, b world.Pt, skip int) bool {
 	if !inMap(a) || !inMap(b) {
 		return false
 	}
 	d := b.Sub(a)
 	n := (cheb(d) + lineStep - 1) / lineStep
+	free := func(h world.Box) bool { return s.g.FreeBox(l, h) && !s.hitsDynamicBut(h, skip) }
 	if n == 0 {
-		return s.Free(l, f, a)
+		return free(f.Box(a))
 	}
 	prev := a
 	for k := int32(1); k <= n; k++ {
 		next := along(a, d, k, n)
-		if !s.FreeHull(l, f, prev, next) {
+		if !free(hull(f, prev, next)) {
 			return false
 		}
 		prev = next
 	}
 	return true
+}
+
+// hitsDynamicBut is hitsDynamic leaving box skip out.
+func (s *Space) hitsDynamicBut(b world.Box, skip int) bool {
+	for i := range s.dyn {
+		if i != skip && s.on[i] && overlaps(s.dyn[i], b) {
+			return true
+		}
+	}
+	return false
 }

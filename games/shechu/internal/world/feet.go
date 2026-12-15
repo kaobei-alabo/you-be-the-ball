@@ -42,9 +42,11 @@ func FootOf(k BodyKind) Foot {
 	return Foot{HW: s[0] * Sub / 2, HH: s[1] * Sub / 2}
 }
 
-// FixedKind is whether bodies of kind k never move: the copier and the
-// clock, which are also solid boxes while they live.
-func FixedKind(k BodyKind) bool { return k == KindCopier || k == KindClock }
+// FixedKind is whether bodies of kind k never move: the copier, the
+// whiteboard and the clock, which are also solid boxes while they live
+// (the owner's hard rule: a creature that stands still is itself a solid
+// thing). Knockbacks, pulls and swaps skip them.
+func FixedKind(k BodyKind) bool { return k == KindCopier || k == KindBoard || k == KindClock }
 
 // Box is the foot standing at p.
 func (f Foot) Box(p Pt) Box { return Box{p.X - f.HW, p.Y - f.HH, p.X + f.HW, p.Y + f.HH} }

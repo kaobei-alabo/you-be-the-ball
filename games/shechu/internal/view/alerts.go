@@ -7,13 +7,29 @@ import (
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
 )
 
-// Alert is one line of the alert strip or an edge arrow (M2, M5).
+// Alert is one line of the alert strip (M2). Since M5 it carries what it
+// is about, for the small marker the HUD draws before it: a building's
+// (Kind AlertBldgHit, AlertBldgDown or AlertUnlock, Bldg its index in
+// world.Buildings), the train's or the clock's. The HUD shows one line at
+// a time, the newest. (The edge arrows are Arrow, orient.go.)
 type Alert struct {
 	Kind  uint8
 	Text  string
-	X, Y  float64 // the thing the arrow points at, map px
+	X, Y  float64 // the building's centre, map px (building kinds)
+	Bldg  int     // the building (building kinds)
 	Alpha float32
 }
+
+// The kinds of Alert.
+const (
+	AlertLine     uint8 = iota // words only
+	AlertBldgHit               // one of your buildings under attack
+	AlertBldgDown              // a building fell
+	AlertUnlock                // a building can be damaged now
+	AlertTrain                 // 末班捷運 (14:00, 15:00)
+	AlertLights                // 熄燈倒數 (19:00)
+	AlertLevel                 // you levelled up
+)
 
 // The alert lines the view composes (zh-Hant, as said in Taiwan). They sit
 // here rather than in hud/strings.go because they are built from the
@@ -49,26 +65,33 @@ func (m *Model) announce(e rules.Event, t float64) {
 	case rules.EvAlert:
 		switch e.N {
 		case alertTrainSoon:
-			m.say(StrAlertTrainSoon, t)
+			m.sayAs(StrAlertTrainSoon, AlertTrain, -1, t)
 		case alertLastTrain:
-			m.say(StrAlertLastTrain, t)
+			m.sayAs(StrAlertLastTrain, AlertTrain, -1, t)
 			m.trainT = t
 		case alertLightsSoon:
-			m.say(StrAlertLightsSoon, t)
+			m.sayAs(StrAlertLightsSoon, AlertLights, -1, t)
 		}
 	case rules.EvBldgDown:
 		if i := bldgOf(uint16(e.A)); i >= 0 {
-			m.say(fmt.Sprintf(StrAlertDownFmt, m.w.Buildings[i].Name), t)
+			m.sayAs(fmt.Sprintf(StrAlertDownFmt, m.w.Buildings[i].Name), AlertBldgDown, i, t)
 		}
 	case rules.EvUnlock:
 		if i := bldgOf(uint16(e.A)); i >= 0 {
-			m.say(fmt.Sprintf(StrAlertUnlockFmt, m.w.Buildings[i].Name), t)
+			m.sayAs(fmt.Sprintf(StrAlertUnlockFmt, m.w.Buildings[i].Name), AlertUnlock, i, t)
 		}
 	case rules.EvLevel:
 		if uint16(e.A) == heroID(int(m.me)) {
-			m.say(fmt.Sprintf(StrAlertLevelFmt, e.N), t)
+			m.sayAs(fmt.Sprintf(StrAlertLevelFmt, e.N), AlertLevel, -1, t)
 		}
 	}
+}
+
+// sayAs adds an alert line at render clock t and remembers what it is
+// about, so the HUD can mark it (alertTags).
+func (m *Model) sayAs(text string, kind uint8, bldg int, t float64) {
+	m.say(text, t)
+	m.fx.tags.add(text, kind, bldg)
 }
 
 // hitAlert says that one of your buildings is under attack, when its hit
@@ -84,7 +107,7 @@ func (m *Model) hitAlert(i int, rec rules.BldRec, t float64) {
 		return
 	}
 	m.bldSaid[i] = t
-	m.say(hitAlertText(b), t)
+	m.sayAs(hitAlertText(b), AlertBldgHit, i, t)
 }
 
 // hitAlertText is the alert line for building b under attack: its lane and
@@ -95,4 +118,42 @@ func hitAlertText(b *world.Building) string {
 		return fmt.Sprintf(StrAlertHQHitFmt, tierNames[world.TierHQ])
 	}
 	return fmt.Sprintf(StrAlertHitFmt, laneNames[b.Lane], tierNames[min(int(b.Tier), 2)])
+}
+
+// alertTags remembers what the latest alert lines are about, by their
+// words: the lines themselves are kept by the Model's notices, which hold
+// words only.
+type alertTags struct {
+	tag [MaxAlerts * 2]alertTag
+	n   int
+}
+
+type alertTag struct {
+	text string
+	kind uint8
+	bldg int
+}
+
+// add remembers line text, overwriting the oldest.
+func (a *alertTags) add(text string, kind uint8, bldg int) {
+	a.tag[a.n%len(a.tag)] = alertTag{text: text, kind: kind, bldg: bldg}
+	a.n++
+}
+
+// mark sets each alert's Kind, Bldg and building centre from the newest
+// tag with its words.
+func (a *alertTags) mark(as []Alert, w *world.World) {
+	for i := range as {
+		for k := 1; k <= min(a.n, len(a.tag)); k++ {
+			t := &a.tag[(a.n-k)%len(a.tag)]
+			if t.text != as[i].Text {
+				continue
+			}
+			as[i].Kind, as[i].Bldg = t.kind, t.bldg
+			if t.bldg >= 0 && w != nil && t.bldg < len(w.Buildings) {
+				as[i].X, as[i].Y = boxCentre(w.Buildings[t.bldg].Box)
+			}
+			break
+		}
+	}
 }

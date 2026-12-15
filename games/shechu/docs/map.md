@@ -442,7 +442,7 @@ buffs, no runes: camps give XP only.
 |---|---|---|---|---|---|---|---|---|
 | 卡紙影印機 (copier) in 通宵影印室 / 打樣室 | 1 copier, 64x56, does not move | (672,400) | (1888,1040) | 1000 HP; shoots a paper sheet, 32 damage / 1.4 s, range 200 | 「卡紙」: after every third shot it jams for 2 s (red light, bubble 「卡紙 請洽總務」) and cannot attack. That is the window to hit it for free. | 42 | 75 s | 220 |
 | 八卦馬克杯 (gossiping mugs) in 慣老闆茶水間 / 大餅茶水間 | 3 mugs, 24x24 | (1248,976) | (1312,464) | 280 HP each; melee 16 / 1.0 s, reach 30, 80 px/s | Idle, they huddle with bubbles (「欸你知道嗎…」). 「傳開了」: when one is hit, all three aggro on the hitter. Each time one breaks, the survivors gain +25% attack speed (stacking) and shout 「我就說吧」. | 13 each, 39 | 75 s | 220 |
-| 開不完的會 (the meeting that never ends) in 大會議室 / 提案室 | 1 白板怪 (whiteboard), 56x64; 2 便利貼 (sticky notes), 16x16 | (544,712) | (2016,728) | Whiteboard: 1600 HP, slam 45 / 1.6 s, reach 50, 50 px/s. Notes: 160 HP, ranged 12 / 1.0 s, reach 100, 90 px/s | 「會議延長」: every 10 s the slam also roots its target 0.75 s (counts for the chain limit). 「待辦事項未結」: while any note lives, the whiteboard takes 50% less damage. | 72 + 2 x 12 = 96 | 75 s | 220 |
+| 開不完的會 (the meeting that never ends) in 大會議室 / 提案室 | 1 白板怪 (whiteboard), 56x64; 2 便利貼 (sticky notes), 16x16 | (544,712) | (2016,728) | Whiteboard: 1600 HP, slam 45 / 1.6 s, reach 50, does not move (a solid box, like the copier and the clock; the owner's M5 rule). Notes: 160 HP, ranged 12 / 1.0 s, reach 100, 90 px/s | 「會議延長」: every 10 s the slam also roots its target 0.75 s (counts for the chain limit). 「待辦事項未結」: while any note lives, the whiteboard takes 50% less damage. | 72 + 2 x 12 = 96 | 75 s | 220 |
 | 打卡鐘 (punch clock), shared | 1 clock, 48x64, does not move | 南夜市廣場 (1552,992), on the line | 北夜市廣場 (1008,448), on the line | 1400 HP, no attack | 「整點打卡」: while awake (hit in the last 6 s) it rings every 4 s. The ring is drawn 0.6 s ahead, then every 社畜 of *both* teams within 200 px takes 60 damage (「嗶！」). With no damage for 6 s it falls asleep and returns to full HP. | 90 (shared within 300 px) | 90 s | — (does not move) |
 
 ### Camp areas (new; used by aim and respawn)
@@ -477,8 +477,8 @@ touches a lane band.
   - no 社畜 is left for the aggro switch;
   - no 社畜 damage to the camp for 4 s;
   - **(new) the camp has taken damage while none of its creatures dealt damage for 4 s.** This stops
-    farming a camp over a wall (a whiteboard stuck against a clearing wall 106 px from a marksman)
-    and kiting the slow whiteboard forever: stand and take it, or it resets. The copier and the clock
+    farming a camp over a wall (a mug stuck against a clearing wall, or the whiteboard, which never
+    moves, hit from beyond its 50 px reach): stand and take it, or it resets. The copier and the clock
     are exempt: the copier's 200 px range ignores walls and its jam lasts only 2 s, and the clock's
     ring is wider than every reach.
   On reset the camp fades for 0.5 s (untargetable) and reappears at home at full HP. Its warp
@@ -493,10 +493,12 @@ touches a lane band.
   - area effects and 爆紅 jumps hit them;
   - the idle-camp rule above applies to all of these searches.
 - **Control and displacement:**
-  - Mugs, whiteboard and notes: every control works; knockback, pull and swap are swept or placed
-    against the walk grid like a 社畜's.
-  - Copier and clock: they never move. Knockback and pull do nothing to them, and 幫您轉接 skips them
-    when it looks for a target. Stun, silence and taunt work on the copier (a stunned copier does
+  - Mugs and notes: every control works; knockback, pull and swap are swept or placed against the
+    walk grid like a 社畜's.
+  - Copier, whiteboard and clock: they never move and are solid while they stand (nothing walks
+    through them; reach to them is to their box's edge). Knockback and pull do nothing to them, and
+    幫您轉接 skips them when it looks for a target. Every control but displacement works on the
+    whiteboard. Stun, silence and taunt work on the copier (a stunned copier does
     not shoot; a taunted one shoots the taunter). Control does nothing to the clock.
   - Creatures ignore the decoy.
 - **No refunds or checks:** creatures give no 轉正機會 refund and no assist, and count for no

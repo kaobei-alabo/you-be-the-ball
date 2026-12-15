@@ -35,18 +35,66 @@ var benchCasts = []struct {
 // (outside the timer), so the match never ends (a fallen 總公司 would make
 // every later Step return at once); it fails if the fight phase ends. With
 // SHECHU_BUDGET=1 it fails when the p99 Step is over 1 ms (architecture
-// 8.5). The 16 creatures join with M5.
+// 8.5). The "camps" case is the same at 1:00 with the 16 creatures up and
+// six of the eight camps awake, a 社畜 at each (benchCamps).
 func BenchmarkStepWorst(b *testing.B) {
 	for _, bc := range benchCasts {
-		b.Run(bc.name, func(b *testing.B) { benchStep(b, bc.cast) })
+		b.Run(bc.name, func(b *testing.B) { benchStep(b, bc.cast, false) })
+	}
+	b.Run("camps", func(b *testing.B) { benchStep(b, benchCasts[2].cast, true) })
+}
+
+// benchCampOf is the camps each team's seats fight in the camps case, in
+// seat order: blue's copier, meeting and clock, red's mugs, meeting and
+// clock.
+var benchCampOf = [2][3]int{{0, 4, 6}, {3, 5, 7}}
+
+// benchCamps readies s for the camps case: every creature made unkillable
+// (so the camps stay up between timed steps) and each seat put by its
+// camp; returns the step that puts them back every half second.
+func benchCamps(b *testing.B, s *State) func() {
+	for i := range s.Creatures {
+		if cr := &s.Creatures[i]; cr.Body.Live() {
+			cr.MaxHP, cr.HP = 1e12, 1e12
+		}
+	}
+	at := make([]world.Pt, s.NHeroes)
+	var n [2]int
+	for i := range s.NHeroes {
+		t := s.Heroes[i].Team
+		c := benchCampOf[t][n[t]]
+		n[t]++
+		w := world.Get()
+		at[i] = ringPt(b, w.Camps[c].Home, 40, 90, func(p world.Pt) bool {
+			return w.InCampArea(c, p) && !s.footOn(heroFoot.Box(p))
+		})
+	}
+	return func() {
+		for i := range s.NHeroes {
+			if s.Heroes[i].Body.Live() {
+				teleport(s, i, at[i])
+			}
+			s.Heroes[i].HP = s.Heroes[i].MaxHP
+		}
 	}
 }
 
 // benchStep is BenchmarkStepWorst for one cast.
-func benchStep(b *testing.B, cast []kit.CharID) {
-	s := fightT(b, 0, cast...)
+func benchStep(b *testing.B, cast []kit.CharID, camps bool) {
+	start := kit.Sec(0)
+	if camps {
+		start = 60
+	}
+	s := fightT(b, start, cast...)
+	if camps {
+		s.Step(&[6]Keys{}, &allPresent) // the camps appear
+	}
 	for i := range s.NHeroes {
 		levelT(s, i, 8)
+	}
+	atCamps := func() {}
+	if camps {
+		atCamps = benchCamps(b, s)
 	}
 	w := world.Get()
 	ln := &w.Lanes[world.LaneMid]
@@ -71,6 +119,7 @@ func benchStep(b *testing.B, cast []kit.CharID) {
 				teleport(s, i, melee(3*i))
 			}
 		}
+		atCamps()
 		for i := range s.Bldg {
 			if bd := &s.Bldg[i]; !bd.Fallen {
 				bd.HP = bd.MaxHP
@@ -108,6 +157,18 @@ func benchStep(b *testing.B, cast []kit.CharID) {
 	p99 := took[min(len(took)-1, len(took)*99/100)]
 	b.ReportMetric(float64(p99.Microseconds()), "p99-µs/step")
 	b.ReportMetric(float64(len(s.Minions)), "minions")
+	if camps {
+		awake := 0
+		for c := range s.Camps {
+			if s.Camps[c].Awake {
+				awake++
+			}
+		}
+		b.ReportMetric(float64(awake), "camps-awake")
+		if b.N >= 2*TPS && awake < 5 {
+			b.Fatalf("only %d camps awake at the end: the camps case would time no camp fight", awake)
+		}
+	}
 	if os.Getenv("SHECHU_BUDGET") == "1" && p99 > stepBudget {
 		b.Fatalf("Step p99 %v, budget %v", p99, stepBudget)
 	}

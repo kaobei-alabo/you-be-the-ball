@@ -35,4 +35,5 @@ const (
 	EvCancel    = sim.EvCancel
 	EvRecast    = sim.EvRecast
 	EvLand      = sim.EvLand
+	EvCamp      = sim.EvCamp
 )

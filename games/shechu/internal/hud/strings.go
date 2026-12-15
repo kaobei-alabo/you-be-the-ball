@@ -99,3 +99,25 @@ var slotShort = map[string]string{
 	"改稿第 27 版":  "改稿27版",
 	"Logo 再大一點": "Logo 再大",
 }
+
+// The orientation cues and the big map (M5, map.md section 10).
+const (
+	StrDistFmt    = "%dm"  // an enemy arrow's distance (1 unit, 32 px, is a metre)
+	StrFlag       = "查"    // 稽核's 列管 on an arrow
+	StrMapTitle   = "爆肝特區" // the big map's title
+	StrLegendLamp = "路燈"
+	StrCampUp     = "野怪"
+	StrCampFight  = "交戰中"
+	StrCampGone   = "清空"
+	StrLaneTop    = "上路 責任制路"
+	StrLaneMid    = "中路 爆肝大道"
+	StrLaneBot    = "下路 共體時艱路"
+	StrMarket     = "宵夜街"
+)
+
+// StrLanes is the three lanes by world lane index, for the lamp legend.
+var StrLanes = [...]string{"上路", "中路", "下路"}
+
+// StrCampShort are the camps' short names on the big map (world.CampKind
+// order).
+var StrCampShort = [...]string{"影印機", "馬克杯", "開會", "打卡鐘"}

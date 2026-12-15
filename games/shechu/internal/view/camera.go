@@ -197,8 +197,12 @@ func (p CameraPose) Ground(aspect float64) [4][2]float64 {
 	far, near := pitch-half, pitch+half
 	north := (h/math.Tan(far) - back) * world.PxPerUnit
 	south := (back - h/math.Tan(near)) * world.PxPerUnit
-	wFar := h / math.Sin(far) * math.Tan(half) * aspect * world.PxPerUnit
-	wNear := h / math.Sin(near) * math.Tan(half) * aspect * world.PxPerUnit
+	// The half-width at a row is its depth along the view axis (the slant
+	// distance times the cosine of its angle off the axis, half) times the
+	// horizontal half-angle's tangent: with the slant distance alone the
+	// trapezoid was 1/cos(half), about 4%, too wide.
+	wFar := h / math.Sin(far) * math.Cos(half) * math.Tan(half) * aspect * world.PxPerUnit
+	wNear := h / math.Sin(near) * math.Cos(half) * math.Tan(half) * aspect * world.PxPerUnit
 	return [4][2]float64{
 		{p.FX - wFar, p.FY - north}, {p.FX + wFar, p.FY - north},
 		{p.FX + wNear, p.FY + south}, {p.FX - wNear, p.FY + south},

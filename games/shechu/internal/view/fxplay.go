@@ -17,6 +17,7 @@ import (
 // allocates nothing.
 type fxState struct {
 	live    []fxLive
+	campZ   []int                // this frame's zones of the camps' event looks (budget.go)
 	since   [maxHeroID][]float64 // render-clock tick each StatusFx of each 社畜 began, or -1
 	noTgt   [3]float64           // the own 社畜's last refused press per slot, or -1
 	ready   [3]float64           // … when each slot last came off cooldown, or -1
@@ -35,6 +36,19 @@ type fxState struct {
 	// walls are the smoother's (Model sets them; nil in bare tests): a
 	// prop set beside a unit is moved off a wall (clearOf).
 	walls walls
+
+	// Since M5 (camps.go, fxcamp*.go, fxorient.go): the camps as pictured,
+	// the creatures' pieces in flight, the area plate, what the alert
+	// lines are about, the arrows' buffer, the world (from the first
+	// event, else world.Get) and the frame being made between frame and
+	// hud.
+	camps   campTrack
+	flights []campFlight
+	plates  plateTrack
+	tags    alertTags
+	arrows  []Arrow
+	w       *world.World
+	f       *Frame
 }
 
 // fxLive is one stage of a cast in play.
@@ -94,6 +108,13 @@ func (s *fxState) reset() {
 // throw but stays the shot's too.
 func (s *fxState) event(e rules.Event, t float64, us []Unit, own uint16, w *world.World) bool {
 	s.reset()
+	if w != nil && w != s.w {
+		s.useWorld(w)
+	}
+	s.fought(e, t, own)
+	if s.campEvent(e, t, us) {
+		return true
+	}
 	switch e.K {
 	case rules.EvNoTarget:
 		if uint16(e.A) == own && e.N >= 0 {
@@ -229,7 +250,17 @@ func (s *fxState) drop(gone func(*fxLive) bool) {
 func (s *fxState) frame(f *Frame, r float64) {
 	s.reset()
 	f.Zones, f.Stamps = f.Zones[:0], f.Stamps[:0]
-	s.drop(func(l *fxLive) bool { return !s.playLive(f, l, r) })
+	s.campZ = s.campZ[:0]
+	s.drop(func(l *fxLive) bool {
+		n0 := len(f.Zones)
+		on := s.playLive(f, l, r)
+		if isCreature(l.a) || isCampRecipe(l.rec) {
+			for i := n0; i < len(f.Zones); i++ {
+				s.campZ = append(s.campZ, i)
+			}
+		}
+		return !on
+	})
 	s.statuses(f, r)
 	s.lasting(f, r)
 	for i, t0 := range s.flicker {
@@ -246,6 +277,7 @@ func (s *fxState) frame(f *Frame, r float64) {
 		}
 		f.Bldg[i].Dark = math.Mod(age*FlickerHz, 1) < 0.5 || age > FlickerSecs*0.6
 	}
+	s.orientFrame(f, r)
 }
 
 // The building flicker of 全棟停電: lights stutter this long, then stay out
