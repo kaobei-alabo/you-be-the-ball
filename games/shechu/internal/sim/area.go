@@ -66,7 +66,7 @@ func (s *State) inCircle(out []UnitID, c world.Pt, r float64) []UnitID {
 		}
 	}
 	for i := range s.Minions {
-		if m := &s.Minions[i]; m.HP > 0 && m.Body.Live() && world.DistPx(c, m.Body.Pos()) <= r {
+		if m := &s.Minions[i]; m.inPlay() && world.DistPx(c, m.Body.Pos()) <= r {
 			out = append(out, m.ID)
 		}
 	}
@@ -162,7 +162,7 @@ func (s *State) chain(out []UnitID, caster world.Team, target UnitID, ar kit.Are
 			s.offerDecoy(&p, team, last, ar.R)
 		}
 		for i := range s.Minions {
-			if m := &s.Minions[i]; m.Team == team && m.HP > 0 && m.Body.Live() && !hasID(out, m.ID) {
+			if m := &s.Minions[i]; m.Team == team && m.inPlay() && !hasID(out, m.ID) {
 				if d := world.DistPx(last, m.Body.Pos()); d <= ar.R {
 					p.offer(cand{id: m.ID, d: d, hp: share(m.HP, m.MaxHP), rank: 1, index: m.Spawn})
 				}

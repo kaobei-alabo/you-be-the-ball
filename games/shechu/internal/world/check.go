@@ -98,6 +98,9 @@ func (w *World) checkTwins() []error {
 			if w.WaveSlots[TeamRed][twinLane(int8(l))][s] != w.WaveSlots[TeamBlue][l][s].Mirror() {
 				e.add("wave slot lane %d slot %d is not symmetric", l, s)
 			}
+			if w.ClearSlots[TeamRed][twinLane(int8(l))][s] != w.ClearSlots[TeamBlue][l][s].Mirror() {
+				e.add("clear spot lane %d slot %d is not symmetric", l, s)
+			}
 		}
 	}
 	e.errs = append(e.errs, w.checkLaneTwins()...)

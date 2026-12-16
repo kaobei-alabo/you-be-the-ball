@@ -92,7 +92,8 @@ One line each. The rest of the document is written as resolved.
     at 60 TPS** for the worst fight, and ≤ 32 allocations per Step including the Picture.
 21. Wave formation: 工讀生 28 px behind (map.md) puts one 上路 slot inside the 總公司 box →
     **工讀生 at d = 100, the two 派遣人員 at d = 128, ±20 px across**; a world test checks all 18 slots.
-    (Moved 193 px further along each lane at M4: question 14.)
+    (Moved 193 px further along each lane at M4: question 14. Back at the door since 2026-12-16:
+    `world.WaveSlots` are these door spots again and the M4 spots are the clear line, 4.9.)
 22. Version string: "1" from the start vs "0.N" during the build → **"0.N", bumped whenever Picture,
     Input or Event change; "1" at done**.
 23. CI: add a race step and also run the packages again under xvfb (simulation) vs exclude them from
@@ -571,7 +572,8 @@ wait until every release of the tick has gone off (`holdOff`, `takeOffHeld`), so
 甩鍋 cast the same tick and an area of the same tick never finds a decoy only because its 秘書 sits
 lower; and a control that began this very tick does not count as "already under control" for the
 chain gap, so two same-tick controls are halved alike. Waves appear at `WaveSlots()`, which is
-`world.WaveSlots` (moved `world.WaveShift` = 193 px along each lane: 4.9, question 14). `heal` sets
+`world.WaveSlots`, the door spots (工讀生 d = 100, 派遣人員 d = 128), and walk out "on their way out"
+(`Minion.Out`) to their clear line `world.ClearD` (293 / 321: 4.9, question 14). `heal` sets
 HP to the capped sum rather than adding the difference (a float sum had put a fully healed minion a
 hair over its most).
 
@@ -1440,9 +1442,15 @@ scene renders a frame), in the still (DrawResult, 「按空白鍵繼續」) the 
 has its 16 px face; 「本月從缺」 when there is none. The card holds its 6 s with Space held
 (TestDrawPhases). The screen keeps one `view.Quality` in Resources (once per run) and applies its
 fall with SetDetail(1) and `view.StrQualityFell` for 6 s (TestAutoFallback; a size someone chose
-turns it off: SHECHU_DETAIL, the menu item, or SetDetail as devplay -detail calls it). Another
-player's 社畜 going 去開會 is hidden (spec section 11), so view says it on the alert line,
-「%s 斷線，去開會了」, and its return, 「%s 開完會回來了」 (TestADropIsSaid). The real app is driven in
+turns it off: SHECHU_DETAIL, the menu item, or SetDetail as devplay -detail calls it). A player
+who drops is played by a computer stand-in (2.14, spec section 11): the screen watches each
+picture's `bot.FlagStandIn` bits (standin.go) and, as one comes on or goes, shows
+「%s 斷線，電腦代打」 or 「%s 回來了」 for 4 s in the notice strip under the alert line (over the pick
+screen too), and names the seat 「（代打）%s」 for the HUD and the model while it is on, so the pick
+screen's team panels, the line-up and the result card mark it (TestStandInNoticesAndMarks), and
+so does the 社畜's head plate in the fight (「（代打）主管」, hud's TestStandInOnTheHead). The
+view's own 去開會 lines (「%s 斷線，去開會了」, TestADropIsSaid) still follow the rules' events, which
+behind the wrapper come only from the Gather, where nothing is drawn of them. The real app is driven in
 screen's TestShechuInTheApp (whole_app_test.go): two `party.App` in one process on 127.0.0.1, by key
 presses through `App.Step` only (the invite goes to the shared clipboard from `Room().Invite()`, as
 複製邀請碼 would), open a room, choose 社畜亂打, start, pick with the arrows and Space, and play 3 s
@@ -1575,8 +1583,9 @@ events it passes 1.7 KB.
   across, may overlap one (TestTheGhostCheckSeesCreatures).
   Since M7 (drop.go): `-drop seat@when/for` (e.g. `2@fight+5s/40s`) closes a driven guest's link at
   a match or phase time and dials it again as the same peer after `for` of host time, so a player
-  dropping (去開會, the alert line) and coming back is seen on screen; a lone seat's drop in a 1v1
-  ends by forfeit. `-scene hq` keeps 10 blue 工讀生 at red's base plaza and, once red's 總公司 is
+  dropping and coming back is seen on screen: after bot's 2 s grace a computer stands in
+  (「○○ 斷線，電腦代打」, the seat marked 「（代打）」; devplay prints the host tick it starts and
+  stops), and the return hands the seat back at once (「○○ 回來了」). No drop forfeits any more. `-scene hq` keeps 10 blue 工讀生 at red's base plaza and, once red's 總公司 is
   open, takes 5% of its health every 3 s down to 1 and strikes for the squad through
   `State.MinionStrike` (minions added off their lane stand idle), so the match ends by its fall
   with the collapse; with `-pick-wait` the scene keeps the pick screen instead of `-skip-pick`.
@@ -1588,16 +1597,19 @@ events it passes 1.7 KB.
 
 ### 2.14 `internal/bot` — computer players (pure; framework/game, rules, world, kit)
 
-The practice mode: one person and up to five computer seats (the lobby's 電腦補位). A computer
-player is fair: it sees only the Picture every guest gets (plus the static map every guest has)
+The practice mode: one person and up to five computer seats (the lobby's 電腦補位); and since
+2026-12-16 the stand-in for any person who drops (the owner: "computer player should be able to
+fill for any missing human player"). A computer player is fair: it sees only the Picture every guest gets (plus the static map every guest has)
 and acts only by holding rules.Input keys, so the hard rule holds for it exactly as for people,
 and every check of 3.7 runs over its moves (proof's practice runs, devplay's ghost check, the
 real-app test).
 
 ```go
-func Wrap(g Rules, opts ...Option) Rules  // g that also plays every seat a MatchSetup marks Bot
+func Wrap(g Rules, opts ...Option) Rules  // g that also plays every seat a MatchSetup marks Bot, and any person's while away
 func Unwrap(m Match) Match                // the rules' own match behind m (rules.StateOf(Unwrap(m)))
 func CrewOf(m Match) *Crew                // the computer players of m, or nil
+func StandIns(m Match) []game.SeatID      // the people's seats a stand-in plays now
+const FlagStandIn uint8 = 1 << 7          // HeroPic.Flags bit the wrapper sets on a stood-in seat (the rules use bits 0-5)
 func Names(setup game.MatchSetup) []string // a person's nickname; a computer seat 「電腦 1」, 「電腦 2」 …
 func WithStrength(i int) Option           // every computer seat at strength i whatever the room chose (devplay)
 func Strengths(setup game.MatchSetup) (foes, mates int, has bool) // what the line-up and result card say
@@ -1607,9 +1619,9 @@ const OptStrength = "strength"            // the room option 「電腦強度」:
 - Wrap's NewMatch hands the inner rules every computer seat as an ordinary seat with a peer of
   its own (`computer-<i>`), so the rules keep refusing Bot seats; each Step works out those seats'
   keys from the last Picture and passes them beside the people's (a caller's keys for a computer
-  seat are dropped). Away, Back and Over pass straight through; Adjust passes the inner rules'
-  option linking on. A setup with no Bot seat gets the inner match itself: such a match is exactly
-  what it was without the wrapper (TestNoComputerSeatsNoChange).
+  seat are dropped). Over passes straight through; Adjust passes the inner rules' option linking
+  on. Every match is wrapped, people-only ones too, so anyone can be stood in for; a match nobody
+  leaves plays exactly as the inner match, step for step (TestNoComputerSeatsNoChange).
 - Where it runs: on the host only, inside the match's Step; deterministic from the match seed;
   no allocation per step once running (the map's paths are worked out once per process); its own
   part of a step is a work count everywhere and 30 µs mean for five seats under SHECHU_BUDGET=1
@@ -1637,9 +1649,44 @@ const OptStrength = "strength"            // the room option 「電腦強度」:
   retreats at 25% (in a fight it is not winning). When people are on one
   side only, that side's computer seats play 普通 whatever the room chose (`Strength.Mates`): a
   beginner's own teammates still heal, cover and push.
-- Computer seats are never away (the realtime host marks only people away), so a team with a
-  computer seat never forfeits and plays on when its person leaves; a person who drops and comes
-  back within the room's hold gets the seat back as before.
+- Stand-ins (away.go, standin.go). Away and Back reach the inner rules only during the Gather
+  (or before the first Step), so the room still waits up to 10 s (`sim.GatherMax`) for everyone to
+  arrive. When the Pick begins, every seat still away is handed back to the rules as present
+  (`inner.Back`, which in the Pick sends nothing) and at once gets a stand-in: the Gather's wait is
+  the grace for someone still connecting. After the Gather, Away stays in the wrapper: for
+  `dropGrace` (2 s, config.go) the seat is sent empty keys (it stands still, no blink hands it
+  over), then `Crew.TakeOver` starts a computer seat for it from the crew's last picture (same 社畜,
+  where it stands, on the lane it was on, dead or alive; in the Lineup, Countdown and Ending it
+  holds nothing, as every computer seat). Back calls `Crew.Release` at once, so the next Step plays
+  the person's keys; keys held at that moment are kept from the rules until let go (the ability
+  keys in the fight, every key in the Pick: as the rules' own Back), and a step with no input
+  from them repeats their last, never the stand-in's. On the pick screen a stand-in waits for the
+  timer alone (`pickLate`, 4 s left) and no computer seat waits for it, so a person back in time
+  chooses their own 社畜. Strength: always `Strength.Mates` of the room's (普通 at both), the rule
+  already used for a person's computer teammates: it plays for a person, not as a beginner's
+  opponent. The wrapper marks a stood-in seat with `FlagStandIn` in the picture every guest gets;
+  the screens say 「○○ 斷線，電腦代打」 and 「○○ 回來了」 and mark the name 「（代打）」 (2.11).
+  Consequences: the rules never send a dropped person 去開會 and never count a team short-handed
+  or forfeit it (4.13); when every person of a team has left, the computers play its seats to the
+  end; when only the host is left, the match goes on as practice; when the host leaves, the
+  framework ends the match (realtime.ErrHostLeft). Computer seats the room gave are never away
+  (a stray Away for one is ignored). Tests (takeover_test.go): TestTakeOverInEveryPhase (never
+  arrives, arrives in the Gather, drops in the Pick and comes back in time or not, drops in the
+  Lineup, the fight, while dead, near the end; CheckSolid every step, the rules never see the seat
+  away after the Gather, the picture's mark is the wrapper's, no take-over before its grace, the
+  person's own keys the step after Back), TestTakeOverIsDeterministic, TestDropBeforeTheGraceIsNoTakeOver,
+  TestComputerSeatsAreNeverStoodIn, TestNoTeamForfeitsForALeaver.
+- Minions on their way out of their 總公司 cannot be aimed at. `sight.read` keeps the picture's
+  mark (`rules.UnitRec.Leaving`) as `minionSeen.out`: a leaving minion still counts for where its
+  own wave is (`front`, so a computer player meets its first wave at the door at 0:10), and is left
+  out of everything about foes: the enemy front, what to hit, what a crowd is worth an area for,
+  what covers a building, what threatens one (TestBotsOnlyMatches' 12 s idle check failed when
+  own leaving minions were dropped too).
+- A stand-in for a person who dropped off every lane (a camp, the river) starts on the first lane
+  no computer teammate holds, and a seat with no lane holds no keys: it once had lane -1 and
+  crashed the host (TestDropOffEveryLane, 1v1 and 2v2 with and without computer seats).
+  TestTakeOverInEveryPhase also checks the grace stands still (no keys) and that a returned person
+  who sends nothing repeats their own last keys.
 - Where it is wired: `screen.Game` registers `bot.Wrap(rules.New())`; the screens name seats
   through `bot.Names` and say the strength on the line-up and the result card through
   `bot.Strengths`; devplay wraps outside its checking wrapper; proof's RunConfig.Bots runs
@@ -1845,7 +1892,7 @@ type Hero struct {
 type Status struct{ Kind SK; Class kit.Class; Src UnitID; Abil uint8; Left int32; Mag, Aux float64 }
 type Statuses struct{ N uint8; A [16]Status; ccEnd int32; ccLog [8][2]int32; ccAt uint8 } // the chain immunity is a status (SKChainImmune)
 
-type Minion struct{ Core; Lane int8; Grow float64; AtkT int32; Off float64 /*px right of travel it keeps beside the line: its slot's*/ }
+type Minion struct{ Core; Lane int8; Grow float64; AtkT int32; Off float64 /*px right of travel it keeps beside the line: its slot's*/; Out bool /*on its way out of its 總公司 (4.9)*/ }
 type PickSlot struct{ Cursor int8 /*-1 before the first press*/; Locked bool; Char kit.CharID }
 type Creature struct{ Core; Camp, Member int8; Grow float64; AtkT, Fade, Shots, Jam, Ring int32 } // as built (M5)
 type Camp struct{ Up, Awake bool; Next, WakeAt, LastHurt, LastDealt, RootAt int32; Target UnitID; Hitters [6]int32 } // one per camp (M5): the camp-wide state; Hitters by seat
@@ -2144,9 +2191,25 @@ only.
 ### 4.9 Minions and waves
 
 Waves of 2 派遣人員 + 1 工讀生 per lane per team at the same tick; slots `sim.WaveSlots()` =
-`world.WaveSlots`: M1's 工讀生 d = 100 and 派遣人員 d = 128 ±20 moved `world.WaveShift` = 193 px along
-each lane (工讀生 d = 293, 派遣人員 d = 321; question 14, map.md section 5), red's the twins of blue's;
-world.Check walks a minion from each of them and mapcheck draws them. +6% HP and damage per minute. Target: the nearest enemy
+`world.WaveSlots`, the door spots of each 總公司: 工讀生 d = 100 and 派遣人員 d = 128 ±20 along each
+lane, red's the twins of blue's; world.Check checks no door spot's foot touches a building box and
+walks a minion from each of them, and mapcheck draws them (TestDoorSpots).
+
+On its way out (owner, 2026-12-16; map.md section 5): a new minion has `Minion.Out` set until its
+distance along its lane, in the blue frame, reaches `world.ClearD(kind)` (工讀生 293, 派遣人員 321:
+`world.WaveShift` = 193 px past the door, the M4 spots, `world.ClearSlots`); `walkedOut` clears it
+after each move, for good, twins on the same tick. `live()` is false for it, so no hit, effect,
+heal, displacement or missile lands on it, and every search that lists minions skips it through
+`Minion.inPlay` (attack aim, aimed abilities, bounces, circles and lines, 爆紅's chain, building
+aim, the 70% protection, the charge touch, the minion target rule). It has no target and does not
+strike; leaving and ordinary minions do not push each other. It counts toward the per-lane cap
+only. Its record carries the Fade bit (`rules.UnitRec.Leaving`, still 8 bytes); `view/leaving.go`
+draws it as a ringless ghost at 45% while the bit is set and whole 0.2 s after it clears; the proof
+guard fails if a leaving record shows damage or a minion goes back to leaving. Tests:
+TestWavesClearOutOfReach (193 px is the smallest shift whose clear line every 社畜 at the box is
+out of reach of), TestWavesBecomeOrdinaryOutOfReach, TestLeavingIsUntouchable (14 rules),
+TestLeavingDoesNotAttack, TestAttackOnHQNotSoaked, TestHeroAtEnemyDoor, rules'
+TestLeavingInThePicture, view's TestLeaveAlpha and TestLeavingThroughTheSmoother. +6% HP and damage per minute. Target: the nearest enemy
 minion, 社畜 or decoy within 150 px whose point is within 140 px of the lane centreline; else the
 next enemy building of this lane (營業所, 分公司, 總公司). Creatures ignored both ways.
 XP: 派遣人員 12, 工讀生 18, split between allied 社畜 within 220 px.
@@ -2163,9 +2226,10 @@ minions stood before any moved. All lane maths runs in the blue frame (a red min
 lane and targets turned half round, its step turned back), so twins compute identical numbers and
 TestNobodyMoves stays exactly point-symmetric for 20 minutes; there the fronts sway at most about
 310 px past the middle on the side lanes and not at all on 中路 (the nearest 營業所 fire starts 448 px
-past it) and no building is touched. First contact as built (since M4's slots): 中路 about 0:28.3,
-the side lanes about 0:31.6 (M2: 0:31.6 and 0:34.8; the 派遣人員 lead 28 px and the look-ahead cuts
-the bends a little).
+past it) and no building is touched. First contact as built (waves from the door, 2026-12-16):
+中路 first throw 0:31.3, first swing 0:31.6; the side lanes 0:34.4 and 0:34.8 (M4's slots: 0:28.3
+and 0:31.6; M2: 0:31.6 and 0:34.8; the 派遣人員 lead 28 px and the look-ahead cuts the bends a
+little).
 
 ### 4.10 Buildings
 
@@ -2242,6 +2306,12 @@ from 15:00, at the respawn point. 趕打卡: on the own half and not hurt for 3 
 larger buff wins).
 
 ### 4.13 Away, forfeit, end rules
+
+Behind `bot.Wrap` (which the app always registers) a dropped link reaches these rules only
+during the Gather: from the Pick on, the wrapper keeps Away and Back and plays the seat with a
+computer stand-in (2.14). So 去開會, the short-handed bonus and the forfeit below are never reached
+for a dropped person in the app; they stay, tested here on the rules alone, because the
+framework's contract has every RealtimeMatch handle Away and Back.
 
 - `Away(seat)`: the 社畜 is 去開會: Placed at its respawn point, hidden, untargetable, left out of
   every search, area, aura, global effect and XP share; flags and markers on or by it end.
@@ -2332,7 +2402,8 @@ type BldRec struct{ HP uint16; Locked, Fallen, Dark, Protected, HitRecent bool; 
 ```
 
 Packed records as map.md section 11: a minion or creature is id 2 B, x/y 12+12 bits of whole px,
-HP fraction 1 B, flags 1 B (team 2, kind 3, warp 2, fade 1), act/status 1 B (act 3, status 5). A
+HP fraction 1 B, flags 1 B (team 2, kind 3, warp 2, fade 1: for a creature fading home, for a
+minion on its way out of its 總公司, `UnitRec.Leaving`), act/status 1 B (act 3, status 5). A
 building is HP 2 B, flags 1 B, shot cooldown 1 B. Static map data is never sent.
 
 As built at M2, three fields are sent that no screen reads yet: `WaveIn` (for the HUD's next-wave
@@ -2486,7 +2557,8 @@ cut; dead: hold 1.5 s, then pan with the keys at 480 px/s, Attack recentres; 去
   (`MaxMovePxS`, the fastest dash) for every tick more between the two pictures, or pictures more
   than 150 ms apart (M6: was 64 px and 50 ms flat, which snapped every dash and walk on a guest
   that skipped pictures to catch up; the guard keeps every lerped point free either way). New ids
-  fade in over 0.2 s; a vanished id plays its death clip; a 社畜 gone 去開會 fades out standing
+  fade in over 0.2 s; a minion on its way out is a ringless ghost at 45% until its Fade bit clears,
+  then whole over 0.2 s (`leaving.go`); a vanished id plays its death clip; a 社畜 gone 去開會 fades out standing
   where it was last pictured over `AwayFadeSecs` 0.2 s (Down: no bar, no status looks), and a
   corpse is kept until the render clock is past its end, so nothing pops.
 - **Guard**: if a lerped point is not `phys.Free` for its foot, use the newer endpoint, else the
@@ -3093,7 +3165,8 @@ on day one of M1, so everyone builds against it.
   (control_m4_test.go); the hard-rule scenarios with the new movers (hardrule_m4_test.go);
   TestLongPlayAllFourteen (21 seeds × 8 min, every one of the 42 cast, the returns and decoys
   included, zero CheckSolid violations); TestAllFourteenFightsAreMirrors; TestDuelsIgnoreTheSeat;
-  TestWavesAppearOutOfReach; proof's TestAllFourteenSoak (frames within 1.7 KB and 20 events);
+  TestWavesAppearOutOfReach (since 2026-12-16 TestWavesClearOutOfReach and
+  TestWavesBecomeOrdinaryOutOfReach, 4.9); proof's TestAllFourteenSoak (frames within 1.7 KB and 20 events);
   rules' TestPictureOfM4 and TestCastingFramesFit over three casts.
 - As built (screen side): the decoy drawn as a unit and the cast clip (view, 2.7), `cast` one-shot
   and the 14 in the drawing tests (scene3d, 2.10), devplay's `fighter`, the abilities scene for all
@@ -3320,6 +3393,15 @@ Intel Macs; a balance tool beyond `proof` (a `cmd/balance` comes after v1 if pla
     Before 15:00 every trio with abilities now takes the 總公司 in 2-4.5 minutes of uncontested
     siege (before: 3 of 10 rows); the rest of the time is the 70% protection whenever no attacking
     minion is within 200 px. From 15:00 it falls in 10-40 s.
+
+    *Changed on 2026-12-16 (owner: "minion walk out of 總公司").* Waves appear at the door again
+    (`world.WaveSlots`: 工讀生 d = 100, 派遣人員 d = 128) and walk out untouchable until the M4
+    spots above, now the clear line (`world.ClearD`, `world.ClearSlots`, 4.9), so the reach
+    guarantee holds where a minion becomes hittable (190.6 px or more from every spot at the box:
+    TestWavesBecomeOrdinaryOutOfReach). First contact: 中路 0:31.3, sides 0:34.4. The bench's 40
+    push times are unchanged to the tenth of a second (its attackers stand at the box, out of reach
+    of the clear line before and after); TestAttackOnHQNotSoaked shows the soaking a wave at the
+    door would cause without the rule (6 of 11 hits on the 總公司, against 10 of 10 with it).
 15. **Who is credited with a kill a building or a minion made (decided at M2, change if you
     like).** map.md's 20:00 tie-break is "more 社畜 kills". As built, a death counts as a kill only
     when an enemy 社畜 is credited with it: the killer, or for a building's or minion's last blow

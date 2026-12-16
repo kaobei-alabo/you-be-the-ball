@@ -363,24 +363,49 @@ draft.
   it.
 - Then one wave every 20 s, or every 14 s with 節奏 加班.
 
-**Spawn points** (decided at M4, architecture question 14) are at d = 293 along each lane
-for the 工讀生 and d = 321 for the two 派遣人員:
-- Blue 工讀生: 上路 (176,971), 中路 (383,1057), 下路 (469,1264); the 派遣人員 28 px further on at
-  ±20 px across: 上路 (156,943) and (196,943), 中路 (389,1023) and (417,1051), 下路 (497,1244) and
-  (497,1284).
-- Red: the half-turn twins: 工讀生 上路 (2091,176), 中路 (2177,383), 下路 (2384,469).
-- Why so far out: at d = 100 a fresh wave stood beside its own 總公司 box, and because an attack aims
-  at the nearest enemy, attackers at a 總公司 hit every new wave before the building; before 15:00 a
-  總公司 was nearly impossible to take. The slots moved along the lanes by the smallest whole
-  distance (193 px) that puts every slot more than the longest 社畜 reach (190 px, 工程師 under
-  通宵加班) from anyone standing at the box (`world.WaveShift`, `TestWavesAppearOutOfReach`). The
-  lanes, the meeting points and the mirror are unchanged; the 總公司 (range 210) still covers where
-  its waves appear.
+**Door spots** (owner's decision of 2026-12-16: "minion walk out of 總公司"). Each wave appears at its
+own 總公司's door and walks out down its lane, at d = 100 along each lane for the 工讀生 and d = 128
+for the two 派遣人員 (the same d on all three lanes):
+- Blue 工讀生: 上路 (176,1164), 中路 (247,1193), 下路 (276,1264); the 派遣人員 28 px further on at
+  ±20 px across: 上路 (156,1136) and (196,1136), 中路 (252,1159) and (281,1188), 下路 (304,1244) and
+  (304,1284).
+- Red: the half-turn twins: 工讀生 上路 (2284,176), 中路 (2313,247), 下路 (2384,276).
+- Every spot is free minion ground and no foot touches the box. 中路 leaves the box on a diagonal and
+  is the tightest: the smallest common door is d = 91, where its 工讀生's foot touches the box's east
+  edge; at d = 100 that foot is 6.75 px clear (上路 16 px, 下路 36 px). `world.Check` covers the door
+  spots, the clear spots and the walk out (`TestDoorSpots`, `TestMinionCorridorIsFree`).
+
+**On its way out.** A minion is "on its way out" from the door until it has walked 193 px along its
+lane (`world.WaveShift`), to its clear line at d = 293 (工讀生) or d = 321 (派遣人員): exactly where
+waves appeared from M4 until 2026-12-16. An undisturbed wave takes 3.2-3.3 s (192-198 ticks). Until
+then:
+- Nothing can aim at it, hit, damage, heal, control or move it: attacks, aimed abilities, circles,
+  lines, 爆紅's chain, charges, knockbacks and pulls, buildings and creatures all skip it, and a hit
+  or effect meant for it does not land (`TestLeavingIsUntouchable`).
+- It does not attack and has no target; it walks its lane at its own offset.
+- It does not count as an enemy minion near a building for the 70% protection.
+- Minions do not push it and it does not push them (the minions of one leaving wave still keep apart
+  among themselves). 社畜 never push minions in any case.
+- It gives nothing: it cannot be killed, so no XP, and it counts in nothing at the end of a match.
+- Guests see it in the picture: its record carries the out-of-play bit a fading creature uses (no
+  extra byte). It is drawn as a steady ghost at 45% with no team ring (rings need 50%) for as long
+  as the bit is set, and goes whole over 0.2 s on the picture the bit clears, so what a player sees
+  changes on the tick it can be hit (`view/leaving.go`, `TestLeaveAlpha`).
+- Once its distance along the lane reaches its clear line it is an ordinary minion for good, the same
+  tick for twins.
+- Why: because an attack aims at the nearest enemy, a wave standing at the door soaked every attack on
+  the 總公司 and before 15:00 a 總公司 was nearly impossible to take. The clear line is the smallest
+  whole distance (193 px) that puts every minion becoming ordinary more than the longest 社畜 reach
+  (190 px, 工程師 under 通宵加班) from anyone standing at the box, measured both at the clear spots
+  (190.2 px, `TestWavesClearOutOfReach`) and where each minion of three real waves actually stands
+  the tick it clears (190.6 px, `TestWavesBecomeOrdinaryOutOfReach`). The lanes, the meeting points
+  and the mirror are unchanged; the 總公司 (range 210) covers the whole walk out.
 - Formation: the two 派遣人員 walk side by side at ±20 px across the lane, and the 工讀生 walks 28 px
   behind.
 
 **Cap.**
 - At most 9 alive per lane per team: 27 per team, 54 on the map. This replaces "at most 12 per team".
+- Minions on their way out count toward the cap: it bounds how many there are.
 - A wave that would go over the cap spawns only the minions that fit, 派遣人員 first.
 
 **Path (no path-finding).**
@@ -411,12 +436,14 @@ building; the next tick it walks back onto its line.
   spawn index. A test: a match in which nobody moves must hold all three lanes at 宵夜街 for 20
   minutes.
 
-**First contact** (from the 工讀生's d = 293 at 60 px/s; they start trading about 1 s earlier at
-工讀生 reach):
-- 中路: 1187 px = 19.8 s, so contact at about 0:30 at 宵夜圓環 (as built: first throw 0:28.0, first
-  swing 0:28.3, the 派遣人員 leading by 28 px and cutting the bends).
-- 上路 and 下路: 1355 px = 22.6 s, so contact at about 0:33 at the two arches (as built: first swing
-  0:31.6).
+**First contact** (from the 工讀生's door at d = 100 at 60 px/s, 193 px and 3.2 s further than
+before 2026-12-16; they start trading about 0.3 s earlier at 工讀生 reach):
+- 中路: 1380 px = 23.0 s, so contact at about 0:33 at 宵夜圓環 (as built: first throw 0:31.3, first
+  swing 0:31.6, the 派遣人員 leading by 28 px and cutting the bends; was 0:28.0 and 0:28.3).
+- 上路 and 下路: 1548 px = 25.8 s, so contact at about 0:36 at the two arches (as built: first throw
+  0:34.4, first swing 0:34.8; was 0:31.6).
+- The first minions die at 0:36.4 (中路) and 0:39.5 (the side lanes) with nobody moving (was 0:33.0
+  and 0:36.2).
 - All three meeting points lie on 宵夜街, and both teams' waves get there on the same tick.
 
 **Steady state.**
@@ -564,9 +591,10 @@ Realistic estimate. Assumptions:
 | Kills (kills/min x 180 / players) | 0.5 x 180 / 3 = 30 | 0.4 x 180 / 2 = 36 | 0.25 x 180 = 45 |
 | **Total (steady)** | **120** | **126** | **135** |
 
-The first two minutes are slower: the first minions die at about 0:35-0:40, camps open at 1:00, and
+The first two minutes are slower: the first minions die at about 0:36-0:40 (waves walk out of the
+總公司 since 2026-12-16, section 5), camps open at 1:00, and
 kills are rare before about 1:30. Players stand in lanes about 80% of the time then, so lane XP runs
-at about 100/min from 0:40. That gives about 175-185 XP at 2:00 in every format, then the steady
+at about 100/min from 0:43. That gives about 170-180 XP at 2:00 in every format, then the steady
 rates above. The level times, as estimates (playtest will set them):
 
 | Level | 3v3 | 2v2 | 1v1 |
@@ -613,7 +641,8 @@ defenders, the only comeback the map has besides the level cap.
 
 **First contact.**
 - Players reach the near meeting points at 0:09-0:14, and the far side lane at about 0:19.
-- Minions meet at about 0:30 in 中路 and 0:33 on the side lanes (section 5).
+- Minions meet at about 0:33 in 中路 and 0:36 on the side lanes (section 5; as built 0:31.6 and
+  0:34.8). Players at the near meeting points wait about 20 s for them.
 - Camps appear at 1:00.
 
 **Respawn** is at the fixed points (296,1144) blue and (2264,296) red, 83 px from the 總公司 box, so
@@ -698,7 +727,10 @@ Only two numbers depend on team size:
 Unchanged from the draft:
 - In 1v1, random pick never gives 主管, 人資, 專案經理 or 秘書.
 - In 2v2, random pick never gives a team a second support.
-- The short-handed bonus for a disconnected player stays (proposal: +15% per missing teammate).
+- ~~The short-handed bonus for a disconnected player stays (proposal: +15% per missing teammate).~~
+  Owner's decision, 2026-12-16: a computer player takes over a dropped person's seat until they come
+  back, so in a match nobody is short-handed for a drop (spec section 11); the rules keep the bonus
+  only for the Gather.
 
 **Unattended lanes.**
 - Identical waves leave at the same tick from mirrored points, so a lane nobody stands in meets at
@@ -990,7 +1022,7 @@ Each item quotes the current draft and gives its replacement.
 13. **Minions section:** replaced by section 5. In particular:
     - "At most 12 alive per team." → "At most 9 alive per lane per team (27)."
     - "Both teams' waves leave at the same moment and walk at 60 px/s, so they meet in the middle." →
-      "...waves go down all three lanes from 0:10 and meet on 宵夜街 (中路 about 0:30, sides about 0:33)."
+      "...waves walk out of each 總公司 from 0:10 and meet on 宵夜街 (中路 about 0:33, sides about 0:36)."
     - "Target: nearest enemy minion or 社畜 within 150 px, else the next enemy building." → "...within
       150 px and within 140 px of its lane's centreline, else the next enemy building of its lane;
       minions stay in their band and ignore creatures."

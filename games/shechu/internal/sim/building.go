@@ -127,7 +127,7 @@ func (s *State) nearestInRange(i int, t world.Team, minions bool) pick {
 	if minions {
 		for j := range s.Minions {
 			m := &s.Minions[j]
-			if m.Team != t || m.HP <= 0 || !m.Body.Live() {
+			if m.Team != t || !m.inPlay() {
 				continue
 			}
 			if d := boxDist(m.Body.Pos(), wb.Box); d <= wb.Range {

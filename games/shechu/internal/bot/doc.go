@@ -11,7 +11,9 @@
 // Wrap turns the rules into rules that also play every seat the
 // MatchSetup marks Bot: each Step it works out those seats' keys from the
 // last Picture and steps the real match with them beside the people's.
-// A match without computer seats is the inner match itself, unchanged.
+// It also stands in for any person who drops, from the Pick on, until they
+// come back (away.go): the rules then never see that person away. A match
+// nobody leaves plays exactly as the inner match.
 //
 // The room's strength (OptStrength: 簡單 or 普通) is how hard the computer
 // seats are to play against. When only one side has people, the computer
@@ -24,7 +26,8 @@
 // choice comes from the match seed) and allocates nothing per step once a
 // match is running: the map's paths are worked out once per process.
 //
-// Files: wrap.go (the wrapper), crew.go (all computer seats of a match),
+// Files: wrap.go (the wrapper), away.go (Away and Back, the stand-ins'
+// grace), standin.go (a stand-in joining and leaving the crew), crew.go (all computer seats of a match),
 // pick.go (the Pick phase), plan.go (who takes which lane), help.go (a
 // teammate called to a person losing a fight), sight.go (the
 // picture read once a tick), nav.go and lanes.go (getting around),

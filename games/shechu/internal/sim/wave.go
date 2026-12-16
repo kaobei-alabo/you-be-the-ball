@@ -21,10 +21,12 @@ import (
 // whatever the rounding of the lane maths.
 
 // waves is step 2 of 4.3 for minions: at 0:10 and every WavePeriod after,
-// each 總公司 sends 2 派遣人員 + 1 工讀生 down each of its lanes from
-// world.WaveSlots, the 派遣人員 first. A team at MinionCap on a lane gets
-// only the minions that fit (MinionsOn is counted before each one); the
-// twins of one slot share a pair of ids whether or not both spawn.
+// each 總公司 sends 2 派遣人員 + 1 工讀生 down each of its lanes from its
+// door (world.WaveSlots), the 派遣人員 first, each on its way out until it
+// reaches its clear line (walkedOut). A team at MinionCap on a lane gets
+// only the minions that fit (MinionsOn, which counts minions on their way
+// out too, is counted before each one); the twins of one slot share a
+// pair of ids whether or not both spawn.
 func (s *State) waves() {
 	first, period := Ticks(FirstWave), Ticks(s.wavePeriod())
 	if s.noWaves || s.Clock < first || (s.Clock-first)%period != 0 {
@@ -37,19 +39,19 @@ func (s *State) waves() {
 			n := s.pairs
 			s.pairs++
 			if s.MinionsOn(world.TeamBlue, lane) < MinionCap {
-				s.addMinion(world.TeamBlue, lane, k, slots[world.TeamBlue][lane][slot], n)
+				s.addLeaving(world.TeamBlue, lane, k, slots[world.TeamBlue][lane][slot], n)
 			}
 			if s.MinionsOn(world.TeamRed, twin) < MinionCap {
-				s.addMinion(world.TeamRed, twin, k, slots[world.TeamRed][twin][slot], n)
+				s.addLeaving(world.TeamRed, twin, k, slots[world.TeamRed][twin][slot], n)
 			}
 		}
 	}
 	s.emit(Event{K: EvWave, N: int16(min((s.Clock-first)/period+1, math.MaxInt16))})
 }
 
-// WaveSlots is where each wave appears: world.WaveSlots (WaveShift px
-// along each lane from the 總公司, architecture question 14), where
-// world.Check, its foot checks and mapcheck's picture cover them too.
+// WaveSlots is where each wave appears: world.WaveSlots, the door spots
+// just outside each 總公司 box (map.md section 5), where world.Check, its
+// foot checks and mapcheck's picture cover them too.
 func WaveSlots() [2][3][3]world.Pt { return world.Get().WaveSlots }
 
 // NextWave is how many ticks until the next wave leaves (Picture.WaveIn);
@@ -97,8 +99,10 @@ func fwdLane(m *Minion) *world.Lane {
 // Core.Target by the lane rule (minionTarget).
 func (s *State) minionTargets() {
 	for i := range s.Minions {
-		if m := &s.Minions[i]; m.HP > 0 && m.Body.Live() {
+		if m := &s.Minions[i]; m.inPlay() {
 			m.Target = s.minionTarget(m)
+		} else if m.Out {
+			m.Target = 0 // on its way out it walks and fights nobody
 		}
 	}
 }
@@ -133,7 +137,7 @@ func (s *State) minionTarget(m *Minion) UnitID {
 	}
 	for i := range s.Minions {
 		o := &s.Minions[i]
-		if o.Team == foe && o.HP > 0 && o.Body.Live() && s.inCorridor(m, o.Body.Pos()) {
+		if o.Team == foe && o.inPlay() && s.inCorridor(m, o.Body.Pos()) {
 			p.offer(cand{id: o.ID, d: world.DistPx(at, o.Body.Pos()), hp: share(o.HP, o.MaxHP), rank: 1, index: o.Spawn})
 		}
 	}
@@ -207,7 +211,10 @@ var laneBldgs = sync.OnceValue(func() (out [2][3][3]int) {
 
 // moveMinions is step 8 of 4.3 for minions, after the 社畜: one Slide on
 // the MinionLane layer per live minion, its walk plus the soft separation
-// from every other minion it overlaps. Every walk and push is worked out
+// from every other minion it overlaps. A minion on its way out and an
+// ordinary one never push each other (so nothing shoves a wave leaving
+// its door, nor does it shove anyone); the minions of one leaving wave
+// still keep apart among themselves. Every walk and push is worked out
 // from where the minions stood before any of them moved (s.snap), so the
 // order of the moves changes nothing and twins stay twins; and a push goes
 // through the same Slide as the walk, so it can never carry a minion out
@@ -225,7 +232,7 @@ func (s *State) moveMinions() {
 		if m.HP > 0 && m.Body.Live() && m.Forced.Left == 0 && !immobile(&m.Core) {
 			var push world.Pt
 			for j, q := range s.snap {
-				if o := &s.Minions[j]; j != i && o.HP > 0 && o.Body.Live() {
+				if o := &s.Minions[j]; j != i && o.HP > 0 && o.Body.Live() && o.Out == m.Out {
 					push = push.Add(phys.Push(foot, s.snap[i], foot, q))
 				}
 			}
@@ -236,6 +243,7 @@ func (s *State) moveMinions() {
 	for i := range s.Minions {
 		if m := &s.Minions[i]; m.HP > 0 && m.Body.Live() && !s.forcedMove(&m.Core) {
 			s.moveMinion(m, s.walks[i])
+			s.walkedOut(m)
 		}
 	}
 }

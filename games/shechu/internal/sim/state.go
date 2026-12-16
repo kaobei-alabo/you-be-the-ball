@@ -192,13 +192,19 @@ type Statuses struct {
 // Grow is its HP and damage factor, fixed when it spawned; AtkT the ticks
 // until its next attack may start; Off how far right of its travel it
 // walks beside the lane line (its wave slot's offset, px), so a wave keeps
-// its formation and walks back into it after a fight.
+// its formation and walks back into it after a fight. Out is a minion of
+// a wave still on its way out of its 總公司 (map.md section 5): until it
+// has walked to its clear line nothing may aim at it, hit, heal, control
+// or move it, it does not attack, other minions do not push it, and it
+// does not count against a building's protection. Minions added by tests
+// and scripted scenes start ordinary.
 type Minion struct {
 	Core
 	Lane int8
 	Grow float64
 	AtkT int32
 	Off  float64
+	Out  bool
 }
 
 // Creature is one creature of a neutral camp (map.md section 6): its camp

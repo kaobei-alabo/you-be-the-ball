@@ -299,7 +299,9 @@ func (g guard) checkHeroes(prev, p *rules.Picture) error {
 // checkMinions is the picture-level rule for the minion records: each
 // pictured point free for its foot on the MinionLane layer, and the same
 // minion in two pictures in a row with the same warp (mod 4, as packed)
-// joined by a free hull. Records are in id order in both pictures.
+// joined by a free hull. A minion on its way out of its 總公司 is whole
+// (nothing can hurt it) and never goes back to leaving once it was
+// pictured ordinary. Records are in id order in both pictures.
 func (g guard) checkMinions(prev, p *rules.Picture) error {
 	j, nPrev := 0, 0
 	if prev != nil {
@@ -312,11 +314,17 @@ func (g guard) checkMinions(prev, p *rules.Picture) error {
 		if !g.sp.Free(world.LayerMinionLane, f, at) {
 			return fmt.Errorf("tick %d: minion %d pictured at (%d, %d) px, not free", p.Tick, m.ID, m.X, m.Y)
 		}
+		if m.Leaving() && m.HPFrac != 255 {
+			return fmt.Errorf("tick %d: minion %d on its way out took damage (%d/255)", p.Tick, m.ID, m.HPFrac)
+		}
 		for j < nPrev && prev.Minion(j).ID < m.ID {
 			j++
 		}
 		if j >= nPrev {
 			continue
+		}
+		if q := prev.Minion(j); q.ID == m.ID && m.Leaving() && !q.Leaving() {
+			return fmt.Errorf("tick %d: minion %d went back to leaving its 總公司", p.Tick, m.ID)
 		}
 		if q := prev.Minion(j); q.ID == m.ID && q.Warp == m.Warp && !g.sp.FreeHull(world.LayerMinionLane, f, pxPt(q.X, q.Y), at) {
 			return fmt.Errorf("tick %d: minion %d lerps (%d, %d) → (%d, %d) px through a solid", p.Tick, m.ID, q.X, q.Y, m.X, m.Y)

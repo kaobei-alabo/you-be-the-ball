@@ -227,6 +227,12 @@ func (w *World) checkSpawns() []error {
 				if !w.Masks[LayerMinionLane].FreeBox(FootOf(k).Box(p)) {
 					e.add("wave slot team %d lane %d slot %d at %v px is not free", t, l, s, ptPx(p))
 				}
+				if w.inBuilding(FootOf(k).Box(p)) {
+					e.add("wave slot team %d lane %d slot %d at %v px touches a building box", t, l, s, ptPx(p))
+				}
+				if q := w.ClearSlots[t][l][s]; !w.Masks[LayerMinionLane].FreeBox(FootOf(k).Box(q)) {
+					e.add("clear spot team %d lane %d slot %d at %v px is not free", t, l, s, ptPx(q))
+				}
 			}
 		}
 	}
@@ -313,4 +319,15 @@ func (w *World) checkCampSpots(c int) []error {
 		}
 	}
 	return e.errs
+}
+
+// inBuilding is whether box b overlaps any building's box: a wave's door
+// spot stands outside its 總公司 even where a mask cell would allow it.
+func (w *World) inBuilding(b Box) bool {
+	for i := range w.Buildings {
+		if overlaps(b, w.Buildings[i].Box) {
+			return true
+		}
+	}
+	return false
 }

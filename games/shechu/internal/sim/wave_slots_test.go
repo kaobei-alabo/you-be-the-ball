@@ -2,16 +2,18 @@ package sim
 
 import (
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/world"
 )
 
-// Where the waves appear (architecture question 14, map.md section 5):
-// away from the 總公司 box by the smallest distance that keeps every fresh
-// wave out of the reach of anyone standing at the box, so attackers there
-// hit the 總公司 and not each new wave.
+// Where the waves stop being on their way out (map.md section 5): a wave
+// appears at its 總公司's door and walks out WaveShift px to its clear
+// line, the smallest distance that puts every minion that has just become
+// targetable out of the reach of anyone standing at the box, so attackers
+// there hit the 總公司 and not each new wave.
 
 // longestReach is the longest attack reach any 社畜 can have: its kit
 // reach plus the biggest reach buff of its own rows (工程師's 通宵加班:
@@ -64,14 +66,14 @@ func nearestSlot(stands []world.Pt, slots [3][3]world.Pt) float64 {
 	return d
 }
 
-// slotsMoved is the wave slots moved shift px further along each lane
+// slotsMoved is the clear spots moved shift px further along each lane
 // (blue's measured, red's their twins): for asking whether a smaller
 // shift would do.
 func slotsMoved(shift float64) (out [2][3][3]world.Pt) {
 	w := world.Get()
 	for l := range w.Lanes {
 		ln := &w.Lanes[l]
-		for k, p := range w.WaveSlots[world.TeamBlue][l] {
+		for k, p := range w.ClearSlots[world.TeamBlue][l] {
 			d, off := ln.Project(p)
 			out[world.TeamBlue][l][k] = ln.Offset(d+shift, off)
 		}
@@ -84,34 +86,34 @@ func slotsMoved(shift float64) (out [2][3][3]world.Pt) {
 	return out
 }
 
-// TestWavesAppearOutOfReach: with WaveShift every wave slot of both teams
-// is out of the longest reach (190 px) of every point at its 總公司, and
-// WaveShift is the smallest whole number of px for which that holds; every
-// slot is free minion ground on its lane, and red's are blue's twins.
-func TestWavesAppearOutOfReach(t *testing.T) {
+// TestWavesClearOutOfReach: every clear spot of both teams is out of the
+// longest reach (190 px) of every point at its 總公司, and WaveShift is
+// the smallest whole number of px for which that holds; every clear spot
+// is free minion ground on its lane, and red's are blue's twins.
+func TestWavesClearOutOfReach(t *testing.T) {
 	s := newT(2, 1)
 	r := longestReach()
 	if r != 190 {
 		t.Fatalf("the longest reach is %v, want 190", r)
 	}
+	clear := world.Get().ClearSlots
 	for team := range world.Team(2) {
 		stands := standsAt(s, team)
 		if len(stands) < 50 {
 			t.Fatalf("team %d: only %d stands", team, len(stands))
 		}
-		if d := nearestSlot(stands, WaveSlots()[team]); d <= r {
-			t.Errorf("team %d: a fresh wave appears %.1f px from a 社畜 at its 總公司, within %v", team, d, r)
+		if d := nearestSlot(stands, clear[team]); d <= r {
+			t.Errorf("team %d: a wave clears %.1f px from a 社畜 at its 總公司, within %v", team, d, r)
 		}
 		if d := nearestSlot(stands, slotsMoved(-1)[team]); d > r {
 			t.Errorf("team %d: %v px would do (%.1f px clear): WaveShift is not the smallest", team, WaveShift-1, d)
 		}
-		before := nearestSlot(stands, slotsMoved(-WaveShift)[team])
-		t.Logf("team %d: nearest fresh wave to a stand %.1f px (was %.1f px at M1's slots)", team, nearestSlot(stands, WaveSlots()[team]), before)
+		t.Logf("team %d: nearest clear spot to a stand %.1f px; nearest door %.1f px", team, nearestSlot(stands, clear[team]), nearestSlot(stands, WaveSlots()[team]))
 	}
 	w := world.Get()
 	for team := range world.Team(2) {
 		for l := range int8(3) {
-			for k, p := range WaveSlots()[team][l] {
+			for k, p := range clear[team][l] {
 				f := world.FootOf(minionFormation[k])
 				if !s.Space.Free(world.LayerMinionLane, f, p) {
 					t.Errorf("team %d lane %d slot %d at %v is not free minion ground", team, l, k, p)
@@ -124,10 +126,63 @@ func TestWavesAppearOutOfReach(t *testing.T) {
 				if _, off := ln.Project(q); math.Abs(off) > 21 {
 					t.Errorf("team %d lane %d slot %d: %.1f px off its lane line", team, l, k, off)
 				}
-				if team == world.TeamRed && p != WaveSlots()[world.TeamBlue][twinLane(l)][k].Mirror() {
+				if team == world.TeamRed && p != clear[world.TeamBlue][twinLane(l)][k].Mirror() {
 					t.Errorf("lane %d slot %d: red's is not blue's twin", l, k)
 				}
 			}
 		}
+	}
+}
+
+// TestWavesBecomeOrdinaryOutOfReach: with the waves running and nobody
+// moving, every minion of the first three waves of both teams is on its
+// way out from its door until it becomes ordinary, and where it stands on
+// that tick (not where the formation says it should) is out of the
+// longest reach of every stand at its 總公司; it never goes back.
+func TestWavesBecomeOrdinaryOutOfReach(t *testing.T) {
+	s := idleT(t, 2, Config{Seed: 1})
+	r := longestReach()
+	stands := [2][]world.Pt{standsAt(s, world.TeamBlue), standsAt(s, world.TeamRed)}
+	was := map[UnitID]bool{}
+	cleared, worst := 0, math.Inf(1)
+	var outTicks []int32
+	born := map[UnitID]int32{}
+	for s.Clock < Ticks(FirstWave)+3*Ticks(WavePeriodStd) {
+		stepT(t, s, [6]Keys{})
+		for i := range s.Minions {
+			m := &s.Minions[i]
+			out, seen := was[m.ID]
+			switch {
+			case !seen:
+				born[m.ID] = s.Clock
+				if !m.Out {
+					t.Fatalf("minion %d appeared ordinary", m.ID)
+				}
+			case out && !m.Out:
+				cleared++
+				outTicks = append(outTicks, s.Clock-born[m.ID])
+				for _, p := range stands[m.Team] {
+					d := world.DistPx(p, m.Body.Pos())
+					worst = min(worst, d)
+					if d <= r {
+						t.Errorf("minion %d became ordinary %.1f px from a stand at its 總公司", m.ID, d)
+						break
+					}
+				}
+				if !s.live(m.ID) {
+					t.Errorf("minion %d is ordinary but not live", m.ID)
+				}
+			case !out && m.Out:
+				t.Fatalf("minion %d went back to being on its way out", m.ID)
+			}
+			was[m.ID] = m.Out
+		}
+	}
+	if cleared != 3*18 {
+		t.Errorf("%d minions became ordinary, want %d", cleared, 3*18)
+	}
+	slices.Sort(outTicks)
+	if len(outTicks) > 0 {
+		t.Logf("%d minions cleared, nearest to a stand %.1f px; on their way out %v to %v ticks", cleared, worst, outTicks[0], outTicks[len(outTicks)-1])
 	}
 }

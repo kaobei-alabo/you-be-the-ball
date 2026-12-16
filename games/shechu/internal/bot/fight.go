@@ -261,7 +261,7 @@ func (s *sight) foeNearBox(t world.Team, box world.Box, r float64) bool {
 		}
 	}
 	for i := range s.nMinions {
-		if m := &s.minions[i]; m.team != t && m.team <= world.TeamRed && world.DistToBoxPx(m.at, box) <= r {
+		if m := &s.minions[i]; m.team != t && m.team <= world.TeamRed && !m.out && world.DistToBoxPx(m.at, box) <= r {
 			return true
 		}
 	}
@@ -290,7 +290,7 @@ func (b *seat) attack(s *sight, me *heroSeen, sit *situation) bool {
 		return true
 	}
 	for i := range s.nMinions {
-		if m := &s.minions[i]; m.team != b.team && world.DistPx(m.at, me.at) < sit.foeD {
+		if m := &s.minions[i]; m.team != b.team && !m.out && world.DistPx(m.at, me.at) < sit.foeD {
 			return true // a minion is nearer: that is what gets hit
 		}
 	}

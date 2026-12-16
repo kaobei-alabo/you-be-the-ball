@@ -54,7 +54,7 @@ func (u *Unit) Awake() bool {
 // isCreatureKind is whether k is one of the camps' creatures.
 func isCreatureKind(k world.BodyKind) bool { return k >= world.KindCopier }
 
-// carryCreature carries a creature's fade from the picture before (o, nil
+// carryCreature carries a creature's (or a minion's) fade from the picture before (o, nil
 // when it is new): when its fade began and when it came back from one.
 func carryCreature(u, o *snap, tick int64) {
 	u.fadeAt, u.backAt = tick, -1

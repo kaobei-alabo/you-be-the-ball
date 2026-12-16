@@ -27,11 +27,14 @@ type config struct {
 // flag uses it.
 func WithStrength(i int) Option { return func(c *config) { c.strength = i } }
 
-// Wrap is g that also plays every seat marked Bot in a MatchSetup. Each
-// Step works out those seats' keys from the last Picture and passes them
-// to g's match beside the people's; Away, Back and Over pass straight
-// through. A setup without computer seats gets g's own match, so such a
-// match is exactly what it was without the wrapper.
+// Wrap is g that also plays every seat marked Bot in a MatchSetup, and
+// every person's seat while that person is away (a stand-in, standin.go
+// and away.go). Each Step works out the computer-played seats' keys from
+// the last Picture and passes them to g's match beside the people's. Over
+// passes straight through; Away and Back reach g's match only during the
+// Gather, where the room waits for everyone to arrive. A match nobody
+// leaves plays exactly as g's own match would (with no computer seats, step
+// for step the same).
 func Wrap(g Rules, opts ...Option) Rules {
 	w := wrapped{inner: g, cfg: config{strength: -1}}
 	for _, o := range opts {
@@ -59,11 +62,9 @@ func (w wrapped) Adjust(o game.Options, changed string) game.Options {
 
 // NewMatch starts g's match, with the computer seats handed to g as
 // seats of its own that the wrapper feeds (the rules refuse computer
-// seats, which they cannot play themselves).
+// seats, which they cannot play themselves). Every match is wrapped, even
+// one of people only, so any of them can be stood in for.
 func (w wrapped) NewMatch(setup game.MatchSetup) (Match, error) {
-	if len(setup.Humans()) == len(setup.Seats) {
-		return w.inner.NewMatch(setup)
-	}
 	if err := setup.Validate(); err != nil {
 		return nil, fmt.Errorf("shechu: %w", err)
 	}
@@ -76,7 +77,7 @@ func (w wrapped) NewMatch(setup game.MatchSetup) (Match, error) {
 		str = setup.Options[OptStrength]
 	}
 	c := NewCrew(setup, StrengthOf(str))
-	return &match{inner: m, crew: c, in: make(map[game.SeatID]rules.Input, len(setup.Seats))}, nil
+	return &match{inner: m, crew: c, in: make(map[game.SeatID]rules.Input, len(setup.Seats)), n: len(setup.Seats)}, nil
 }
 
 // asPlayers is setup with every computer seat given a peer of its own,
@@ -110,25 +111,33 @@ type match struct {
 	in    map[game.SeatID]rules.Input // this Step's inputs, reused
 	last  rules.Picture               // the newest picture, what every guest was sent
 	have  bool
+	n     int               // seats
+	steps int               // Steps so far: the stand-ins' clock (never the wall's)
+	abs   [maxSeats]absence // each person's seat: away, stood in for, back
 }
 
-// Step adds the computer seats' keys to the people's and steps the match.
-// A computer seat's keys from a caller are ignored: only the crew plays it.
+// Step adds the computer-played seats' keys to the people's and steps the
+// match. A computer seat's keys from a caller are ignored: only the crew
+// plays it.
 func (m *match) Step(inputs map[game.SeatID]rules.Input) (rules.Picture, []rules.Event) {
+	m.settle()
 	p, evs := m.inner.Step(m.inputs(inputs))
+	m.mark(&p)
 	m.last, m.have = p, true
+	m.steps++
 	return p, evs
 }
 
-// inputs is the people's inputs and the computer seats' keys for the next
-// step, in a map the match reuses.
+// inputs is the people's inputs and the computer-played seats' keys for
+// the next step, in a map the match reuses.
 func (m *match) inputs(people map[game.SeatID]rules.Input) map[game.SeatID]rules.Input {
 	clear(m.in)
 	for seat, in := range people {
-		if !m.crew.Plays(seat) {
-			m.in[seat] = in
+		if !m.crew.Plays(seat) && !m.absent(seat) {
+			m.in[seat] = m.own(seat, in)
 		}
 	}
+	m.fillAbsent()
 	if m.have {
 		m.crew.Fill(&m.last, m.in)
 	} else {
@@ -137,13 +146,11 @@ func (m *match) inputs(people map[game.SeatID]rules.Input) map[game.SeatID]rules
 	return m.in
 }
 
-func (m *match) Away(seat game.SeatID) { m.inner.Away(seat) }
-func (m *match) Back(seat game.SeatID) { m.inner.Back(seat) }
-func (m *match) Over() (bool, []byte)  { return m.inner.Over() }
-func (m *match) Unwrap() Match         { return m.inner }
+func (m *match) Over() (bool, []byte) { return m.inner.Over() }
+func (m *match) Unwrap() Match        { return m.inner }
 
-// Unwrap is the rules' own match behind m: m itself when it has no
-// computer players. rules.StateOf(Unwrap(m)) is the host state for the
+// Unwrap is the rules' own match behind m: m itself when it is not a
+// wrapped one. rules.StateOf(Unwrap(m)) is the host state for the
 // tests and devplay.
 func Unwrap(m Match) Match {
 	if w, ok := m.(*match); ok {

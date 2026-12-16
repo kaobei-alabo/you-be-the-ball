@@ -58,7 +58,8 @@ type View struct {
 	pic       rules.Picture // a copy of the newest picture in the view's own buffers, for tools (Picture)
 	heights   bool          // the model has the generated height grid
 
-	perf *Perf // nil unless Measure was called
+	perf  *Perf    // nil unless Measure was called
+	stand standIns // the seats a computer plays for their dropped person (standin.go)
 }
 
 // New must return quickly and touch no GPU: on the host it runs inside the
@@ -124,8 +125,9 @@ func (v *View) Update(p rules.Picture, evs []rules.Event) {
 	if v.model == nil {
 		cfg := view.Config{Detail: v.detail, Debug: view.Debug{Walls: v.debug.Walls, Feet: v.debug.Feet, GhostFreeze: v.debug.GhostFreeze}}
 		v.model = view.NewModel(v.m.Me, rules.TeamsOf(v.m.Setup), scene3d.World(), scene3d.Heights(v.pending), cfg)
-		v.model.SetSeats(seatNames(v.m))
+		v.model.SetSeats(v.seatNamesNow())
 	}
+	v.watchStandIns(&p)
 	if !v.heights && v.pending.Ready() {
 		v.heights = true // shot arcs over the roofs from here on
 		v.model.SetHeights(scene3d.Heights(v.pending))

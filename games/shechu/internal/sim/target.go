@@ -81,7 +81,7 @@ func (s *State) foeTarget(h *Hero, a *kit.Ability) UnitID {
 	}
 	for i := range s.Minions {
 		m := &s.Minions[i]
-		if m.Team != foe || m.HP <= 0 || !m.Body.Live() {
+		if m.Team != foe || !m.inPlay() {
 			continue
 		}
 		if d := world.DistPx(at, m.Body.Pos()); d <= a.Range && ok(&m.Core) {

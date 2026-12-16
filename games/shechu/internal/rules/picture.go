@@ -195,7 +195,10 @@ type PickPic struct {
 	Char   int8
 }
 
-// UnitRec is an unpacked minion or creature record.
+// UnitRec is an unpacked minion or creature record. Fade is the record's
+// out-of-play bit: a creature fading home after its camp's reset, or a
+// minion still on its way out of its 總公司 (map.md section 5), which
+// nothing can aim at or hit yet; Leaving names the second.
 type UnitRec struct {
 	ID     uint16
 	X, Y   int16
@@ -352,11 +355,20 @@ func StatusOf(c *sim.Core) uint32 {
 	return b
 }
 
-// minionRec is one minion as its packed record shows it.
+// minionRec is one minion as its packed record shows it; one on its way
+// out has Fade set (Leaving), in the bit a fading creature uses, so the
+// record stays 8 bytes.
 func minionRec(m *sim.Minion) UnitRec {
 	x, y := pixel(m.Body.Pos())
 	return UnitRec{ID: uint16(m.ID), X: x, Y: y, HPFrac: hpFrac(m.HP, m.MaxHP), Team: m.Team, Kind: m.BK,
-		Warp: m.Body.WarpN() & 3, Act: uint8(m.Act), Status: unitStatus(&m.Core)}
+		Warp: m.Body.WarpN() & 3, Fade: m.Leaving(), Act: uint8(m.Act), Status: unitStatus(&m.Core)}
+}
+
+// Leaving is whether r is a minion on its way out of its 總公司: drawn
+// as it likes, but not a target for anyone (a computer player included)
+// until the bit clears.
+func (r UnitRec) Leaving() bool {
+	return r.Fade && (r.Kind == world.KindDispatch || r.Kind == world.KindTemp)
 }
 
 // statusAggro is a minion's 很高興為您服務 aggro, pictured as taunted.

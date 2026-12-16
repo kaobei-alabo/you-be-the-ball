@@ -62,7 +62,7 @@ type snap struct {
 	down    bool  // a dead 社畜, lying where it fell until it respawns
 	swing   int64 // tick of the picture its latest swing was first seen in, or -1
 	downAt  int64 // tick of the picture it was first seen down in
-	fade    bool  // a creature out of play after its camp's reset (M5)
+	fade    bool  // a creature out of play after its camp's reset (M5), or a minion on its way out
 	fadeAt  int64 // tick its fade was first seen in
 	backAt  int64 // tick it was first seen back from a fade, or -1
 }
@@ -112,7 +112,7 @@ func (s *Smoother) carry(sh, old *shot) {
 		if old != nil {
 			j = find(old.units, u.id, i)
 		}
-		if isCreatureKind(u.kind) {
+		if isCreatureKind(u.kind) || isMinionKind(u.kind) { // a minion's fade is its walk out
 			var o *snap
 			if j >= 0 {
 				o = &old.units[j]
@@ -349,6 +349,12 @@ func (s *Smoother) unit(r float64, a, b *shot, j int, ub snap, u float64, gapSna
 		Yaw: float32(ub.facing%8) * math.Pi / 4, ClipSpeed: 1,
 		HP: ub.hp, MaxHP: ub.max, Level: ub.lvl, Status: ub.status, Alpha: s.alpha(ub.id, r), Down: ub.down}
 	out.Clip, out.ClipT = clipOf(r, ub, moving)
+	if leaving(ub) {
+		out.Leaving = true
+	}
+	if isMinionKind(ub.kind) {
+		out.Alpha *= leaveAlpha(ub, r)
+	}
 	if isCreatureKind(ub.kind) {
 		out.Yaw = creatureYaw(pa, picPt(ub.x, ub.y), moving)
 		out.Alpha *= creatureAlpha(ub, r)

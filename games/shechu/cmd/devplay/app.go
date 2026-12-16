@@ -83,6 +83,8 @@ func newApp(o opts, shotAt []shotAt) (*app, error) {
 		g.fill = siege(siegeX, siegeY, false)
 	case "hq":
 		g.fill = siege(hqX, hqY, true)
+	case "door":
+		g.fill = door()
 	case "abilities":
 		g.fill = showMarksFiller()
 	case "teamfight-worst":

@@ -44,12 +44,17 @@ func (c *Crew) pickInput(k int) rules.Input {
 
 // pickTurn is whether computer seat k may go for its card now: its team's
 // people have locked and its wait is over, or the timer is nearly out;
-// and no computer seat of its team before it is still choosing.
+// and no computer seat of its team before it is still choosing. A
+// stand-in for an absent person waits for the timer alone, and no seat
+// waits for it.
 func (c *Crew) pickTurn(k int) bool {
 	b := c.seats[k]
 	s := &c.sight
+	if b.standIn {
+		return s.phaseLeft <= pickLate // the person may yet come back and choose
+	}
 	for _, o := range c.seats[:k] {
-		if o.team == b.team && int(o.id) < s.nPick && !s.pick[o.id].Locked && s.phaseLeft > pickLate/2 {
+		if o.team == b.team && !o.standIn && int(o.id) < s.nPick && !s.pick[o.id].Locked && s.phaseLeft > pickLate/2 {
 			return false
 		}
 	}

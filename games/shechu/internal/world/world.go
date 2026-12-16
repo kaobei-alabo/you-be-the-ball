@@ -5,18 +5,19 @@ import "sync"
 // World is the whole static map. It is built once by Get and never changed,
 // so every goroutine may read it without locks.
 type World struct {
-	Masks     [2]Mask // by Layer
-	Shapes    []Shape
-	Buildings [14]Building // fixed order = picture order: blue 上 營/分, 中 營/分, 下 營/分, 總; then red twins
-	Obstacles []Obstacle
-	Lots      []Lot
-	Props     []Prop
-	Lanes     [3]Lane // 0 上路, 1 中路, 2 下路
-	Camps     [8]Camp // fixed order, twins adjacent (blue, red)
-	Respawn   [2]Pt   // (296,1144), (2264,296)
-	WaveSlots [2][3][3]Pt
-	Areas     []NamedArea
-	Landmarks []Landmark
+	Masks      [2]Mask // by Layer
+	Shapes     []Shape
+	Buildings  [14]Building // fixed order = picture order: blue 上 營/分, 中 營/分, 下 營/分, 總; then red twins
+	Obstacles  []Obstacle
+	Lots       []Lot
+	Props      []Prop
+	Lanes      [3]Lane     // 0 上路, 1 中路, 2 下路
+	Camps      [8]Camp     // fixed order, twins adjacent (blue, red)
+	Respawn    [2]Pt       // (296,1144), (2264,296)
+	WaveSlots  [2][3][3]Pt // the door spots where waves appear
+	ClearSlots [2][3][3]Pt // the same formation at the clear line (where a wave becomes ordinary)
+	Areas      []NamedArea
+	Landmarks  []Landmark
 
 	// ground is the Walk mask from the shapes alone, before building boxes
 	// and obstacles close cells: Check uses it to prove that lane buildings
@@ -50,6 +51,7 @@ func build() *World {
 	w.Camps = camps(w.Shapes)
 	w.Areas = areas(w)
 	w.WaveSlots = waveSlots(w)
+	w.ClearSlots = clearSlots(w)
 	w.Lots = lots(w)
 	w.Props, w.Landmarks = props(w)
 	return w

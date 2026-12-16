@@ -192,12 +192,18 @@ func TestBuildingsAndUnlockOrder(t *testing.T) {
 
 func TestPointsAndCamps(t *testing.T) {
 	w := Get()
-	// d = 293 along the lane (M1's d = 100 moved WaveShift = 193 px on).
-	if got := w.WaveSlots[TeamBlue][LaneTop][SlotTemp]; got != px(176, 971) {
-		t.Errorf("blue 上路 工讀生 slot = %v, want (176,971)", ptPx(got))
+	// The door at d = 100 along the lane; the clear line WaveShift = 193 px on.
+	if got := w.WaveSlots[TeamBlue][LaneTop][SlotTemp]; got != px(176, 1164) {
+		t.Errorf("blue 上路 工讀生 door = %v, want (176,1164)", ptPx(got))
 	}
-	if got := w.WaveSlots[TeamRed][LaneBot][SlotTemp]; got != px(2384, 469) {
-		t.Errorf("red 下路 工讀生 slot = %v, want (2384,469)", ptPx(got))
+	if got := w.WaveSlots[TeamRed][LaneBot][SlotTemp]; got != px(2384, 276) {
+		t.Errorf("red 下路 工讀生 door = %v, want (2384,276)", ptPx(got))
+	}
+	if got := w.ClearSlots[TeamBlue][LaneTop][SlotTemp]; got != px(176, 971) {
+		t.Errorf("blue 上路 工讀生 clear spot = %v, want (176,971)", ptPx(got))
+	}
+	if got := w.ClearSlots[TeamRed][LaneBot][SlotTemp]; got != px(2384, 469) {
+		t.Errorf("red 下路 工讀生 clear spot = %v, want (2384,469)", ptPx(got))
 	}
 	if !w.InCampArea(0, px(672, 288)) || w.InCampArea(0, px(176, 600)) || !w.InCampArea(7, px(1008, 448)) {
 		t.Error("InCampArea is wrong for the copier or the 北 clock")

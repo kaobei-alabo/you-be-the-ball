@@ -6,6 +6,7 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 
+	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/kit"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/rules"
 	"github.com/kaobei-alabo/you-be-the-ball/games/shechu/internal/view"
 	"github.com/kaobei-alabo/you-be-the-ball/shell/ui"
@@ -108,4 +109,32 @@ func keepApartCheck(t *testing.T, log []textRec) {
 	if log[0].box.Overlaps(log[1].box) {
 		t.Errorf("two numbers overlap: %v and %v", log[0].box, log[1].box)
 	}
+}
+
+// TestStandInOnTheHead: while the screen marks a seat as played by a
+// computer for its dropped person (SetSeats with StrStandInMark), that
+// 社畜's head plate reads 「（代打）」 and its whole job name, for every one
+// of the 14, so teammates still know after the notice fades; the other
+// seats' plates show the job name alone.
+func TestStandInOnTheHead(t *testing.T) {
+	h := New(nil)
+	h.SetSeats([]string{"小明", StrStandInMark + "小華"}, 0)
+	if h.standIn(&view.Unit{ID: 1}) || !h.standIn(&view.Unit{ID: 2}) || h.standIn(&view.Unit{ID: 3}) {
+		t.Fatal("the stand-in mark is on the wrong seats")
+	}
+	dst := ebiten.NewImage(400, 200)
+	for _, k := range []int{1, 2} {
+		fs := h.facesAt(k)
+		for c := range kit.CharID(kit.NChars) {
+			for id, want := range map[uint16]string{1: charName(c), 2: StrStandInMark + charName(c)} {
+				var log []textRec
+				h.log, h.nameBoxes = &log, h.nameBoxes[:0]
+				h.heroBar(dst, &view.Unit{ID: id, Char: c, HP: 10, MaxHP: 10}, 0, 200, 150, k, fs)
+				if len(log) == 0 || log[len(log)-1].s != want {
+					t.Errorf("detail %d, seat %d, %s: the plate reads %v, want %q", k, id, charName(c), log, want)
+				}
+			}
+		}
+	}
+	h.log = nil
 }

@@ -69,10 +69,10 @@ func (v *View) watchQualityAt(now time.Duration, k int) {
 	}
 }
 
-// drawNotice draws the fall's notice for NoticeSecs, fading out over its
-// last NoticeFade.
+// drawNotice draws a stand-in's notice while one shows (standin.go), else
+// the fall's notice for NoticeSecs, fading out over its last NoticeFade.
 func (v *View) drawNotice(dst *ebiten.Image, k int) {
-	if v.fellAt < 0 {
+	if v.drawStandIn(dst, k) || v.fellAt < 0 { // a stand-in's notice first: it is about a player
 		return
 	}
 	age := v.now() - v.fellAt

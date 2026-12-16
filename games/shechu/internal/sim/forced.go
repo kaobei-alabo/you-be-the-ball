@@ -178,7 +178,9 @@ func (s *State) touching(h *Hero, n uint8) UnitID {
 		try(&d.Core, 0, MaxSeats) // a charge at the decoy stops on it, as on a 社畜
 	}
 	for i := range s.Minions {
-		try(&s.Minions[i].Core, 1, s.Minions[i].Spawn)
+		if s.Minions[i].inPlay() { // a charge passes a minion on its way out
+			try(&s.Minions[i].Core, 1, s.Minions[i].Spawn)
+		}
 	}
 	for i := range s.Creatures {
 		if cr := &s.Creatures[i]; cr.Fade == 0 {

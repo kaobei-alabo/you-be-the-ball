@@ -80,8 +80,15 @@ const (
 	// strength, and the teammates' when they play another.
 	StrPracticeFmt     = "電腦強度：%s"
 	StrPracticeMateFmt = "對手電腦：%s　隊友電腦：%s"
-	StrCountHint       = "看清楚你在地圖的哪裡"
-	StrCountKeys       = "方向鍵移動　空白鍵普攻　J K L 放技能"
+	// A computer playing a dropped person's seat (screen's stand-in
+	// notices): the line when it takes over and when the person is back,
+	// and the mark before the seat's name on the pick screen's team
+	// panels, the line-up and the result card while it plays.
+	StrStandInFmt     = "%s 斷線，電腦代打"
+	StrStandInBackFmt = "%s 回來了"
+	StrStandInMark    = "（代打）"
+	StrCountHint      = "看清楚你在地圖的哪裡"
+	StrCountKeys      = "方向鍵移動　空白鍵普攻　J K L 放技能"
 )
 
 // The ability slots, the status row and the kit card (M3).

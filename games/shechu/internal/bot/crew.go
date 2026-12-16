@@ -23,6 +23,8 @@ type Crew struct {
 	out   [maxSeats]rules.Input
 	tick  uint32 // the picture last read, so a tick is worked out once
 	read  bool
+	seed  uint64   // the match seed, for a stand-in's generator (TakeOver)
+	str   Strength // the room's strength, whose Mates a stand-in plays at
 	// Work counts the records and seats looked at, for the budget tests:
 	// it grows with what is on the map, never with time.
 	Work int
@@ -36,7 +38,7 @@ const crewSalt = 0x626f7473 // "bots"
 // tests drive seats the setup calls people).
 func NewCrew(setup game.MatchSetup, str Strength, only ...game.SeatID) *Crew {
 	Warm()
-	c := &Crew{teams: rules.TeamsOf(setup), rng: rand.New(rand.NewPCG(setup.Seed, crewSalt))}
+	c := &Crew{teams: rules.TeamsOf(setup), rng: rand.New(rand.NewPCG(setup.Seed, crewSalt)), seed: setup.Seed, str: str}
 	c.human = make([]bool, len(setup.Seats))
 	for i, s := range setup.Seats {
 		c.human[i] = !s.Bot

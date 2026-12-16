@@ -108,7 +108,7 @@ const (
 // Lane numbers, in px.
 const (
 	gateProg   = 380.0    // where a lane is joined from the base, measured from the own end
-	slotProg   = 321.0    // where a wave appears (world's slots), from the own end
+	slotProg   = 128.0    // where a wave appears (world's slots: its 總公司 doors since 2026-12-16), from the own end
 	laneBand   = 110.0    // a unit this far off a lane line is not on that lane
 	laneAhead  = 56.0     // steer to the lane point this far along from the projection
 	laneNear   = 14.0     // close enough to a point to stand
@@ -226,3 +226,13 @@ const lateClock = 15 * 60 * 10 // Picture.Clock, 0.1 s
 const (
 	maxMinions = 128 // 9 alive per lane per team is the rules' safety limit (54)
 )
+
+// Stand-ins (away.go). A person who drops after the Gather has their seat
+// stood in for once they have been away dropGrace: a link that blinks and
+// comes straight back does not hand the 社畜 back and forth. Until then
+// the 社畜 stands still. A person who has not arrived by the end of the
+// Gather (the rules wait at most 10 s for everyone, sim.GatherMax) is
+// stood in for from the Pick's first step: that wait is the grace for
+// someone still connecting, and the stand-in only chooses a 社畜 when the
+// Pick's timer is nearly out, so a late arrival still picks.
+const dropGrace = 2 * tps

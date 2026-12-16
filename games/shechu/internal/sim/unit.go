@@ -78,7 +78,8 @@ func (h *Hero) inPlay() bool { return h.Body.Live() && !h.Dead && !h.Away && !h.
 
 // live is whether the unit an id names can be targeted and hit now: a
 // 社畜 in play, a decoy, creature or minion with health (a creature not
-// fading), a building still standing.
+// fading, a minion not on its way out), a building still standing. Every
+// hit, effect, heal and forced move checks it before it lands.
 func (s *State) live(id UnitID) bool {
 	if h := s.heroOf(id); h != nil {
 		return h.inPlay() && h.HP > 0
@@ -93,7 +94,7 @@ func (s *State) live(id UnitID) bool {
 		return c.HP > 0 && c.Fade == 0 // a reset's fade is out of play
 	}
 	if i := s.minionAt(id); i >= 0 {
-		return s.Minions[i].HP > 0 && s.Minions[i].Body.Live()
+		return s.Minions[i].inPlay() // one on its way out cannot be hit
 	}
 	return false
 }

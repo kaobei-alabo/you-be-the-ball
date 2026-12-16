@@ -231,6 +231,9 @@ type Unit struct {
 	Status     uint32
 	Alpha      float32
 	Mine, Ally bool
+	// Leaving is a minion on its way out of its 總公司: nobody can aim at
+	// or hit it yet (drawn fading in; the HUD may leave off its bar).
+	Leaving bool
 	// Down is a 社畜 lying where it fell until it respawns, or a minion
 	// playing its death clip: no head bar, no minimap dot, never the own
 	// 社畜 the camera follows.

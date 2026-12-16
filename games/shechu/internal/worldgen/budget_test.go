@@ -143,20 +143,28 @@ func TestDeterministic(t *testing.T) {
 	}
 }
 
+// TestBuildIsQuick: Build's work stays within its bound on every machine;
+// its time (750 ms, half the load budget) is asserted only under
+// SHECHU_BUDGET=1 without -race, as a loaded machine is slow, not wrong.
 func TestBuildIsQuick(t *testing.T) {
 	w := world.Get()
 	ns := []int{1, 2}
 	if testing.Short() {
 		ns = ns[1:]
 	}
+	budget := os.Getenv("SHECHU_BUDGET") == "1" && !raceOn && !testing.Short()
 	for _, n := range ns {
 		start := time.Now()
-		if _, err := Build(w, Options{Font12: testFont(t), Workers: n}); err != nil {
+		s, err := Build(w, Options{Font12: testFont(t), Workers: n})
+		if err != nil {
 			t.Fatal(err)
 		}
 		d := time.Since(start)
-		t.Logf("Build with %d workers: %v (GOMAXPROCS %d)", n, d, runtime.GOMAXPROCS(0))
-		if !raceOn && !testing.Short() && d > 750*time.Millisecond {
+		t.Logf("Build with %d workers: %v (GOMAXPROCS %d), %d triangles in %d meshes", n, d, runtime.GOMAXPROCS(0), s.Stats.Tris, s.Stats.Meshes)
+		if s.Stats.Tris > MaxBuildTris || s.Stats.Meshes > MaxBuildMeshes {
+			t.Errorf("Build made %d triangles in %d meshes, over its work bound of %d in %d", s.Stats.Tris, s.Stats.Meshes, MaxBuildTris, MaxBuildMeshes)
+		}
+		if budget && d > 750*time.Millisecond {
 			t.Errorf("Build with %d workers took %v; the whole load budget is 1.5 s", n, d)
 		}
 	}

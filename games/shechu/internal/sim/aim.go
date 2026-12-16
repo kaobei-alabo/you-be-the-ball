@@ -142,7 +142,7 @@ func (s *State) offerHeroes(p *pick, t world.Team, from world.Pt, r float64) {
 func (s *State) offerMinions(p *pick, t world.Team, from world.Pt, r float64) {
 	for i := range s.Minions {
 		m := &s.Minions[i]
-		if m.Team != t || m.HP <= 0 || !m.Body.Live() {
+		if m.Team != t || !m.inPlay() {
 			continue
 		}
 		if d := world.DistPx(from, m.Body.Pos()); d <= r {

@@ -166,7 +166,7 @@ var hqTrios = [][]kit.CharID{
 // second the 總公司 fell, or its health left after 300 s.
 func TestBalanceHQPush(t *testing.T) {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "wave shift %v px: three attackers with their waves at red's 總公司 (中路 open), no defenders\n", WaveShift)
+	fmt.Fprintf(&sb, "waves walk out %v px from the door: three attackers with their waves at red's 總公司 (中路 open), no defenders\n", WaveShift)
 	sb.WriteString("trio                lvl  from    attacks only     with abilities\n")
 	for _, picks := range hqTrios {
 		name := kit.Get(picks[0]).Name + " " + kit.Get(picks[1]).Name + " " + kit.Get(picks[2]).Name

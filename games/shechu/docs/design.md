@@ -27,6 +27,13 @@
 >   team with computer seats never forfeits and plays on if a person leaves. A computer player sees
 >   only the Picture and holds only a person's keys, so the hard rule holds for it unchanged. This
 >   replaces "people only" and "no computer players" below.
+> - **Take-over (owner, 2026-12-16): "computer player should be able to fill for any missing human
+>   player", and, asked about a drop in the middle of a match, "Yes, take over".** After the
+>   Gather, a person who drops gets a computer player on their seat 2 s later (it stands still for
+>   those 2 s), which plays until they come back (they play again from the next step) or to the end
+>   of the match. Nobody goes 去開會 for a drop, no team plays short-handed, and no team forfeits;
+>   the screens say 「○○ 斷線，電腦代打」 and 「○○ 回來了」 and mark the seat 「（代打）」 (spec
+>   section 11, `bot/away.go`). This replaces the disconnect rules below.
 > - Measured budgets: drawing must stay at or under 8 ms a frame at the 99th percentile on an
 >   M3 Pro with the worst fight on screen; a 社畜 in play about 700-950 triangles, a minion
 >   130-160, a creature about 150, the map in view about 8,000.
@@ -162,7 +169,9 @@ Rules:
   and 「本月最佳員工」, input ignored, so a last tap on Space cannot skip it) -> result screen.
 - Random pick in 1v1 never gives 主管, 人資, 專案經理 or 秘書 (marked 「需要隊友」 on the pick screen); in 2v2
   it never gives a team a second support.
-- A player who disconnects: their 社畜 is 去開會 (in a meeting): moved to 總公司, cannot be
+- (Replaced on 2026-12-16 by the take-over above; in the app this now applies only during the
+  Gather, where the room waits for everyone.) A player who disconnects: their 社畜 is 去開會 (in a
+  meeting): moved to 總公司, cannot be
   targeted, does nothing. They can come back within about 10 s (the room's hold time); after that
   the seat is lost for this match and the team plays one short. A team whose players are all away
   for 15 s forfeits. Short-handed bonus: to be set by playtest (proposal: +15% health and damage

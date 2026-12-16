@@ -39,6 +39,7 @@ func (s *State) Hash() uint64 {
 		e.f64(m.Grow)
 		e.i32(m.AtkT)
 		e.f64(m.Off)
+		e.bool(m.Out)
 	}
 	e.camps(s)
 	e.u32(uint32(len(s.Missiles)))

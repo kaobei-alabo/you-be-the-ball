@@ -276,7 +276,7 @@ func (s *State) updateProtection() {
 		wb := &w.Buildings[i]
 		for j := range s.Minions {
 			m := &s.Minions[j]
-			if m.Team != wb.Team && m.HP > 0 && m.Body.Live() && boxDist(m.Body.Pos(), wb.Box) <= ProtectR {
+			if m.Team != wb.Team && m.inPlay() && boxDist(m.Body.Pos(), wb.Box) <= ProtectR {
 				b.Protected = false
 				break
 			}

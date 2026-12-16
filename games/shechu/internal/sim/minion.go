@@ -64,6 +64,33 @@ func (s *State) addMinion(t world.Team, lane int8, k world.BodyKind, at world.Pt
 	return id
 }
 
+// addLeaving spawns one minion of a wave at its door, on its way out.
+func (s *State) addLeaving(t world.Team, lane int8, k world.BodyKind, at world.Pt, n uint32) {
+	s.addMinion(t, lane, k, at, n)
+	s.Minions[len(s.Minions)-1].Out = true
+}
+
+// inPlay is whether a minion can be aimed at and acted on: alive, on the
+// map, and not on its way out of its 總公司.
+func (m *Minion) inPlay() bool { return m.HP > 0 && m.Body.Live() && !m.Out }
+
+// Leaving is whether m is still on its way out of its 總公司 (Minion.Out),
+// for the picture.
+func (m *Minion) Leaving() bool { return m.Out }
+
+// walkedOut ends m's way out once it has walked to its clear line: its
+// distance along its lane (in the blue frame, so twins clear on the same
+// tick) is at least world.ClearD for its kind. From then on it is an
+// ordinary minion for good.
+func (s *State) walkedOut(m *Minion) {
+	if !m.Out {
+		return
+	}
+	if d, _ := fwdLane(m).Project(fwd(m.Team, m.Body.Pos())); d >= world.ClearD(m.BK) {
+		m.Out = false
+	}
+}
+
 // twinLane is the lane a thing on lane l mirrors onto: 上路 and 下路
 // swap, 中路 is its own twin.
 func twinLane(l int8) int8 {
@@ -73,7 +100,8 @@ func twinLane(l int8) int8 {
 	return world.LaneBot - l
 }
 
-// MinionsOn is how many live minions team t has on lane (for the cap).
+// MinionsOn is how many live minions team t has on lane (for the cap),
+// those on their way out included: the cap bounds how many there are.
 func (s *State) MinionsOn(t world.Team, lane int8) int {
 	n := 0
 	for i := range s.Minions {
@@ -101,7 +129,7 @@ func (s *State) minions() {
 	}
 	s.minionTargets()
 	for i := range s.Minions {
-		if m := &s.Minions[i]; m.Target != 0 && m.HP > 0 {
+		if m := &s.Minions[i]; m.Target != 0 && m.HP > 0 && !m.Out {
 			s.MinionStrike(i, m.Target)
 		}
 	}

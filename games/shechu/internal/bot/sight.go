@@ -49,6 +49,7 @@ type minionSeen struct {
 	team world.Team
 	lane int8 // -1 off every lane
 	d    float64
+	out  bool // still on its way out of its 總公司: nothing can hit it yet
 }
 
 // read fills s from p; teams are the seats' teams (rules.TeamsOf). It
@@ -71,14 +72,19 @@ func (s *sight) read(p *rules.Picture, teams []world.Team) int {
 			s.flagOn[z.Owner] = int8(int(z.HP) - heroID0)
 		}
 	}
-	s.nMinions = min(p.NMinions(), maxMinions)
-	for i := range s.nMinions {
+	s.nMinions = 0
+	n := p.NMinions()
+	for i := range n {
 		r := p.Minion(i)
-		m := &s.minions[i]
-		m.at, m.team = pxPt(r.X, r.Y), r.Team
+		if s.nMinions == maxMinions {
+			break
+		}
+		m := &s.minions[s.nMinions]
+		s.nMinions++
+		m.at, m.team, m.out = pxPt(r.X, r.Y), r.Team, r.Leaving()
 		m.lane, m.d = laneAt(m.at)
 	}
-	return s.nHeroes + s.nMinions + len(p.Zones)
+	return s.nHeroes + n + len(p.Zones)
 }
 
 // seeHero is one HeroPic as a heroSeen.
@@ -100,7 +106,9 @@ func seeHero(h *rules.HeroPic, t world.Team, ph rules.Phase) heroSeen {
 func pxPt(x, y int16) world.Pt { return world.Pt{X: int32(x) * world.Sub, Y: int32(y) * world.Sub} }
 
 // front is the farthest any minion of team t has come along lane l,
-// measured from t's own end (progress), and whether there is one.
+// measured from t's own end (progress), and whether there is one. A wave
+// still walking out of its 總公司 counts: walking with it is how a
+// computer player meets its own first wave.
 func (s *sight) front(t world.Team, l int) (float64, bool) {
 	best, ok := 0.0, false
 	for i := range s.nMinions {
@@ -121,7 +129,7 @@ func (s *sight) foeFront(t world.Team, l int) (float64, bool) {
 	best, ok := 0.0, false
 	for i := range s.nMinions {
 		m := &s.minions[i]
-		if m.team == t || m.team > world.TeamRed || int(m.lane) != l {
+		if m.team == t || m.team > world.TeamRed || m.out || int(m.lane) != l {
 			continue
 		}
 		if p := progOf(t, l, m.d); !ok || p < best {
@@ -131,11 +139,12 @@ func (s *sight) foeFront(t world.Team, l int) (float64, bool) {
 	return best, ok
 }
 
-// minionsNear is how many minions of team t stand within r px of at.
+// minionsNear is how many minions of team t stand within r px of at and
+// can be hit: a wave still walking out is no reason to cast an area.
 func (s *sight) minionsNear(t world.Team, at world.Pt, r float64) int {
 	n := 0
 	for i := range s.nMinions {
-		if m := &s.minions[i]; m.team == t && world.DistPx(m.at, at) <= r {
+		if m := &s.minions[i]; m.team == t && !m.out && world.DistPx(m.at, at) <= r {
 			n++
 		}
 	}
@@ -143,12 +152,13 @@ func (s *sight) minionsNear(t world.Team, at world.Pt, r float64) int {
 }
 
 // covered is how many minions of team t stand within building i's range,
-// where the building shoots them before any 社畜.
+// where the building shoots them before any 社畜 (one still walking out
+// does not shield anyone).
 func (s *sight) covered(t world.Team, i int) int {
 	b := &world.Get().Buildings[i]
 	n := 0
 	for k := range s.nMinions {
-		if m := &s.minions[k]; m.team == t && world.DistToBoxPx(m.at, b.Box) < b.Range {
+		if m := &s.minions[k]; m.team == t && !m.out && world.DistToBoxPx(m.at, b.Box) < b.Range {
 			n++
 		}
 	}

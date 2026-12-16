@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
 
@@ -212,7 +213,10 @@ func (h *HUD) heroBar(dst *ebiten.Image, u *view.Unit, shield int32, sx, sy floa
 		rect(dst, x+math.Round(w*float64(t)/5), y, 1, hh, colTick)
 	}
 	h.levelBadge(dst, u, x-6*kk, y+hh/2, kk, fs)
-	name := charName(u.Char)
+	name, most := charName(u.Char), 60*kk
+	if h.standIn(u) { // the mark stays on its head after the notice fades, the job name whole beside it
+		name, most = StrStandInMark+name, most+ui.Width(fs.name, StrStandInMark)
+	}
 	col := colTeam[team]
 	if u.Mine {
 		col = colGold
@@ -220,12 +224,19 @@ func (h *HUD) heroBar(dst *ebiten.Image, u *view.Unit, shield int32, sx, sy floa
 	ny := y - kk - ui.LineHeight(fs.name)
 	tw := ui.Width(fs.name, name) // a dark pill, so the name reads over lit signs and other labels
 	ui.Fill(dst, image.Rect(int(sx-tw/2-2*kk), int(ny), int(sx+tw/2+2*kk), int(ny+ui.LineHeight(fs.name))), colTag)
-	h.text(dst, name, sx, ny, 60*kk, ui.Style{Face: fs.name, Color: col, Align: ui.AlignCenter, Shadow: true})
+	h.text(dst, name, sx, ny, most, ui.Style{Face: fs.name, Color: col, Align: ui.AlignCenter, Shadow: true})
 	nw := max(w, ui.Width(fs.name, name)) + 12*kk // the level badge on the left
 	h.nameBoxes = append(h.nameBoxes, nameBox{sx - nw/2, ny, sx + nw/2, y + hh})
 	if u.Mine {
 		drawArrow(dst, sx, ny, kk)
 	}
+}
+
+// standIn is whether a computer plays 社畜 u for its dropped person now:
+// the screen marks that seat's name (SetSeats) while the picture says so.
+func (h *HUD) standIn(u *view.Unit) bool {
+	i := int(u.ID) - 1
+	return i >= 0 && i < len(h.names) && strings.HasPrefix(h.names[i], StrStandInMark)
 }
 
 // levelBadge is the level number in a square (you and allies) or a

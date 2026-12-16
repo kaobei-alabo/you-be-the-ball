@@ -81,7 +81,7 @@ func parse() opts {
 	flag.DurationVar(&o.pickWait, "pick-wait", 0, "seat n's script waits n times this on the pick screen before it picks (to see a pick in progress)")
 	flag.IntVar(&o.speed, "speed", 1, "run the match this many times faster than real time (the host steps more ticks a frame)")
 	flag.BoolVar(&o.untilOver, "until-over", false, "play the whole match to its result, then exit 0 with how long it took (-shots waits for 'result')")
-	flag.StringVar(&o.scene, "scene", "", "a set scene: teamfight (every seat on 中路 and the minion cap of the whole map, 54, kept in a melee at 宵夜圓環), teamfight-worst (… with the six 社畜 of the heaviest effects, melee and ranged, at level 8 casting on cooldown), siege (a blue squad kept at red's 中路 營業所), hq (… at red's 總公司 from 15:00) abilities (seat 0's three abilities lined up one by one for screenshots, any of the 14 by -pick, then its kit card), camps (from 1:00 each of blue's camps idle and fought by seat 0, seat 0 pushed against the copier and the punch clock, then the big map) or campfight (the six of teamfight-worst at blue's 八卦馬克杯, casting on cooldown, the camp kept up)")
+	flag.StringVar(&o.scene, "scene", "", "a set scene: teamfight (every seat on 中路 and the minion cap of the whole map, 54, kept in a melee at 宵夜圓環), teamfight-worst (… with the six 社畜 of the heaviest effects, melee and ranged, at level 8 casting on cooldown), siege (a blue squad kept at red's 中路 營業所), hq (… at red's 總公司 from 15:00), door (seat 0 kept on red's 中路 door as red's waves walk out), abilities (seat 0's three abilities lined up one by one for screenshots, any of the 14 by -pick, then its kit card), camps (from 1:00 each of blue's camps idle and fought by seat 0, seat 0 pushed against the copier and the punch clock, then the big map) or campfight (the six of teamfight-worst at blue's 八卦馬克杯, casting on cooldown, the camp kept up)")
 	flag.Func("marks", "with -scene abilities: the map point x,y px the four marks stand round (default 宵夜圓環's centre; a spot by a wall shows knockbacks and dashes stopping at it)", func(v string) error {
 		var x, y float64
 		if _, err := fmt.Sscanf(v, "%g,%g", &x, &y); err != nil {
@@ -106,7 +106,7 @@ func parse() opts {
 	flag.BoolVar(&o.walls, "walls", false, "draw the Walk mask's edges in red over the 3D world (SHECHU_DEBUG=walls)")
 	flag.BoolVar(&o.feet, "feet", false, "outline every foot (SHECHU_DEBUG=feet)")
 	flag.Uint64Var(&o.seed, "seed", 1, "the match seed, also the drivers' seed")
-	flag.StringVar(&o.dropAt, "drop", "", "pull a driven guest out and back in: seat@when/for, e.g. 1@fight+20s/12s (its link closes, it is 去開會, then it dials again)")
+	flag.StringVar(&o.dropAt, "drop", "", "pull a driven guest out and back in: seat@when/for, e.g. 1@fight+20s/12s (its link closes, a computer takes the seat over, then it dials again and plays it once more)")
 	flag.BoolVar(&o.vsync, "vsync", true, "wait for the display (off with -bench to measure without it)")
 	flag.IntVar(&o.selftest, "ghost-selftest", 0, "pretend the ghost check failed at this host tick, to check that devplay reports it")
 	flag.Parse()
@@ -153,9 +153,9 @@ func run(o opts) (int, error) {
 		o.shotList = campShotList() // each camp idle and fought, the presses, the big map
 	}
 	switch o.scene {
-	case "", "teamfight", "teamfight-worst", "siege", "hq", "abilities", "camps", "campfight":
+	case "", "teamfight", "teamfight-worst", "siege", "hq", "door", "abilities", "camps", "campfight":
 	default:
-		return 2, errors.New("-scene: teamfight, teamfight-worst, siege, hq, abilities, camps or campfight")
+		return 2, errors.New("-scene: teamfight, teamfight-worst, siege, hq, door, abilities, camps or campfight")
 	}
 	a, err := newApp(o, o.shotList)
 	if err != nil {

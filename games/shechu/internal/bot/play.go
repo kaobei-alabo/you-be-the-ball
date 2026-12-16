@@ -46,6 +46,9 @@ type seat struct {
 	helping bool
 	near    float64
 	nearOK  bool
+	// standIn: it plays a person's seat while they are away (standin.go),
+	// not a seat the room gave the computer.
+	standIn bool
 	// flow: it is following a flow field to its lane's gate, and keeps to
 	// it until well on the street (flowLeave), so the field and the lane
 	// steering never hand it back and forth at the street's edge.
@@ -102,6 +105,9 @@ func (b *seat) next(c *Crew) rules.Input {
 		b.home, b.stuck, b.think, b.flow = false, stuck{}, 0, false
 		b.takePending()
 		return rules.Input{}
+	}
+	if b.lane < 0 {
+		return rules.Input{} // no lane yet: everything below walks one; the plan gives it within a second
 	}
 	if !b.known || b.char != me.char {
 		b.meet(me.char)

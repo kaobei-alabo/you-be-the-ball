@@ -39,8 +39,9 @@ func hashes(t *testing.T, g Rules, setup game.MatchSetup, ticks int) []uint64 {
 	return out
 }
 
-// TestNoComputerSeatsNoChange: with no seat marked Bot the wrapper hands
-// out the rules' own match, and it plays exactly as before.
+// TestNoComputerSeatsNoChange: with no seat marked Bot and nobody leaving,
+// the wrapped match plays exactly as the rules' own, step for step (the
+// wrapper is always there, so it can stand in for anyone who drops).
 func TestNoComputerSeatsNoChange(t *testing.T) {
 	setup := gametest.Setup(rules.Info.ID, []string{"a", "b", "c", "d"}, 0)
 	setup.Seed = 5
@@ -54,8 +55,8 @@ func TestNoComputerSeatsNoChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rules.StateOf(m) == nil || CrewOf(m) != nil {
-		t.Error("a match with no computer seats is not the rules' own")
+	if rules.StateOf(Unwrap(m)) == nil || CrewOf(m) == nil || len(CrewOf(m).Seats()) != 0 {
+		t.Error("a match with no computer seats is not the rules' own behind an idle crew")
 	}
 }
 
@@ -66,8 +67,8 @@ func proofCast(n int) []kit.CharID {
 
 // TestPracticeMatch: one person and five computer seats through the
 // wrapper, from Gather to the result, the hard rule checked on every
-// step; the same seed plays the same match; Away, Back and Over pass
-// through.
+// step; the same seed plays the same match; a person away is stood in
+// for and gets the seat back.
 func TestPracticeMatch(t *testing.T) {
 	if testing.Short() {
 		t.Skip("a whole match")
@@ -86,8 +87,8 @@ func TestPracticeMatch(t *testing.T) {
 // short enough for CI's -race -short run: one person (who locks 工程師)
 // and five computer seats from Gather through the Pick to 2:10 of the
 // fight. Every seat locks a different 社畜 before the Pick's timer runs
-// out, the hard rule holds on every step, and Away and Back reach the
-// match.
+// out, the hard rule holds on every step, and the person away at 2:00 is
+// stood in for, then gets the seat back.
 func TestPracticeStart(t *testing.T) {
 	setup := gametest.Setup(rules.Info.ID, []string{"me"}, 5)
 	setup.Seed = 8
@@ -181,7 +182,8 @@ func practice(t *testing.T, setup game.MatchSetup) []uint64 {
 }
 
 // awayAndBack drops the person at 2:00 and brings it back 5 s later,
-// checking in between that the picture shows it away.
+// checking in between that the picture shows a stand-in on the seat (and
+// never 去開會), and after it that the seat is the person's again.
 type awayAndBack struct{ stage int }
 
 func (a *awayAndBack) step(t *testing.T, r *gametest.Realtime[rules.Picture, rules.Input, rules.Event]) {
@@ -192,16 +194,16 @@ func (a *awayAndBack) step(t *testing.T, r *gametest.Realtime[rules.Picture, rul
 		r.Match.Away(0)
 		a.stage++
 	case a.stage == 1 && clock >= 1230:
-		if r.State.Heroes[0].Flags&rules.HeroAway == 0 {
-			t.Error("Away did not reach the match")
+		if f := r.State.Heroes[0].Flags; f&FlagStandIn == 0 || f&rules.HeroAway != 0 {
+			t.Errorf("3 s after Away the seat's flags are %08b: no stand-in", f)
 		}
 		a.stage++
 	case a.stage == 2 && clock >= 1250:
 		r.Match.Back(0)
 		a.stage++
 	case a.stage == 3 && clock >= 1260:
-		if r.State.Heroes[0].Flags&rules.HeroAway != 0 {
-			t.Error("Back did not reach the match")
+		if f := r.State.Heroes[0].Flags; f&(FlagStandIn|rules.HeroAway) != 0 {
+			t.Errorf("after Back the seat's flags are %08b", f)
 		}
 		a.stage++
 	}

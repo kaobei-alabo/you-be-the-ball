@@ -9,6 +9,12 @@ const (
 	SkirtWidth   = 8.0   // units: the ring of dark blocks outside the map
 	MaxBatchTris = 20000 // triangles in one batch
 	MaxViewTris  = 9000  // static triangles in view
+	// MaxBuildTris and MaxBuildMeshes bound the work one Build does (the
+	// shipped level: 22081 triangles in 880 meshes), the load-time check
+	// TestBuildIsQuick makes on every machine; its milliseconds are
+	// asserted only under SHECHU_BUDGET=1.
+	MaxBuildTris   = 26000
+	MaxBuildMeshes = 1000
 	// MaxStaticDraws is the static world's share of the frame's Tetra3D
 	// draws (scene3d's TestTeamfightDraws allows 42 with about 10 body
 	// layers; the M2 blockout took 28 at the teamfight's camera).
