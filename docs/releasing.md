@@ -9,7 +9,7 @@ git tag v0.1.0 && git push origin v0.1.0
 [`.github/workflows/release.yml`](../.github/workflows/release.yml) then:
 
 1. checks the tag is `vX.Y.Z` (anything else fails before a build);
-2. runs `scripts/package-mac.sh <tag>` on `macos-15` (Apple Silicon) and uploads the zip and its `.sha256` as a workflow artifact;
+2. runs `scripts/package-mac.sh <tag>` on `macos-15-intel`, which cross-compiles for Apple Silicon (GitHub's arm64 macOS runners had no capacity when this was set up), and uploads the zip and its `.sha256` as a workflow artifact;
 3. creates the GitHub release for the tag with both files attached; the body is [`packaging/release-notes.md`](../packaging/release-notes.md) (`<version>` replaced by the tag) followed by GitHub's generated notes.
 
 Re-running the workflow for a tag that already has a release replaces the two files and leaves the release notes alone. Runs for the same tag wait for each other.

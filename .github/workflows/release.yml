@@ -17,9 +17,12 @@ concurrency:
   cancel-in-progress: false
 jobs:
   package:
-    # macos-15 is an Apple Silicon (arm64, M1) runner; the -intel labels are
-    # x64. https://docs.github.com/en/actions/reference/runners/github-hosted-runners
-    runs-on: macos-15
+    # An Intel macOS runner that cross-compiles for Apple Silicon. GitHub's
+    # arm64 macOS runners (macos-15, macos-26, macos-latest) were tried first
+    # and were never assigned: "capacity constraints" (2026-12-17). The app is
+    # the same either way; move back to macos-15 when those runners start.
+    # https://docs.github.com/en/actions/reference/runners/github-hosted-runners
+    runs-on: macos-15-intel
     timeout-minutes: 20
     outputs:
       version: ${{ steps.version.outputs.version }}
