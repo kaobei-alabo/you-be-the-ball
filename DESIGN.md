@@ -2,7 +2,7 @@
 
 ## Current design
 
-What is implemented now (see README.md for how to use it). The packages described here live under `framework/consensus/` (`lan`, `room`) and `framework/game`:
+What is implemented now (see [docs/cli.md](docs/cli.md) for how to use it). The packages described here live under `framework/consensus/` (`lan`, `room`) and `framework/game`:
 
 - **Lobby on the creator.** Before the start, only the creator's program holds the room; guests take seats over the lobby protocol.
 - **Raft after the start.** The ordered event log is replicated with Raft (github.com/hashicorp/raft v1.8.0), in memory on every player. The host is the elected leader. A move counts once a majority of voters hold it, so at most one host at a time can get moves committed. It orders every player's moves; it does not limit who may move.
@@ -25,7 +25,7 @@ These statements in the proposal below no longer hold:
 
 ## Original design proposal
 
-See README.md for the implemented prototype, its limits, and the offline demo. The first target is a small room of native Go peers with one trusted player hosting. The core owns membership and replication of shared state; the game owns the meaning of a move. No dedicated game server is required. The first milestone is deliberately limited to a LAN.
+See [docs/cli.md](docs/cli.md) for the implemented prototype, its limits, and the offline demo. The first target is a small room of native Go peers with one trusted player hosting. The core owns membership and replication of shared state; the game owns the meaning of a move. No dedicated game server is required. The first milestone is deliberately limited to a LAN.
 
 ## What a game can ask for
 
