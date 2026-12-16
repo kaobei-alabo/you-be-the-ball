@@ -334,3 +334,75 @@ func TestTheHostSetsTheGamesOptions(t *testing.T) {
 		t.Errorf("options mid-match: %v", err)
 	}
 }
+
+// teams are games of two even teams, and one like them that does not mind
+// the count; the cast is big enough for a room of seven.
+var teams = map[string]game.Info{
+	"brawl": {ID: "brawl", Name: "Brawl", Version: "1", MinPlayers: 2, MaxPlayers: 6, PlayerStep: 2, Mode: game.Realtime},
+	"crowd": {ID: "crowd", Name: "Crowd", Version: "1", MinPlayers: 2, MaxPlayers: 6, Mode: game.Realtime},
+}
+
+// teamTable is a room of n members, h hosting, with id chosen.
+func teamTable(t *testing.T, n int, id string) *table {
+	t.Helper()
+	peers := []string{"h", "b", "c", "d", "e", "f", "g"}[:n]
+	r := &rules{me: "h", cast: []string{"c0", "c1", "c2", "c3", "c4", "c5", "c6", "c7"}, games: func(id string) (game.Info, bool) {
+		g, ok := teams[id]
+		return g, ok
+	}}
+	st, err := r.Start(game.MatchSetup{Seats: []game.Seat{{Peer: "h"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tb := &table{t: t, host: r, state: st}
+	for _, p := range peers {
+		tb.must(p, join(p, ""))
+	}
+	tb.must("h", Command{Op: OpGame, Game: id})
+	return tb
+}
+
+func TestAGameOfEvenTeamsStartsOnlyWithAnEvenCount(t *testing.T) {
+	for name, c := range map[string]struct {
+		game    string
+		members int
+		picked  []string
+		want    error
+		seats   []string // who plays, when it starts
+	}{
+		"2 present":           {game: "brawl", members: 2, seats: []string{"h", "b"}},
+		"4 present":           {game: "brawl", members: 4, seats: []string{"h", "b", "c", "d"}},
+		"6 present":           {game: "brawl", members: 6, seats: []string{"h", "b", "c", "d", "e", "f"}},
+		"7 present, unpicked": {game: "brawl", members: 7, seats: []string{"h", "b", "c", "d", "e", "f"}},
+		"7 picked":            {game: "brawl", members: 7, picked: []string{"h", "b", "c", "d", "e", "f", "g"}, want: ErrPlayers},
+		"3 picked":            {game: "brawl", members: 7, picked: []string{"h", "c", "e"}, want: ErrPlayerStep},
+		"5 picked":            {game: "brawl", members: 7, picked: []string{"h", "b", "d", "f", "g"}, want: ErrPlayerStep},
+		"3 present":           {game: "brawl", members: 3, want: ErrPlayerStep},
+		"5 present":           {game: "brawl", members: 5, want: ErrPlayerStep},
+		"3 without a step":    {game: "crowd", members: 3, seats: []string{"h", "b", "c"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tb := teamTable(t, c.members, c.game)
+			if c.picked != nil {
+				tb.must("h", Command{Op: OpPick, Peers: c.picked})
+			}
+			err := tb.do("h", Command{Op: OpStart})
+			if !errors.Is(err, c.want) {
+				t.Fatalf("start: %v, want %v", err, c.want)
+			}
+			if c.want != nil {
+				if tb.s().Match != nil {
+					t.Error("started anyway")
+				}
+				return
+			}
+			var got []string
+			for _, s := range tb.s().Match.Setup.Seats {
+				got = append(got, s.Peer)
+			}
+			if !slices.Equal(got, c.seats) {
+				t.Errorf("seats %v, want %v", got, c.seats)
+			}
+		})
+	}
+}

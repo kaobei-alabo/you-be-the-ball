@@ -33,7 +33,6 @@ const (
 	LobbyTitleFmt   = "%s的房間"
 	LobbyMembersFmt = "成員 %d/%d"
 	LobbyBotsFmt    = "電腦 %d"
-	LobbyGameFmt    = "%s · %d–%d 人"
 	LobbyMatchCol   = "這局"
 	LobbyMatchRead  = "這局（房主設定）"
 	LobbyRoomCol    = "房間"
@@ -58,6 +57,13 @@ const (
 	LobbyYouPlay    = "你會上場"
 	LobbyYouWatch   = "這局你觀戰"
 	LobbyPlayingFmt = "對局進行中：%s"
+
+	// The header's player counts, and the start row's word for a count that
+	// a game of two even teams cannot split.
+	LobbyGameCountsFmt = "%s · %s 人"
+	LobbyCountRangeFmt = "%d–%d"
+	LobbyCountSep      = "、"
+	LobbyStartUneven   = "（要雙數）"
 
 	TagHost    = "房主"
 	TagAway    = "斷線中"

@@ -51,6 +51,23 @@ type Scene struct {
 	done   bool
 	out    Outcome
 	closed bool // the view's Close was called
+	// overlay holds the menu and the hold screen while a Detailed view has
+	// the screen larger than the app's.
+	overlay Overlay
+}
+
+// MaxDetail is the most a Detailed view may ask for; more is taken as this.
+const MaxDetail = 2
+
+// Detail is how many times ui.ScreenW x ui.ScreenH the match wants its
+// screen this frame: its view's Detail, held to 1..MaxDetail, or 1 for a
+// view that is not Detailed. The app sizes its screen by it.
+func (s *Scene) Detail() int {
+	d, ok := s.run.view().(Detailed)
+	if !ok {
+		return 1
+	}
+	return min(max(d.Detail(), 1), MaxDetail)
 }
 
 // matchRun is one running match of one game, hiding the game's types.
@@ -206,13 +223,16 @@ func (s *Scene) pauseItem(p stopper) []menuEntry {
 	return []menuEntry{{label: LabelPauseAll, do: p.pause}}
 }
 
-// Draw draws the match, its end, and the menu when open.
+// Draw draws the match, its end, and the menu when open. The game draws on
+// dst at whatever size it is; the menu and the hold screen are the app's,
+// drawn at 1x over it (see Overlay).
 func (s *Scene) Draw(dst *ebiten.Image) {
 	s.run.draw(dst)
 	if h, ok := s.run.(holder); ok && !s.over && !(s.alone && s.menu.open) {
 		if hold := h.hold(); hold.Held() {
 			tps := max(1, s.game.TPS())
-			DrawHold(dst, HoldState{Paused: hold.Paused, Countdown: (hold.Countdown + tps - 1) / tps, Mine: s.m.Host})
+			st := HoldState{Paused: hold.Paused, Countdown: (hold.Countdown + tps - 1) / tps, Mine: s.m.Host}
+			s.onTop(dst, func(o *ebiten.Image) { DrawHold(o, st) })
 		}
 	}
 	if s.over {
@@ -222,8 +242,15 @@ func (s *Scene) Draw(dst *ebiten.Image) {
 		return
 	}
 	if s.menu.open {
-		DrawMenu(dst, s.menu.state(s.warn))
+		st := s.menu.state(s.warn)
+		s.onTop(dst, func(o *ebiten.Image) { DrawMenu(o, st) })
 	}
+}
+
+// onTop runs draw on the overlay over dst: on dst itself at 1x.
+func (s *Scene) onTop(dst *ebiten.Image, draw func(*ebiten.Image)) {
+	draw(s.overlay.Begin(dst))
+	s.overlay.End(dst)
 }
 
 // MenuOpen reports whether the match menu is open.

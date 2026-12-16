@@ -14,7 +14,8 @@ import (
 //   - Actions have the same keys in every game: Up, Down, Left and Right are
 //     the arrows and WASD, Confirm is Space or Enter, Cancel is X or
 //     Backspace (a game's second action, or undoing a choice).
-//   - Every other key is the game's own.
+//   - Every other key is the game's own: letters through Letter/HoldsLetter
+//     (W A S D and X are also Actions; read those through the Actions).
 //
 // Hand-held controllers and keys of one's own choosing come later (v2):
 // they change only this file.
@@ -39,6 +40,28 @@ var keysOf = [actionCount][]ebiten.Key{
 	Right:   {ebiten.KeyArrowRight, ebiten.KeyD},
 	Confirm: {ebiten.KeySpace, ebiten.KeyEnter},
 	Cancel:  {ebiten.KeyX, ebiten.KeyBackspace},
+}
+
+// letterKeys are the letter keys A..Z in order, by physical key (US
+// positions), so that J is the same key whatever the keyboard layout types.
+var letterKeys = [26]ebiten.Key{
+	ebiten.KeyA, ebiten.KeyB, ebiten.KeyC, ebiten.KeyD, ebiten.KeyE, ebiten.KeyF,
+	ebiten.KeyG, ebiten.KeyH, ebiten.KeyI, ebiten.KeyJ, ebiten.KeyK, ebiten.KeyL,
+	ebiten.KeyM, ebiten.KeyN, ebiten.KeyO, ebiten.KeyP, ebiten.KeyQ, ebiten.KeyR,
+	ebiten.KeyS, ebiten.KeyT, ebiten.KeyU, ebiten.KeyV, ebiten.KeyW, ebiten.KeyX,
+	ebiten.KeyY, ebiten.KeyZ,
+}
+
+// letterIndex is c's place in letterKeys; either case names the same key,
+// and anything but a..z names none.
+func letterIndex(c rune) (int, bool) {
+	switch {
+	case 'a' <= c && c <= 'z':
+		return int(c - 'a'), true
+	case 'A' <= c && c <= 'Z':
+		return int(c - 'A'), true
+	}
+	return 0, false
 }
 
 // pressed is whether a was pressed this frame. Only Read reads the
@@ -75,6 +98,10 @@ type Input struct {
 	Chars     []rune
 	Backspace bool
 	Paste     bool
+	// A game's own keys: the letters pressed this frame and held, A..Z by
+	// physical key (US positions), empty while ⌘ or Ctrl is held so that a
+	// shortcut is never a move.
+	Letters, LettersHeld [26]bool
 }
 
 // Is is whether a was pressed this frame.
@@ -83,10 +110,29 @@ func (in Input) Is(a Action) bool { return in.Pressed[a] }
 // Holds is whether a is held down.
 func (in Input) Holds(a Action) bool { return in.Held[a] }
 
-// Any is whether any key at all is pressed or held, typing included.
+// Letter is whether the letter key c ('j' or 'J') was pressed this frame.
+func (in Input) Letter(c rune) bool {
+	i, ok := letterIndex(c)
+	return ok && in.Letters[i]
+}
+
+// HoldsLetter is whether the letter key c is held down.
+func (in Input) HoldsLetter(c rune) bool {
+	i, ok := letterIndex(c)
+	return ok && in.LettersHeld[i]
+}
+
+// Any is whether any key at all is pressed or held, typing and letters
+// included: a letter held while the menu closes keeps the game's keys
+// withheld until it too is let go.
 func (in Input) Any() bool {
 	for a := range actionCount {
 		if in.Pressed[a] || in.Held[a] {
+			return true
+		}
+	}
+	for i := range letterKeys {
+		if in.Letters[i] || in.LettersHeld[i] {
 			return true
 		}
 	}
@@ -100,11 +146,26 @@ func Press(a Action) Input {
 	return in
 }
 
+// PressLetter is an Input with the letter key c pressed: for tests. It
+// panics if c is not a letter, which is a mistake in the test.
+func PressLetter(c rune) Input {
+	i, ok := letterIndex(c)
+	if !ok {
+		panic("ui: PressLetter of a non-letter " + string(c))
+	}
+	var in Input
+	in.Letters[i], in.LettersHeld[i] = true, true
+	return in
+}
+
 // Read reads this frame's keys.
 func Read() Input {
 	var in Input
 	for a := range actionCount {
 		in.Pressed[a], in.Held[a] = pressed(a), held(a)
+	}
+	for i, k := range letterKeys {
+		in.Letters[i], in.LettersHeld[i] = inpututil.IsKeyJustPressed(k), ebiten.IsKeyPressed(k)
 	}
 	in.Esc = inpututil.IsKeyJustPressed(ebiten.KeyEscape)
 	in.F11 = inpututil.IsKeyJustPressed(ebiten.KeyF11)
@@ -115,6 +176,8 @@ func Read() Input {
 	in.Paste = mod && inpututil.IsKeyJustPressed(ebiten.KeyV)
 	if mod {
 		in.Chars = nil // ⌘V types no "v"
+		// nor is it a V for the game
+		in.Letters, in.LettersHeld = [26]bool{}, [26]bool{}
 	}
 	return in
 }

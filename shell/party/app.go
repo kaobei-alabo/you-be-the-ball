@@ -69,6 +69,9 @@ type App struct {
 	// playing is whether the last frame was a match's (inMatch), so the
 	// app's song stops once as a match starts.
 	playing bool
+	// overlay holds the app's screens, notices and Tab cards while the
+	// screen is larger than the app's (shell.Detailed).
+	overlay shell.Overlay
 }
 
 // screen is one of the app's screens.
@@ -119,8 +122,15 @@ func (a *App) Room() *session.Room { return a.room }
 // Update implements ebiten.Game.
 func (a *App) Update() error { return a.Step(ui.Read()) }
 
-// Layout implements ebiten.Game.
-func (a *App) Layout(int, int) (int, int) { return ui.ScreenW, ui.ScreenH }
+// Layout implements ebiten.Game: the app's screen, or a larger one while a
+// match's view is shell.Detailed and asks for it.
+func (a *App) Layout(int, int) (int, int) {
+	k := 1
+	if a.inMatch() {
+		k = a.match.scene.Detail()
+	}
+	return ui.ScreenW * k, ui.ScreenH * k
+}
 
 // Step runs one frame with in.
 func (a *App) Step(in ui.Input) error {
@@ -158,24 +168,31 @@ func (a *App) Step(in ui.Input) error {
 // none [spec Q18].
 func (a *App) inMatch() bool { return a.match != nil && a.match.scene != nil }
 
-// Draw implements ebiten.Game.
 // noticeY is where a notice shows: just over the key hints, clear of every
 // screen's panels.
 const noticeY = ui.ScreenH - 42
 
+// Draw implements ebiten.Game. dst can be any size Layout gave, even with
+// no match: Ebitengine asks Layout before Update, so a detailed match that
+// ends inside Step leaves one frame on its larger screen. So only the match
+// draws on dst; the app's own screens, the notice and the Tab cards are
+// drawn at 1x through the overlay, which at 1x is dst itself.
 func (a *App) Draw(dst *ebiten.Image) {
 	if a.inMatch() {
 		a.match.scene.Draw(dst)
-	} else {
-		dst.Fill(ui.ColBack)
-		a.screen.draw(a, dst)
+	}
+	o := a.overlay.Begin(dst)
+	if !a.inMatch() {
+		o.Fill(ui.ColBack)
+		a.screen.draw(a, o)
 	}
 	if a.noticeLeft > 0 && a.notice != "" {
-		ui.Text(dst, a.notice, ui.ScreenW/2, noticeY, ui.Style{Color: ui.ColGold, Align: ui.AlignCenter, Shadow: true})
+		ui.Text(o, a.notice, ui.ScreenW/2, noticeY, ui.Style{Color: ui.ColGold, Align: ui.AlignCenter, Shadow: true})
 	}
 	if a.membersShown() {
-		drawMembers(a, dst)
+		drawMembers(a, o)
 	}
+	a.overlay.End(dst)
 }
 
 // membersShown is whether the Tab overlay is up: held during a match, whose

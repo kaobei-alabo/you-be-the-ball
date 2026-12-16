@@ -89,6 +89,16 @@ type ResultView interface {
 	DrawResult(dst *ebiten.Image, result []byte)
 }
 
+// Detailed is optional for a real-time view that draws more pixels than
+// ui.ScreenW x ui.ScreenH, such as a 3D scene. Detail is how many times
+// larger (1 or 2); it is asked every frame. While it is above 1 the app gives
+// Draw and DrawResult a screen that many times as large and draws its own
+// pictures (menu, pause, notices, Tab cards) at 1x, scaled up. A view takes
+// its scale from dst.Bounds(), never from Detail: the screen can lag a
+// frame behind, as the first frame of a match is drawn before the app has
+// asked.
+type Detailed interface{ Detail() int }
+
 // Game is a registered game: what it is, and how to run its matches.
 type Game struct {
 	Info   game.Info

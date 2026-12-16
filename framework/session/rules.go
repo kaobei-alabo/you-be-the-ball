@@ -20,15 +20,16 @@ import (
 
 // Errors the host refuses commands with.
 var (
-	ErrFull      = errors.New("session: the room is full")
-	ErrBanned    = errors.New("session: kicked from this room")
-	ErrNotHost   = errors.New("session: only the host may do that")
-	ErrNotMember = errors.New("session: not in the room")
-	ErrInMatch   = errors.New("session: not during a match")
-	ErrNoGame    = errors.New("session: no such game")
-	ErrPlayers   = errors.New("session: the number of players does not fit the game")
-	ErrHostPlays = errors.New("session: the host must play")
-	ErrNoMatch   = errors.New("session: no match is running")
+	ErrFull       = errors.New("session: the room is full")
+	ErrBanned     = errors.New("session: kicked from this room")
+	ErrNotHost    = errors.New("session: only the host may do that")
+	ErrNotMember  = errors.New("session: not in the room")
+	ErrInMatch    = errors.New("session: not during a match")
+	ErrNoGame     = errors.New("session: no such game")
+	ErrPlayers    = errors.New("session: the number of players does not fit the game")
+	ErrPlayerStep = errors.New("session: the number of players cannot be split as the game needs")
+	ErrHostPlays  = errors.New("session: the host must play")
+	ErrNoMatch    = errors.New("session: no match is running")
 )
 
 // maxName bounds a nickname, in characters.
@@ -420,6 +421,10 @@ func (r *rules) matchSetup(s State, host string) (game.MatchSetup, error) {
 	}
 	if n := len(players) + bots; n < info.MinPlayers || n > info.MaxPlayers {
 		return game.MatchSetup{}, ErrPlayers
+	}
+	// Counted after the computer fills in, as the game will count its seats.
+	if n := len(players) + bots; info.PlayerStep > 1 && n%info.PlayerStep != 0 {
+		return game.MatchSetup{}, ErrPlayerStep
 	}
 	setup := game.MatchSetup{Game: info.ID, Seed: seed(), Options: info.Resolve(s.Options)}
 	order := append([]string{host}, slices.DeleteFunc(slices.Clone(players), func(p string) bool { return p == host })...)

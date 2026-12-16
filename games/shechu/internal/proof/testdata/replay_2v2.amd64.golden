@@ -1,0 +1,5 @@
+{
+	"hash": "a276a84b1e9bf2b4",
+	"result": "{\"winner\":\"blue\",\"reason\":\"lights\",\"seconds\":1200,\"teams\":[\"blue\",\"red\",\"blue\",\"red\"],\"seats\":[{\"seat\":0,\"char\":2,\"team\":\"blue\",\"kills\":0,\"deaths\":1,\"assists\":0,\"damage\":0,\"building_damage\":0,\"healing\":0,\"xp\":0,\"level\":1},{\"seat\":1,\"char\":4,\"team\":\"red\",\"kills\":1,\"deaths\":0,\"assists\":0,\"damage\":80,\"building_damage\":0,\"healing\":0,\"xp\":120,\"level\":2},{\"seat\":2,\"char\":1,\"team\":\"blue\",\"kills\":0,\"deaths\":2,\"assists\":0,\"damage\":294,\"building_damage\":0,\"healing\":0,\"xp\":0,\"level\":1},{\"seat\":3,\"char\":3,\"team\":\"red\",\"kills\":0,\"deaths\":0,\"assists\":0,\"damage\":0,\"building_damage\":0,\"healing\":0,\"xp\":0,\"level\":1}],\"mvp\":2}",
+	"frames": 5761
+}

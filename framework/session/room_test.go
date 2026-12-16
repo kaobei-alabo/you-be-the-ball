@@ -377,3 +377,16 @@ func TestARoomOpenedAfterTheFinderSawItsNodeIsListed(t *testing.T) {
 	defer second.Close()
 	until(t, 6*time.Second, "the second room is listed", shown(second.ID()))
 }
+
+// A refusal comes back from the host as text; known makes each of the
+// room's errors one again, the new ones included.
+func TestARefusalIsKnownAgainAfterTheTrip(t *testing.T) {
+	for _, want := range []error{ErrFull, ErrBanned, ErrNotHost, ErrNotMember, ErrInMatch, ErrNoGame, ErrPlayers, ErrPlayerStep, ErrHostPlays, ErrNoMatch} {
+		if got := known(errors.New(want.Error())); !errors.Is(got, want) {
+			t.Errorf("%q came back as %v", want, got)
+		}
+	}
+	if other := errors.New("session: something else"); known(other) != other {
+		t.Error("an unknown refusal is kept as it is")
+	}
+}

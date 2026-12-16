@@ -198,7 +198,7 @@ func known(err error) error {
 	if err == nil {
 		return nil
 	}
-	for _, k := range []error{ErrFull, ErrBanned, ErrNotHost, ErrNotMember, ErrInMatch, ErrNoGame, ErrPlayers, ErrHostPlays, ErrNoMatch} {
+	for _, k := range []error{ErrFull, ErrBanned, ErrNotHost, ErrNotMember, ErrInMatch, ErrNoGame, ErrPlayers, ErrPlayerStep, ErrHostPlays, ErrNoMatch} {
 		if err.Error() == k.Error() {
 			return k
 		}

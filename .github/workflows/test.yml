@@ -10,6 +10,9 @@ jobs:
       # Framework packages, the shared cast and the tools built on them;
       # games/ holds the games.
       CORE: ./framework/... ./characters/... ./games/counter ./cmd/you-be-the-ball/... ./cmd/demo/...
+      # 社畜亂打's rules side: no Ebitengine, no Tetra3D, race-checked on its own.
+      # Every package listed must exist with a non-test file, or go list fails.
+      SHECHU_PURE: ./games/shechu/internal/world/... ./games/shechu/internal/phys/... ./games/shechu/internal/kit/... ./games/shechu/internal/sim/... ./games/shechu/internal/rules/... ./games/shechu/internal/view/... ./games/shechu/internal/worldgen/... ./games/shechu/internal/models/... ./games/shechu/internal/devdrive/... ./games/shechu/internal/proof/... ./games/shechu/internal/bot/...
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -25,15 +28,21 @@ jobs:
       # The framework must stay usable by every game: it may not import a
       # game, the app shell or Ebitengine.
       - name: framework/ imports no game, shell or Ebitengine
+        # deps=$(…) on its own line fails the step when go list fails, so a
+        # bad pattern can never pass by listing nothing.
         run: |
-          bad=$(go list -deps ./framework/... | grep -E '/you-be-the-ball/(games|shell)/|hajimehoshi/ebiten' || true)
+          set -o pipefail
+          deps=$(go list -deps ./framework/...)
+          bad=$(echo "$deps" | grep -E '/you-be-the-ball/(games|shell)/|hajimehoshi/ebiten' || true)
           if [ -n "$bad" ]; then echo "framework/ must not depend on:"; echo "$bad"; exit 1; fi
       # A game's rules and the shared cast run where there is no screen:
       # tests, the CLI, a future headless host.
       - name: rules and the shared cast import no Ebitengine
         run: |
-          bad=$(go list -deps ./characters/... ./games/counter ./games/dodgeball/internal/rules | grep hajimehoshi/ebiten || true)
-          if [ -n "$bad" ]; then echo "these must not depend on Ebitengine:"; echo "$bad"; exit 1; fi
+          set -o pipefail
+          deps=$(go list -deps ./characters/... ./games/counter ./games/dodgeball/internal/rules $SHECHU_PURE)
+          bad=$(echo "$deps" | grep -E 'hajimehoshi/ebiten|solarlune/tetra3d' || true)
+          if [ -n "$bad" ]; then echo "these must not depend on Ebitengine or Tetra3D:"; echo "$bad"; exit 1; fi
       # Room core, race-checked as before. Run on its own so the game's
       # CPU-heavy suites cannot starve the lan timing tests.
       # Private repos get 2-vCPU runners (public ones 4): there the 32-player
@@ -45,8 +54,14 @@ jobs:
       - run: nproc
       - run: go test -race -p 1 -skip '^TestThirtyTwoPlayersMoveAtOnce$' $CORE
       - run: go test -run '^TestThirtyTwoPlayersMoveAtOnce$' ./framework/consensus/lan
-      # Dodgeball game: -short skips the long AI-vs-AI matches.
-      - run: xvfb-run -a go test -short $(go list ./... | grep -v -x -F "$(go list $CORE)")
+      # 社畜亂打's rules side under the race detector; -short keeps the long
+      # walks and soaks to their CI budgets (must stay under 3 minutes).
+      - run: go test -race -short $SHECHU_PURE
+      # The games: -short skips the long matches.
+      - name: the games
+        run: |
+          exclude=$(go list $CORE $SHECHU_PURE)
+          xvfb-run -a go test -short $(go list ./... | grep -v -x -F "$exclude")
       - run: go run ./cmd/demo
       - run: go build -o "$RUNNER_TEMP/you-be-the-ball" ./cmd/you-be-the-ball
       - run: go build -o "$RUNNER_TEMP/party" ./cmd/party
