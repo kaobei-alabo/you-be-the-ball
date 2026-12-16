@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Template: scripts/package-mac.sh replaces __VERSION__ (the release, such as
+  v0.1.0) and __SHORT_VERSION__ (its numbers, such as 0.1.0).
+
+  LSMinimumSystemVersion 12.0: Go 1.26 runs on macOS 12 Monterey or later
+  (https://go.dev/doc/go1.26, https://go.dev/wiki/MinimumRequirements).
+
+  No NSBonjourServices: rooms are announced and found by framework/node with
+  github.com/libp2p/zeroconf, which sends and receives mDNS multicast on its
+  own UDP sockets and never calls Apple's Bonjour (DNS-SD) APIs. Apple's
+  TN3179 asks for NSBonjourServices only when an app registers or browses
+  Bonjour services through those APIs; plain UDP multicast is a local network
+  operation that needs NSLocalNetworkUsageDescription, and the multicast
+  entitlement "isn't required on macOS".
+  https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy
+-->
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.kaobei-alabo.you-be-the-ball</string>
+	<key>CFBundleName</key>
+	<string>You be the ball</string>
+	<key>CFBundleDisplayName</key>
+	<string>You be the ball</string>
+	<key>CFBundleExecutable</key>
+	<string>you-be-the-ball</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>__SHORT_VERSION__</string>
+	<key>CFBundleVersion</key>
+	<string>__SHORT_VERSION__</string>
+	<key>YouBeTheBallVersion</key>
+	<string>__VERSION__</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.games</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>12.0</string>
+	<key>LSArchitecturePriority</key>
+	<array>
+		<string>arm64</string>
+	</array>
+	<key>NSHumanReadableCopyright</key>
+	<string>Copyright © 2026 The you-be-the-ball authors. MIT License; the files listed in NOTICE.md (music, sound effects, two court-art files) under PolyForm Noncommercial 1.0.0.</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>在區域網路上尋找並加入遊戲房間。Finds and joins game rooms on your local network.</string>
+</dict>
+</plist>

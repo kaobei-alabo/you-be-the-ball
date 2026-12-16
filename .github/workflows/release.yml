@@ -1,0 +1,100 @@
+name: Release
+# A tag vX.Y.Z builds the Mac app and publishes it as that tag's GitHub
+# release. A pull request that changes the packaging only builds it.
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - scripts/package-mac.sh
+      - packaging/**
+      - .github/workflows/release.yml
+permissions:
+  contents: read
+# One run per tag at a time; a second run waits instead of racing.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  package:
+    # macos-15 is an Apple Silicon (arm64, M1) runner; the -intel labels are
+    # x64. https://docs.github.com/en/actions/reference/runners/github-hosted-runners
+    runs-on: macos-15
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: version
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ "$EVENT" = push ]; then
+            # Fail here, before anything is built or published.
+            if ! [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::tag $TAG is not vX.Y.Z"
+              exit 1
+            fi
+            version=$TAG
+          else
+            version=0.0.0-pr
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - run: scripts/package-mac.sh "${{ steps.version.outputs.version }}"
+      - name: check the package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          app="dist/You be the ball.app"
+          lipo -archs "$app/Contents/MacOS/you-be-the-ball" | grep -x arm64
+          codesign --verify --deep --strict "$app"
+          plutil -lint "$app/Contents/Info.plist"
+          strings "$app/Contents/MacOS/you-be-the-ball" | grep -qxF "$VERSION"
+          cd dist && shasum -a 256 -c "you-be-the-ball-$VERSION-macos-arm64.zip.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: you-be-the-ball-${{ steps.version.outputs.version }}-macos-arm64
+          path: |
+            dist/you-be-the-ball-${{ steps.version.outputs.version }}-macos-arm64.zip
+            dist/you-be-the-ball-${{ steps.version.outputs.version }}-macos-arm64.zip.sha256
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: you-be-the-ball-${{ needs.package.outputs.version }}-macos-arm64
+          path: dist
+      - name: create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          zip="dist/you-be-the-ball-$VERSION-macos-arm64.zip"
+          (cd dist && sha256sum -c "$(basename "$zip").sha256")
+          if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # A re-run replaces the assets and leaves the notes alone.
+            gh release upload "$VERSION" "$zip" "$zip.sha256" \
+              --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            # The notes name the files: <version> becomes the tag. --notes is
+            # prepended to the generated notes (gh release create --help).
+            notes=$(sed "s/<version>/$VERSION/g" packaging/release-notes.md)
+            gh release create "$VERSION" "$zip" "$zip.sha256" \
+              --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "You be the ball $VERSION" \
+              --notes "$notes" --generate-notes
+          fi
