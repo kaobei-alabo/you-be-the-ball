@@ -21,10 +21,12 @@ The game also uses what the app already depends on: [Ebitengine](https://ebiteng
 
 ## Audio
 
-Sound goes through the app's one audio output (`shell/sound`), and there are no audio files: every effect is a `synth.Recipe` rendered at run time with `shell/sound/synth` (`internal/audio`). Most of the recipes are this game's own originals, written in `internal/audio/cues.go` for this project. A few are the app's shared recipes, which are ported from [pokesurvivor](https://github.com/JPTER78/pokesurvivor). In the fight the game plays the app's shared song "forest" (`shell/sound/music`, the one dodgeball's matches use), also ported from pokesurvivor; the pick and the ending have no music. The notice for the shared recipes and songs, their licence (PolyForm Noncommercial 1.0.0) and what it means are in [`shell/sound/CREDITS.md`](../../shell/sound/CREDITS.md). In short, this game must stay non-commercial: no charging for it and no advertising.
+Sound goes through the app's one audio output (`shell/sound`), and there are no audio files: every effect is a `synth.Recipe` rendered at run time with `shell/sound/synth` (`internal/audio`). Most of the recipes are this game's own originals, written in `internal/audio/cues.go` for this project. A few are the app's shared recipes, which are ported from [pokesurvivor](https://github.com/JPTER78/pokesurvivor). In the fight the game plays the app's shared song "forest" (`shell/sound/music`, the one dodgeball's matches use), also ported from pokesurvivor; the pick and the ending have no music. The notice for the shared recipes and songs, their licence (PolyForm Noncommercial 1.0.0) and what it means are in [`shell/sound/CREDITS.md`](../../shell/sound/CREDITS.md). In short, because the app is built with these files, the app may be used and shared only as the PolyForm Noncommercial License 1.0.0 allows: for noncommercial purposes, as that licence defines them.
 
 - Required Notice: Copyright 2026 JPTER78 (https://github.com/JPTER78/pokesurvivor)
 - Licence: [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/)
+
+The game's own code, `internal/audio/cues.go` included, is under the MIT License ([`LICENSE`](../../LICENSE)); [`NOTICE.md`](../../NOTICE.md) lists the files that are not.
 
 ## Models, textures, map and effects
 

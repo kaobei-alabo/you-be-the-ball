@@ -19,7 +19,7 @@
   deterministic hash (`js/core/util.js`) and sprite `outline` routine to Go
   (`internal/art/courtgen/hash.go`, `sprite.go`). No pokesurvivor images are used.
   - Required Notice: Copyright 2026 JPTER78 (https://github.com/JPTER78/pokesurvivor)
-  - Licence: [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/)
+  - Licence: [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/), for `hash.go` and `sprite.go` only; the rest of the game's code is under the MIT License ([`LICENSE`](../../LICENSE)). See [`NOTICE.md`](../../NOTICE.md).
 
 ## Audio
 
@@ -29,4 +29,5 @@ Dodgeball's sound effects are synthesised at run time from recipes in
 [pokesurvivor](https://github.com/JPTER78/pokesurvivor) (PolyForm
 Noncommercial 1.0.0): the notice, the licence and what it means for the app
 are in [`shell/sound/CREDITS.md`](../../shell/sound/CREDITS.md). In short,
-this game must stay non-commercial: no charging for it and no advertising.
+because the app is built with these files (and with `hash.go` and `sprite.go`
+above), the app may be used and shared only as the PolyForm Noncommercial License 1.0.0 allows: for noncommercial purposes, as that licence defines them.
